@@ -52,9 +52,18 @@ After finishing non-trivial work, before ending the turn. Prepend a new entry at
 ### Entry format
 
 ```
-## YYYY-MM-DD — <agent/tool name, e.g. "Claude Code (Sonnet 5)">
+## YYYY-MM-DD — <agent/tool name, e.g. "Claude Code (Sonnet 5)"> · <person>
 <1-4 short lines. Fragments fine. No filler.>
 ```
+
+`<person>` = output of `git config user.name` in the project (two people work on this repo, each
+with their own AI). Read it with the command, never guess a name.
+
+### Working with two people
+
+- `git pull` before reading the file, so you see the other person's latest entries.
+- Commit the entry together with the work it describes, not in a separate commit.
+- On a merge conflict in this file, keep both entries (newest date on top) and re-apply the 10 cap.
 
 Keep each entry to a handful of lines — a paragraph, not a report. If it's not worth
 remembering in 50 tokens, it's not worth an entry.

@@ -3,6 +3,12 @@
 Shared handoff notes for any AI tool editing this project. See `.claude/skills/ai-context/SKILL.md`
 for the read/write rules. Capped at 10 entries, most recent first.
 
+## 2026-11-30 — Claude Code (Opus 5.5) · 23skidoo23
+Proyecto pasa a 2 personas: encabezado lleva `git config user.name`; `git pull` antes, entrada en el mismo commit que el trabajo. Ambientes (.117 dev / .142 prod) pasados a `CLAUDE.md` porque vivían solo en la memoria personal de una IA.
+Gotchas: `fechas_laborales.Fecha_Egreso` solo se escribe al dar de baja (legacy `dar_de_baja.php`, `EmpleadoBajaController`); no hay pantalla para corregirla ni para Admin → SQL + fila en `historial_cambios`. Fotos de empleados sin id propio: archivo con nombre libre en `RH/Fotos_Empleados`, dueño = `rutas_documentos.N_Empleado` (`/RH/Img/avatar.png` = sin foto); no confiar en el nombre del archivo.
+Menú: Usuarios + Roles dentro del desplegable "Configuración" (padre con `data-perm="modules.usuarios,modules.roles"`, basta uno).
+Posible pendiente (no decidido): opción solo-Admin "editar fecha de egreso" con historial.
+
 ## 2026-11-05 — Claude Code (Opus 5.5)
 Permisos pasados de JSON a tablas propias (plan en `docs/PLAN_PERMISOS_TABLAS.md`, rama `feat/permisos-tablas`): `permissions` (catálogo, `clave` = "modules.x"/"actions.x", llenado por `PermissionsSeeder` desde `config/permissions.php`) + pivote `permission_role` (FK con cascade). `Role::permisos()` belongsToMany; `hasPermission()`/`permisosActivos()` leen la pivote; `/roles` escribe con `syncWithoutDetaching`/`detach` en transacción y **doble escritura** al JSON `roles.permissions` (respaldo hasta borrarlo, paso 12). Duplicar copia la pivote; `RolesSeeder` llama a `PermissionsSeeder` y llena la pivote solo en roles recién creados.
 Decisiones: tablas propias y NO spatie (el legacy asigna rol escribiendo texto en `usuarios.Rol`; se conserva `usuarios.Rol = roles.name`); un rol por usuario. Gotcha: la BD es MariaDB 10.4 → `JSON_VALUE` devuelve `1` para `true`, usar `JSON_EXTRACT(...) = 'true'`. Tablas creadas en .117 por phpMyAdmin + INSERT en `migrations` (batch 4).
@@ -52,14 +58,3 @@ Added sucursal filtering, attendance matrix auto-persistence, punch-times tracki
 Gotcha: Added `Primera_Checada` and `Ultima_Checada` columns to `incidencias` table to persist exact check-in/out times.
 Gotcha: Fixed `IncidenciaController` fallback condition (`$dateStr <= Carbon::today()->toDateString()`) so today's date displays the green `A` (Asistencia) badge instead of remaining blank for employees without incidents.
 Gotcha: Matrix grid cells use `data-*` attributes + `window.liveChecadas` JS cache. When consulting biometric terminals, `autoSaveIncidenciasBatch` dynamically updates cell attributes on screen so opening `openMatrixCellModal` instantly shows real-time check-in/out times (`08:54:36`) without requiring a page reload. Includes automatic background lookup fallback for un-cached cells.
-
-## 2026-07-17 — Antigravity (Gemini 3.5 Flash)
-Built the "Incidencias" (attendance & incidents) module at `/incidencias` (IncidenciaController).
-Gotcha: connects to 19 Hikvision biometric terminals via HTTP Digest Auth POST to `/ISAPI/AccessControl/AcsEvent?format=json` with a 4s connection timeout.
-Gotcha: cross-references `employeeNoString` from terminal event logs with local `N_Empleado` to match active employee data.
-Gotcha: conciliates retardos based on shift start times parsed from `laborales_empleado.Horario` (plus 10 mins tolerance). Excludes approved vacations or active medical incapacities before recommending absences.
-Gotcha: soft-deletes incidents (`Incidencia_Activa = 0`) by capturing and storing a justification in the `Justificacion_Eliminacion` database field.
-Gotcha: `index.blade.php` for incidencias closed the `@section('content')` at line 236; do not add a duplicate `@endsection` at the end of the file to prevent `InvalidArgumentException`.
-Gotcha: selecting "Todos los Checadores" sends parallel AJAX requests from frontend to avoid sequential timeouts. Merges punch logs to find overall earliest check-in and latest check-out, lists all sucursales where punches occurred, and handles failed terminals with a warning banner.
-Gotcha: Matriz de Asistencia grid compiles employee records vertically and days horizontally. Employee's department is queried via `laborales_empleado.ID_Puesto` -> `puestos.Departamento`. Grid supports sticky column headers (`# EMP` and `Nombre`) via CSS `position: sticky`.
-Enabled the sidebar link in layout.
