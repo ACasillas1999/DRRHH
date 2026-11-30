@@ -833,8 +833,8 @@
                 $ultimaFecha = $fechasLaborales->first();
             @endphp
             <div style="width: 100%; border-top: 1px solid rgba(255,255,255,0.2); margin-top: 1rem; padding-top: 0.75rem; font-size: 0.85rem; opacity: 0.9;">
-                @if ($ultimaFecha && $ultimaFecha->Fecha_Egreso)
-                    <span><strong>Fecha de Egreso:</strong> {{ \Illuminate\Support\Carbon::parse($ultimaFecha->Fecha_Egreso)->format('d/m/Y') }} &middot; </span>
+                @if ($ultimaFecha && !\App\Support\Fecha::vacia($ultimaFecha->Fecha_Egreso))
+                    <span><strong>Fecha de Egreso:</strong> {{ \App\Support\Fecha::formato($ultimaFecha->Fecha_Egreso) }} &middot; </span>
                 @endif
                 @if ($ultimaFecha && $ultimaFecha->motivo_baja)
                     <span><strong>Motivo:</strong> {{ $ultimaFecha->motivo_baja }} &middot; </span>
@@ -898,7 +898,7 @@
                         <div class="detail-row"><span class="detail-label">CURP:</span><span class="detail-value">{{ $empleado->CURP ?: '—' }}</span></div>
                         <div class="detail-row"><span class="detail-label">RFC:</span><span class="detail-value">{{ $empleado->RFC ?: '—' }}</span></div>
                         <div class="detail-row"><span class="detail-label">Sexo:</span><span class="detail-value">{{ $empleado->Sexo ?: '—' }}</span></div>
-                        <div class="detail-row"><span class="detail-label">Fecha Nacimiento:</span><span class="detail-value">{{ $empleado->Fecha_Nacimiento ? \Illuminate\Support\Carbon::parse($empleado->Fecha_Nacimiento)->format('d/m/Y') : '—' }}</span></div>
+                        <div class="detail-row"><span class="detail-label">Fecha Nacimiento:</span><span class="detail-value">{{ \App\Support\Fecha::formato($empleado->Fecha_Nacimiento) }}</span></div>
                         <div class="detail-row"><span class="detail-label">Edad:</span><span class="detail-value">{{ $empleado->Edad ?: '—' }}</span></div>
                         <div class="detail-row"><span class="detail-label">Ciudad:</span><span class="detail-value">{{ $empleado->Ciudad ?: '—' }}</span></div>
                         <div class="detail-row"><span class="detail-label">Estado:</span><span class="detail-value">{{ $empleado->Estado ?: '—' }}</span></div>
@@ -915,7 +915,7 @@
                         <div class="detail-row"><span class="detail-label">Nombre Completo:</span><span class="detail-value">{{ $empleado->Nombre_Completo_B ?: '—' }}</span></div>
                         <div class="detail-row"><span class="detail-label">Domicilio:</span><span class="detail-value">{{ $empleado->Domicilio_B ?: '—' }}</span></div>
                         <div class="detail-row"><span class="detail-label">Teléfono:</span><span class="detail-value">{{ $empleado->Telefono_B ?: '—' }}</span></div>
-                        <div class="detail-row"><span class="detail-label">Fecha Nacimiento:</span><span class="detail-value">{{ $empleado->F_NAC_B ? \Illuminate\Support\Carbon::parse($empleado->F_NAC_B)->format('d/m/Y') : '—' }}</span></div>
+                        <div class="detail-row"><span class="detail-label">Fecha Nacimiento:</span><span class="detail-value">{{ \App\Support\Fecha::formato($empleado->F_NAC_B) }}</span></div>
                     </div>
                     <div style="display: flex;">
                         <a href="{{ route('empleados.personales.edit', $empleado->N_Empleado) }}" class="btn-update-section">
@@ -971,7 +971,7 @@
                                                 <span class="badge-banner badge-banner-baja" style="padding: 0.25rem 0.6rem; font-size: 0.7rem; background-color: #94a3b8;">Pendiente</span>
                                             @endif
                                         </td>
-                                        <td>{{ $doc->Fecha_Subida ? \Illuminate\Support\Carbon::parse($doc->Fecha_Subida)->format('d/m/Y H:i') : '—' }}</td>
+                                        <td>{{ \App\Support\Fecha::formato($doc->Fecha_Subida, 'd/m/Y H:i') }}</td>
                                         <td>
                                             <div class="action-btn-group">
                                                 @if($doc->Ruta_Documento)
@@ -1040,7 +1040,7 @@
                                                 <span class="badge-banner badge-banner-baja" style="padding: 0.25rem 0.6rem; font-size: 0.7rem; background-color: #94a3b8;">Pendiente</span>
                                             @endif
                                         </td>
-                                        <td>{{ $doc->Fecha_Subida ? \Illuminate\Support\Carbon::parse($doc->Fecha_Subida)->format('d/m/Y H:i') : '—' }}</td>
+                                        <td>{{ \App\Support\Fecha::formato($doc->Fecha_Subida, 'd/m/Y H:i') }}</td>
                                         <td>
                                             <div class="action-btn-group">
                                                 @if($doc->Ruta_Documento)
@@ -1115,7 +1115,7 @@
                                                 <span class="badge-banner badge-banner-baja" style="padding: 0.25rem 0.6rem; font-size: 0.7rem; background-color: #94a3b8;">Pendiente</span>
                                             @endif
                                         </td>
-                                        <td>{{ $doc->Fecha_Subida ? \Illuminate\Support\Carbon::parse($doc->Fecha_Subida)->format('d/m/Y H:i') : '—' }}</td>
+                                        <td>{{ \App\Support\Fecha::formato($doc->Fecha_Subida, 'd/m/Y H:i') }}</td>
                                         <td>
                                             <div class="action-btn-group">
                                                 @if($doc->Ruta_Documento)
@@ -1695,8 +1695,9 @@
                                 <tr>
                                     <td>{{ $con->ID }}</td>
                                     <td class="font-semibold">{{ $con->Tipo_de_Contrato }}</td>
-                                    <td>{{ $con->F_Inicio ? \Illuminate\Support\Carbon::parse($con->F_Inicio)->format('d/m/Y') : '—' }}</td>
-                                    <td>{{ $con->F_Vence ? \Illuminate\Support\Carbon::parse($con->F_Vence)->format('d/m/Y') : 'Indeterminado' }}</td>
+                                    <td>{{ \App\Support\Fecha::formato($con->F_Inicio) }}</td>
+                                    {{-- Fecha cero (0000-00-00) = sin vencimiento, igual que null --}}
+                                    <td>{{ \App\Support\Fecha::formato($con->F_Vence, 'd/m/Y', 'Indeterminado') }}</td>
                                     <td>
                                         <div class="action-btn-group">
                                             @if($con->Ruta_Doc)
@@ -2349,7 +2350,7 @@
         Representante_Legal: "{{ $laboral->razonSocial->Representante_Legal ?? '—' }}",
         Departamento: "{{ $laboral->puesto->Departamento ?? '—' }}",
         Fecha_Egreso: "{{ $fechasLaborales->first()->Fecha_Egreso ?? '—' }}",
-        Quincenas: "{{ isset($fechasLaborales->first()->Fecha_Ingreso, $fechasLaborales->first()->Fecha_Egreso) ? floor(\Illuminate\Support\Carbon::parse($fechasLaborales->first()->Fecha_Ingreso)->diffInDays(\Illuminate\Support\Carbon::parse($fechasLaborales->first()->Fecha_Egreso)) / 15) : '0' }}",
+        Quincenas: "{{ isset($fechasLaborales->first()->Fecha_Ingreso, $fechasLaborales->first()->Fecha_Egreso) && !\App\Support\Fecha::vacia($fechasLaborales->first()->Fecha_Ingreso) && !\App\Support\Fecha::vacia($fechasLaborales->first()->Fecha_Egreso) ? floor(\Illuminate\Support\Carbon::parse($fechasLaborales->first()->Fecha_Ingreso)->diffInDays(\Illuminate\Support\Carbon::parse($fechasLaborales->first()->Fecha_Egreso)) / 15) : '0' }}",
         FechaHoy: "{{ now()->day }} de {{ ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][now()->month - 1] }} del {{ now()->year }}",
         motivo_baja_Renuncia: "{{ ($fechasLaborales->first()->motivo_baja ?? '') === 'Renuncia' ? 'X' : '-' }}",
         motivo_baja_pension: "{{ ($fechasLaborales->first()->motivo_baja ?? '') === 'Solicitud de pension' ? 'X' : '-' }}",
