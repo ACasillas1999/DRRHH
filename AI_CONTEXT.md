@@ -3,6 +3,11 @@
 Shared handoff notes for any AI tool editing this project. See `.claude/skills/ai-context/SKILL.md`
 for the read/write rules. Capped at 10 entries, most recent first.
 
+## 2026-12-01 — Claude Code (Opus 5.5) · 23skidoo23
+Bug de fotos arreglado en DRRHH (`EmpleadoFotoController`): la foto ya no se guarda con el nombre original del archivo (el legacy hace eso y dos empleados con "WhatsApp Image.jpeg" se pisaban la foto) sino como `<N_Empleado>_<NOMBRE_COMPLETO slug mayúsculas, máx 60>_<AAAAMMDDHHMMSS hora México>.<ext>`, ej. `9001_PRUEBA_SISTEMA_RH_UNO_20261201103358.png`. Misma carpeta `RH/Fotos_Empleados` y mismo formato de ruta `/RH/Fotos_Empleados/...` → el legacy la muestra sin cambios (probado con 9001). La foto anterior se conserva (no se borra: archivos viejos del legacy pueden estar compartidos por varios empleados). Fotos existentes NO se renombraron (decisión del usuario).
+PENDIENTE: aplicar el mismo nombre en el legacy (`RH/Detalles_Empleado.php` ~línea 65, `$fileName = basename(...)`); mientras tanto las fotos subidas desde el legacy aún pueden pisarse.
+Archivo de prueba: `RH/Fotos_Empleados/9001_PRUEBA_SISTEMA_RH_UNO_20261201103358.png` (limpieza junto con las demás fotos de prueba de 9001).
+
 ## 2026-11-30 — Claude Code (Opus 5.5) · 23skidoo23
 Proyecto pasa a 2 personas: encabezado lleva `git config user.name`; `git pull` antes, entrada en el mismo commit que el trabajo. Ambientes (.117 dev / .142 prod) pasados a `CLAUDE.md` porque vivían solo en la memoria personal de una IA.
 Gotchas: `fechas_laborales.Fecha_Egreso` solo se escribe al dar de baja (legacy `dar_de_baja.php`, `EmpleadoBajaController`); no hay pantalla para corregirla ni para Admin → SQL + fila en `historial_cambios`. Fotos de empleados sin id propio: archivo con nombre libre en `RH/Fotos_Empleados`, dueño = `rutas_documentos.N_Empleado` (`/RH/Img/avatar.png` = sin foto); no confiar en el nombre del archivo.
@@ -53,9 +58,3 @@ Built the "Reclutamiento" module (`/reclutamiento`, `ReclutamientoController` + 
 Deferred (user OK'd): old CVs physically on the legacy server's disk are NOT wired up — new system only serves CVs uploaded from today forward, in `public/uploads/candidatos`.
 Gotcha: this app's page CSS is NOT global — `.premium-table`/`.btn-primary-action`/`.table-container-card`/etc. are defined inline inside each page's own `<style>` block (e.g. `incidencias/index.blade.php`), not in `layouts/app.blade.php`. Reusing those class names on a new page renders unstyled until you copy the actual CSS too — cost a round-trip to catch.
 Gotcha: Eloquent `Model` has no `->only()` method (that's a Collection method) — `collect($model)->only([...])->toArray()` works, `$model->only([...])` throws and would've broken the whole page render since it runs inside the row loop.
-
-## 2026-07-20 — Antigravity (Gemini 3.5 Flash)
-Added sucursal filtering, attendance matrix auto-persistence, punch-times tracking (`Primera_Checada`, `Ultima_Checada`), interactive cell details modal, and complete grid badges (`A`, `R`, `F`, `J`, `V`, `I`, `D`) in `/incidencias` (`IncidenciaController`).
-Gotcha: Added `Primera_Checada` and `Ultima_Checada` columns to `incidencias` table to persist exact check-in/out times.
-Gotcha: Fixed `IncidenciaController` fallback condition (`$dateStr <= Carbon::today()->toDateString()`) so today's date displays the green `A` (Asistencia) badge instead of remaining blank for employees without incidents.
-Gotcha: Matrix grid cells use `data-*` attributes + `window.liveChecadas` JS cache. When consulting biometric terminals, `autoSaveIncidenciasBatch` dynamically updates cell attributes on screen so opening `openMatrixCellModal` instantly shows real-time check-in/out times (`08:54:36`) without requiring a page reload. Includes automatic background lookup fallback for un-cached cells.

@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Personal;
 use App\Models\RutaDocumento;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class EmpleadoFotoController extends Controller
 {
@@ -27,14 +29,31 @@ class EmpleadoFotoController extends Controller
             mkdir($carpeta, 0755, true);
         }
 
-        // Nombre original como el legacy. A diferencia del legacy, si ya existe se agrega _1, _2...
-        // para no sobrescribir la foto de OTRO empleado que tenga el mismo nombre de archivo.
+        // Desviación del legacy (arregla el bug de fotos): el legacy guarda con el nombre original
+        // del archivo, así dos empleados con "WhatsApp Image.jpeg" se pisan la foto. Aquí se usa un
+        // nombre identificativo: <N_Empleado>_<NOMBRE>_<AAAAMMDDHHMMSS>.<ext>
+        // Ej: 942_JUAN_PEREZ_LOPEZ_20261201184700.jpg
+        // El legacy lee la ruta guardada en Ruta_Foto_Empleado, así que ve la foto sin problema.
+        // PENDIENTE: aplicar el mismo nombre en el legacy (Detalles_Empleado.php).
         $archivo = $request->file('foto_perfil');
-        $nombreOriginal = basename($archivo->getClientOriginalName());
-        $nombreArchivo = $nombreOriginal;
+
+        // Str::slug quita acentos/ñ y cambia espacios por "_"; strtoupper lo deja en mayúsculas
+        $personal = Personal::where('N_Empleado', $n_empleado)->first();
+        $nombre = $personal ? strtoupper(Str::slug((string) $personal->Nombre_Completo, '_')) : '';
+        $nombre = trim(substr($nombre, 0, 60), '_'); // límite para nombres muy largos
+
+        $extension = strtolower($archivo->getClientOriginalExtension());
+        $fecha = now('America/Mexico_City')->format('YmdHis'); // hora de México (regla de la BD compartida)
+
+        // Si no se encuentra el nombre, queda solo número y fecha
+        $base = $nombre !== '' ? "{$n_empleado}_{$nombre}_{$fecha}" : "{$n_empleado}_{$fecha}";
+
+        // Red de seguridad: si se sube dos veces en el mismo segundo, se agrega _1, _2...
+        // La foto anterior NO se borra (se conserva por si hay que recuperarla).
+        $nombreArchivo = "{$base}.{$extension}";
         $i = 1;
         while (file_exists($carpeta . '/' . $nombreArchivo)) {
-            $nombreArchivo = pathinfo($nombreOriginal, PATHINFO_FILENAME) . "_{$i}." . pathinfo($nombreOriginal, PATHINFO_EXTENSION);
+            $nombreArchivo = "{$base}_{$i}.{$extension}";
             $i++;
         }
         $archivo->move($carpeta, $nombreArchivo);
