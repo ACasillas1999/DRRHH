@@ -131,7 +131,8 @@
                         </td>
                         <td>
                             @if($r->ruta_documento)
-                                <a class="ver-link" href="{{ $r->ruta_documento }}" target="_blank">Ver Documento</a>
+                                {{-- LegacyFile::url convierte la ruta relativa del legacy (uploads/Docs_Altas_Bajas/...) en URL completa del servidor legacy --}}
+                                <a class="ver-link" href="{{ \App\Support\LegacyFile::url($r->ruta_documento) }}" target="_blank">Ver Documento</a>
                             @else
                                 <form class="accion-inline" method="POST" action="{{ route('altas-imss.documento', $r->N_Empleado) }}" enctype="multipart/form-data" onsubmit="return confirm('¿Confirmas subir este documento?')">
                                     @csrf
