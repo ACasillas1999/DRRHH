@@ -176,7 +176,8 @@ class EmpleadoCrearController extends Controller
                     'N_Empleado' => $nEmpleado,
                     'Tipo_Documento' => $tipo,
                     'Ruta_Documento' => '',
-                    'Fecha_Subida' => now(),
+                    // Hora de México como el NOW() de MySQL que usa el legacy (guardar_fechas.php); la app sigue en UTC
+                    'Fecha_Subida' => now('America/Mexico_City'),
                 ]);
             }
 
@@ -188,7 +189,8 @@ class EmpleadoCrearController extends Controller
                 'Usuario_ID' => auth()->id(),
                 'N_Empleado' => $nEmpleado,
                 'Cambio' => "Registro de Nuevo Empleado con ID: {$nEmpleado}",
-                'Fecha_Hora' => now(),
+                // Hora de México como el legacy (su date() usa date.timezone=America/Mexico_City); la app sigue en UTC
+                'Fecha_Hora' => now('America/Mexico_City'),
             ]);
         });
 
