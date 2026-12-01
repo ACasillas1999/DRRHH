@@ -63,7 +63,8 @@ class AltaBajaImssController extends Controller
             'Usuario_ID' => auth()->id(),
             'N_Empleado' => $n_empleado,
             'Cambio' => "Actualización de la Fecha de ALTA IMSS del empleado con ID: {$n_empleado}",
-            'Fecha_Hora' => now(),
+            // Hora de México como el legacy (date() en actualizar_fecha_imss.php); la app corre en UTC
+            'Fecha_Hora' => now('America/Mexico_City'),
         ]);
 
         return back()->with('status', 'Fecha de alta IMSS actualizada correctamente.');
@@ -79,7 +80,8 @@ class AltaBajaImssController extends Controller
             'Usuario_ID' => auth()->id(),
             'N_Empleado' => $n_empleado,
             'Cambio' => "Actualización de la Fecha de BAJA IMSS del empleado con ID: {$n_empleado}",
-            'Fecha_Hora' => now(),
+            // Hora de México como el legacy (date() en actualizar_fecha_imss_baja.php); la app corre en UTC
+            'Fecha_Hora' => now('America/Mexico_City'),
         ]);
 
         return back()->with('status', 'Fecha de baja IMSS actualizada correctamente.');
