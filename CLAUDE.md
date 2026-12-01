@@ -13,6 +13,11 @@ Ambientes (confirmar siempre en cuál se está antes de comparar o escribir dato
 - Cada instalación del DRRHH necesita `LEGACY_URL` y `LEGACY_PATH` en su `.env` (+ `php artisan config:clear`):
   `config/legacy.php` trae por defecto las rutas del .117, y sin ellas producción muestra fotos/archivos de desarrollo.
 
+Regla principal (BD compartida): legacy y DRRHH usan la MISMA BD al mismo tiempo. DRRHH debe escribir
+exactamente lo que escribe el legacy (mismas tablas, formatos, textos de historial y rutas/carpetas de
+archivos) para que cada app lea lo que guardó la otra. Desviarse solo si el legacy corrompe datos o por
+seguridad, y documentarlo en AI_CONTEXT.md. Antes de cambiar cómo se guarda algo, revisar cómo lo lee el legacy.
+
 Permisos: el acceso a cada módulo sale de la pivote `permission_role` (roles ↔ `permissions`), se edita en
 `/roles` y el catálogo está en `config/permissions.php` (permiso nuevo = clave ahí + `PermissionsSeeder`).
 Rutas con `can:modules.<clave>`, vistas con `@can`, menú con `data-perm`. No uses `role:`, ni

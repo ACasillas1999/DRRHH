@@ -418,6 +418,15 @@ class EmpleadoDocumentoController extends Controller
         // Se guarda la ruta relativa tal cual la guarda el legacy ("RH/Incapacidades/...")
         $incapacidad->update(['Ruta_Documento' => 'RH/Incapacidades/' . $nombreArchivo]);
 
+        // Igual que el legacy: registra la subida en el historial (mismo texto, con su errata "adjutno")
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => $n_empleado,
+            'Cambio' => "Se adjutno Archivo de incapacidad para el Empleado: {$n_empleado}",
+            // Hora de México como el legacy; la app sigue en UTC
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
         // Mismo mensaje de éxito que el alert() del legacy
         return redirect()->route('empleados.show', $n_empleado)->with('status', 'El archivo se cargó correctamente.');
     }
