@@ -16,6 +16,8 @@ use App\Models\LaboralEmpleado;
 use App\Models\Personal;
 use App\Models\RutaDocumento;
 use App\Services\WordDocumentService;
+use App\Support\Fecha;
+use Illuminate\Support\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -154,6 +156,14 @@ class EmpleadoDocumentoController extends Controller
         $datos = $this->datosBase($n_empleado);
         $motivo = $data['motivo_baja'] ?? '';
 
+        // Igual que Folio_baja.php del legacy: quincenas = días completos entre ingreso y egreso / 15, hacia abajo.
+        // Sin fecha de egreso el legacy usa hoy (new DateTime(null) = ahora); startOfDay() para contar días completos como ->days
+        $ingreso = $datos['fechaLaboral']->Fecha_Ingreso ?? null;
+        $egreso = $datos['fechaLaboral']->Fecha_Egreso ?? null;
+        $desde = Fecha::vacia($ingreso) ? now('America/Mexico_City')->startOfDay() : Carbon::parse($ingreso);
+        $hasta = Fecha::vacia($egreso) ? now('America/Mexico_City')->startOfDay() : Carbon::parse($egreso);
+        $quincenas = (string) floor(abs($desde->diffInDays($hasta)) / 15);
+
         $motivos = [
             'motivo_baja_Renuncia' => $motivo === 'Renuncia',
             'motivo_baja_pension' => $motivo === 'Solicitud de pension',
@@ -171,7 +181,7 @@ class EmpleadoDocumentoController extends Controller
             'Incidencia_Hrs' => $data['Incidencias_Hrs'] ?? '',
             'Importe' => $data['Importe'] ?? '',
             'Observaciones' => $data['observaciones'] ?? '',
-            'Quincenas' => '',
+            'Quincenas' => $quincenas,
         ];
 
         foreach ($motivos as $tag => $activo) {
