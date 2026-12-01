@@ -13,10 +13,8 @@ use Illuminate\View\View;
 
 class AltaBajaImssController extends Controller
 {
-    public function index(Request $request): View
+    public function index(): View
     {
-        $busqueda = $request->input('busqueda');
-
         $query = DB::table('fechas_laborales')
             ->join('personales', 'fechas_laborales.N_Empleado', '=', 'personales.N_Empleado')
             ->join('laborales_empleado', 'fechas_laborales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
@@ -41,16 +39,11 @@ class AltaBajaImssController extends Controller
                 });
             });
 
-        if (!empty($busqueda)) {
-            $query->where(function ($q) use ($busqueda) {
-                $q->where('personales.N_Empleado', 'like', "%{$busqueda}%")
-                    ->orWhere('personales.Nombre_Completo', 'like', "%{$busqueda}%");
-            });
-        }
+        // Sin paginación ni búsqueda en servidor, como el legacy: se mandan todas las filas y el navegador
+        // busca (en todas las columnas), ordena y pagina, así abarcan a todos los registros
+        $registros = $query->orderByDesc('personales.N_Empleado')->get();
 
-        $registros = $query->orderByDesc('personales.N_Empleado')->paginate(30)->withQueryString();
-
-        return view('altas-imss.index', compact('registros', 'busqueda'));
+        return view('altas-imss.index', compact('registros'));
     }
 
     public function actualizarFechaAlta(Request $request, string $n_empleado): RedirectResponse
