@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\DocumentoImss;
 use App\Models\FechaLaboral;
 use App\Models\HistorialCambio;
+use App\Support\LegacyFile;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -91,19 +92,41 @@ class AltaBajaImssController extends Controller
             'documento' => ['required', 'file', 'mimes:pdf,doc,docx', 'max:10240'],
         ]);
 
+        // Port de RH/subir_documento_imss.php: se guarda IGUAL que el legacy (misma carpeta, nombre y
+        // ruta en la BD) para que las dos apps vean el documento, sin importar quién lo subió.
         $archivo = $request->file('documento');
-        $nombreArchivo = $n_empleado . '_' . $data['tipo'] . '_' . time() . '.' . $archivo->getClientOriginalExtension();
-        $archivo->move(public_path('uploads/docs_altas_bajas'), $nombreArchivo);
-        $rutaPublica = '/uploads/docs_altas_bajas/' . $nombreArchivo;
+        $extension = strtolower($archivo->getClientOriginalExtension());
+
+        // Misma carpeta física que el legacy: C:/xampp/htdocs/RH/uploads/Docs_Altas_Bajas
+        $carpeta = rtrim(config('legacy.path'), '/') . '/uploads/Docs_Altas_Bajas';
+        if (!is_dir($carpeta)) {
+            mkdir($carpeta, 0755, true);
+        }
+
+        // Mismo nombre que el legacy: <empleado>_<tipo>_<time()>_<uniqid()>.<ext>
+        $nombreArchivo = $n_empleado . '_' . $data['tipo'] . '_' . time() . '_' . uniqid() . '.' . $extension;
+        $archivo->move($carpeta, $nombreArchivo);
+
+        // Misma ruta RELATIVA que guarda el legacy (relativa a /RH/)
+        $ruta = 'uploads/Docs_Altas_Bajas/' . $nombreArchivo;
 
         $existente = DocumentoImss::where('n_empleado', $n_empleado)->where('tipo', $data['tipo'])->first();
         if ($existente) {
-            $existente->update(['ruta_documento' => $rutaPublica, 'documento_subido' => 1]);
+            // Igual que el legacy: borra el archivo anterior (LegacyFile::path entiende rutas del legacy y de DRRHH)
+            $anterior = LegacyFile::path($existente->ruta_documento);
+            if ($anterior && is_file($anterior)) {
+                unlink($anterior);
+            }
+
+            // update() del query builder: actualiza TODAS las filas que coincidan, como el UPDATE del legacy
+            // (hay empleados con filas duplicadas en documentos_imss)
+            DocumentoImss::where('n_empleado', $n_empleado)->where('tipo', $data['tipo'])
+                ->update(['ruta_documento' => $ruta, 'documento_subido' => 1]);
         } else {
             DocumentoImss::create([
                 'n_empleado' => $n_empleado,
                 'tipo' => $data['tipo'],
-                'ruta_documento' => $rutaPublica,
+                'ruta_documento' => $ruta,
                 'documento_subido' => 1,
             ]);
         }
