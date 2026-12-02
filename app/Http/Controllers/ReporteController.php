@@ -47,15 +47,34 @@ class ReporteController extends Controller
 
         $estimados = EmpleadoEstimado::all();
 
+        // Comparativa por sucursal: el cruce estimado ↔ actuales se hace EN MySQL (LEFT JOIN), igual que el legacy.
+        // Así la collation de la BD trata 'QUERÉTARO' = 'QUERETARO' (acentos/mayúsculas); el === de PHP no lo hacía
+        // y dejaba en 0 a los empleados de sucursales escritas con acento en los estimados.
+        $actualesSub = DB::table('laborales_empleado as le')
+            ->join('puestos as pu', 'le.ID_Puesto', '=', 'pu.ID')
+            ->where('le.Estatus', 'ACTIVO')
+            ->select('le.Fisica', 'pu.Nombre_Puesto')
+            ->selectRaw('COUNT(*) as total')
+            ->groupBy('le.Fisica', 'pu.Nombre_Puesto');
+
+        $filasComparativa = DB::table('empleados_estimados as ee')
+            ->leftJoinSub($actualesSub, 'act', function ($join) {
+                $join->on('ee.Sucursal', '=', 'act.Fisica')
+                     ->on('ee.Puesto', '=', 'act.Nombre_Puesto');
+            })
+            ->select('ee.Sucursal', 'ee.Puesto', 'ee.Estimado_Empleados')
+            ->selectRaw('COALESCE(act.total, 0) as actuales')
+            ->orderBy('ee.Sucursal')   // mismo orden que el legacy (botones y renglones)
+            ->orderBy('ee.Puesto')
+            ->get();
+
         $comparativaPorSucursal = [];
-        foreach ($estimados as $est) {
-            $actual = $actualesPorSucursalPuesto->first(fn ($a) => $a->Fisica === $est->Sucursal && $a->Nombre_Puesto === $est->Puesto);
-            $actualCount = $actual->total ?? 0;
-            $comparativaPorSucursal[$est->Sucursal][] = [
-                'puesto' => $est->Puesto,
-                'actuales' => $actualCount,
-                'estimados' => $est->Estimado_Empleados,
-                'diferencia' => $actualCount - $est->Estimado_Empleados,
+        foreach ($filasComparativa as $f) {
+            $comparativaPorSucursal[$f->Sucursal][] = [
+                'puesto' => $f->Puesto,
+                'actuales' => (int) $f->actuales,
+                'estimados' => (int) $f->Estimado_Empleados,
+                'diferencia' => (int) $f->actuales - (int) $f->Estimado_Empleados,
             ];
         }
 
