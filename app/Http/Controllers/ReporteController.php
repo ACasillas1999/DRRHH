@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\EmpleadoEstimado;
 use App\Models\LaboralEmpleado;
 use App\Models\Personal;
 use Illuminate\Http\Request;
@@ -37,16 +36,6 @@ class ReporteController extends Controller
         $porDepartamento = $activos->countBy('Departamento');
         $porEstatus = LaboralEmpleado::select('Estatus')->get()->countBy('Estatus');
 
-        $actualesPorSucursalPuesto = DB::table('laborales_empleado as le')
-            ->join('puestos as pu', 'le.ID_Puesto', '=', 'pu.ID')
-            ->where('le.Estatus', 'ACTIVO')
-            ->select('le.Fisica', 'pu.Nombre_Puesto')
-            ->selectRaw('COUNT(*) as total')
-            ->groupBy('le.Fisica', 'pu.Nombre_Puesto')
-            ->get();
-
-        $estimados = EmpleadoEstimado::all();
-
         // Comparativa por sucursal: el cruce estimado ↔ actuales se hace EN MySQL (LEFT JOIN), igual que el legacy.
         // Así la collation de la BD trata 'QUERÉTARO' = 'QUERETARO' (acentos/mayúsculas); el === de PHP no lo hacía
         // y dejaba en 0 a los empleados de sucursales escritas con acento en los estimados.
@@ -78,16 +67,40 @@ class ReporteController extends Controller
             ];
         }
 
+        // Comparativa global por puesto: misma lista y orden que el legacy (todos los nombres de `puestos`, con 0 si
+        // no hay estimado), pero SIN su error: el legacy une `puestos` con los estimados renglón por renglón y, como
+        // hay nombres de puesto repetidos en varios departamentos, su SUM salía multiplicado (CHOFER ALMACENISTA 120
+        // en vez de 40). Aquí los estimados se suman ANTES de unirlos (un renglón por nombre) y MAX toma ese valor.
+        $estimadosSub = DB::table('empleados_estimados')
+            ->select('Puesto')
+            ->selectRaw('SUM(Estimado_Empleados) as estimados')
+            ->groupBy('Puesto');
+
+        // Activos por nombre de puesto, igual que el legacy (COUNT DISTINCT)
+        $activosSub = DB::table('laborales_empleado as le')
+            ->join('puestos as pu', 'le.ID_Puesto', '=', 'pu.ID')
+            ->where('le.Estatus', 'ACTIVO')
+            ->select('pu.Nombre_Puesto')
+            ->selectRaw('COUNT(DISTINCT le.N_Empleado) as actuales')
+            ->groupBy('pu.Nombre_Puesto');
+
+        $filasGlobal = DB::table('puestos as pu')
+            ->leftJoinSub($estimadosSub, 'est', 'pu.Nombre_Puesto', '=', 'est.Puesto')
+            ->leftJoinSub($activosSub, 'act', 'pu.Nombre_Puesto', '=', 'act.Nombre_Puesto')
+            ->select('pu.Nombre_Puesto')
+            ->selectRaw('MAX(COALESCE(act.actuales, 0)) as actuales')
+            ->selectRaw('MAX(COALESCE(est.estimados, 0)) as estimados')
+            ->groupBy('pu.Nombre_Puesto')
+            ->orderBy('pu.Nombre_Puesto')
+            ->get();
+
         $comparativaGlobalPorPuesto = [];
-        $estimadosPorPuesto = $estimados->groupBy('Puesto');
-        foreach ($estimadosPorPuesto as $puesto => $grupo) {
-            $totalEstimado = $grupo->sum('Estimado_Empleados');
-            $totalActual = $actualesPorSucursalPuesto->where('Nombre_Puesto', $puesto)->sum('total');
+        foreach ($filasGlobal as $f) {
             $comparativaGlobalPorPuesto[] = [
-                'puesto' => $puesto,
-                'actuales' => $totalActual,
-                'estimados' => $totalEstimado,
-                'diferencia' => $totalActual - $totalEstimado,
+                'puesto' => $f->Nombre_Puesto,
+                'actuales' => (int) $f->actuales,
+                'estimados' => (int) $f->estimados,
+                'diferencia' => (int) $f->actuales - (int) $f->estimados,
             ];
         }
 
