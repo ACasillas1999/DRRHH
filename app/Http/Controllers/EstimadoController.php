@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\EmpleadoEstimado;
+use App\Models\HistorialCambio;
 use App\Models\Puesto;
 use App\Models\Ubicacion;
 use Illuminate\Http\RedirectResponse;
@@ -33,6 +34,15 @@ class EstimadoController extends Controller
 
         EmpleadoEstimado::create($data);
 
+        // Mismo registro que el legacy (Funcion_Agregar_Estimados.php): N_Empleado = 0 porque no es de un empleado
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => 0,
+            'Cambio' => "Nuevo puesto estimado agregado a: {$data['Sucursal']}",
+            // Hora de México como el legacy; la app sigue en UTC
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
         return redirect()->route('estimados.index')->with('status', 'Empleado estimado agregado correctamente.');
     }
 
@@ -47,6 +57,15 @@ class EstimadoController extends Controller
         ]);
 
         $estimado->update($data);
+
+        // Mismo texto que el legacy (Funcion_Actualizar_Empleados_Estimados.php). El legacy guarda una sucursal
+        // completa y registra solo el último puesto; DRRHH edita un renglón, así que registra el puesto editado
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => 0,
+            'Cambio' => "Actualizacion de Numeros Estimado del Puesto con Nombre: {$data['Puesto']}",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
 
         return redirect()->route('estimados.index')->with('status', 'Empleado estimado actualizado correctamente.');
     }
