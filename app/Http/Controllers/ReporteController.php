@@ -119,7 +119,9 @@ class ReporteController extends Controller
         $fechaInicio = $request->input('fecha_inicio', '2020-01-01');
         $fechaFin = $request->input('fecha_fin', now()->format('Y-m-d'));
 
-        $sucursales = LaboralEmpleado::whereNotNull('Fisica')->where('Fisica', '!=', '')->distinct()->pluck('Fisica');
+        // Incluye Fisica vacía ('') como el legacy (SELECT DISTINCT Fisica): sus empleados cuentan en el global.
+        // NULL se excluye porque en el legacy `Fisica = NULL` nunca coincide (mismo resultado)
+        $sucursales = LaboralEmpleado::whereNotNull('Fisica')->distinct()->pluck('Fisica');
 
         $contratacionesPorFecha = [];
         $renunciasPorFecha = [];

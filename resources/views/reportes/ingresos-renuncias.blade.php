@@ -61,8 +61,9 @@
         <h2>Por Sucursal</h2>
         @if($sucursales->count() > 0)
             <div class="subnav-tabs" id="sucursalTabs">
+                {{-- Fisica vacía ('') = empleados sin sucursal; el legacy deja la pestaña sin título, aquí se nombra --}}
                 @foreach($sucursales as $i => $fisica)
-                    <div class="subnav-tab {{ $i === 0 ? 'active' : '' }}" onclick="mostrarTab({{ $i }})">{{ $fisica }}</div>
+                    <div class="subnav-tab {{ $i === 0 ? 'active' : '' }}" onclick="mostrarTab({{ $i }})">{{ $fisica !== '' ? $fisica : 'Sin sucursal' }}</div>
                 @endforeach
             </div>
             @foreach($sucursales as $i => $fisica)
