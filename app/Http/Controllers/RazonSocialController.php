@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\HistorialCambio;
 use App\Models\RazonSocial;
 use App\Models\LaboralEmpleado;
 use Illuminate\Http\RedirectResponse;
@@ -50,6 +51,15 @@ class RazonSocialController extends Controller
 
         RazonSocial::create($data);
 
+        // Mismo registro que el legacy (Agregar_Razon_Social.php): N_Empleado = 0 porque no es de un empleado
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => 0,
+            'Cambio' => "Se Agrego nueva razon social con nombre: {$data['Nomenclatura']}",
+            // Hora de México como el legacy; la app sigue en UTC
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
         return redirect()->route('razones-sociales.index')
             ->with('status', 'Razón Social registrada correctamente.');
     }
@@ -76,6 +86,14 @@ class RazonSocialController extends Controller
         ]);
 
         $razonSocial->update($data);
+
+        // Mismo registro que el legacy (Actualizar_Razon_Social.php): guarda el nombre NUEVO ("a nombre: X")
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => 0,
+            'Cambio' => "Se Actualizo razon social a nombre: {$data['Nomenclatura']}",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
 
         return redirect()->route('razones-sociales.index')
             ->with('status', 'Razón Social actualizada correctamente.');
