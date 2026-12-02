@@ -72,7 +72,17 @@ class EstimadoController extends Controller
 
     public function destroy(string $id): RedirectResponse
     {
-        EmpleadoEstimado::findOrFail($id)->delete();
+        $estimado = EmpleadoEstimado::findOrFail($id);
+        $estimado->delete();
+
+        // El legacy no tiene "eliminar estimado"; se deja registro con el estilo de su alta/edición
+        // (N_Empleado = 0 porque no es de un empleado). $estimado sigue en memoria tras delete()
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => 0,
+            'Cambio' => "Puesto estimado eliminado de: {$estimado->Sucursal} con Nombre: {$estimado->Puesto}",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
 
         return redirect()->route('estimados.index')->with('status', 'Empleado estimado eliminado correctamente.');
     }
