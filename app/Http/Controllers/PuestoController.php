@@ -149,6 +149,15 @@ class PuestoController extends Controller
 
         $puesto->delete();
 
+        // El legacy no tiene "eliminar puesto"; se deja registro con el mismo estilo que su alta/edición
+        // ("... de Puesto con Nombre: X", N_Empleado = 0 porque no es de un empleado). $puesto sigue en memoria tras delete()
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => 0,
+            'Cambio' => "Eliminacion de Puesto con Nombre: {$puesto->Nombre_Puesto}",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
         return redirect()->route('puestos.index')
             ->with('status', 'Puesto de trabajo eliminado correctamente.');
     }
