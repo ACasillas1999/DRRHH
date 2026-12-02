@@ -44,10 +44,16 @@ class RazonSocialController extends Controller
             'Representante_Legal' => ['required', 'string', 'max:255'],
             'RFC_Empresa' => ['required', 'string', 'max:13'],
             'Registro_Patronal' => ['required', 'string', 'max:50'],
-            'Declaraciones_A' => ['required', 'string', 'max:500'],
-            'Declaraciones_B' => ['required', 'string', 'max:500'],
-            'Declaraciones_F' => ['required', 'string', 'max:255'],
+            'Declaraciones_A' => ['nullable', 'string', 'max:500'],
+            'Declaraciones_B' => ['nullable', 'string', 'max:500'],
+            'Declaraciones_F' => ['nullable', 'string', 'max:255'],
         ]);
+
+        // El legacy guarda texto vacío (no NULL) cuando no se capturan las declaraciones;
+        // Laravel convierte los campos vacíos a null, así que los regresamos a ''
+        foreach (['Declaraciones_A', 'Declaraciones_B', 'Declaraciones_F'] as $campo) {
+            $data[$campo] = $data[$campo] ?? '';
+        }
 
         RazonSocial::create($data);
 
@@ -80,10 +86,16 @@ class RazonSocialController extends Controller
             'Representante_Legal' => ['required', 'string', 'max:255'],
             'RFC_Empresa' => ['required', 'string', 'max:13'],
             'Registro_Patronal' => ['required', 'string', 'max:50'],
-            'Declaraciones_A' => ['required', 'string', 'max:500'],
-            'Declaraciones_B' => ['required', 'string', 'max:500'],
-            'Declaraciones_F' => ['required', 'string', 'max:255'],
+            'Declaraciones_A' => ['nullable', 'string', 'max:500'],
+            'Declaraciones_B' => ['nullable', 'string', 'max:500'],
+            'Declaraciones_F' => ['nullable', 'string', 'max:255'],
         ]);
+
+        // El legacy guarda texto vacío (no NULL) cuando no se capturan las declaraciones;
+        // Laravel convierte los campos vacíos a null, así que los regresamos a ''
+        foreach (['Declaraciones_A', 'Declaraciones_B', 'Declaraciones_F'] as $campo) {
+            $data[$campo] = $data[$campo] ?? '';
+        }
 
         $razonSocial->update($data);
 

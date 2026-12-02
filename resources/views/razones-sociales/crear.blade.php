@@ -69,16 +69,16 @@
                 <h2>Declaraciones Legales para Contratos</h2>
                 <div class="campos-grid">
                     <div class="campo full-width">
-                        <label>Declaración A (Datos de Acta Constitutiva) *</label>
-                        <textarea name="Declaraciones_A" required placeholder="Detalles de la Escritura Pública y Registro Federal..." maxlength="500">{{ old('Declaraciones_A') }}</textarea>
+                        <label>Declaración A (Datos de Acta Constitutiva)</label>
+                        <textarea name="Declaraciones_A" placeholder="Detalles de la Escritura Pública y Registro Federal..." maxlength="500">{{ old('Declaraciones_A') }}</textarea>
                     </div>
                     <div class="campo full-width">
-                        <label>Declaración B (Datos de Personalidad del Representante) *</label>
-                        <textarea name="Declaraciones_B" required placeholder="Acreditación del Representante Legal ante Notario..." maxlength="500">{{ old('Declaraciones_B') }}</textarea>
+                        <label>Declaración B (Datos de Personalidad del Representante)</label>
+                        <textarea name="Declaraciones_B" placeholder="Acreditación del Representante Legal ante Notario..." maxlength="500">{{ old('Declaraciones_B') }}</textarea>
                     </div>
                     <div class="campo full-width">
-                        <label>Declaración F (Domicilio Legal Completo) *</label>
-                        <textarea name="Declaraciones_F" required placeholder="Ej: Av. Gobernador Curiel número 2050 en la Colonia 8 de Julio..." maxlength="255">{{ old('Declaraciones_F') }}</textarea>
+                        <label>Declaración F (Domicilio Legal Completo)</label>
+                        <textarea name="Declaraciones_F" placeholder="Ej: Av. Gobernador Curiel número 2050 en la Colonia 8 de Julio..." maxlength="255">{{ old('Declaraciones_F') }}</textarea>
                     </div>
                 </div>
             </div>
