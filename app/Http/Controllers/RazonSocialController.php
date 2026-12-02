@@ -124,6 +124,15 @@ class RazonSocialController extends Controller
 
         $razonSocial->delete();
 
+        // El legacy no tiene "eliminar razón social"; se deja registro con el mismo estilo que su alta/edición
+        // (N_Empleado = 0 porque no es de un empleado). $razonSocial sigue en memoria tras delete()
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => 0,
+            'Cambio' => "Se Elimino razon social con nombre: {$razonSocial->Nomenclatura}",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
         return redirect()->route('razones-sociales.index')
             ->with('status', 'Razón Social eliminada correctamente.');
     }
