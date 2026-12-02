@@ -115,6 +115,8 @@
 
     .ver-link { color: var(--primary); font-weight: 600; text-decoration: none; font-size: 0.85rem; }
     .ver-link:hover { text-decoration: underline; }
+    /* "Declaraciones" es <button> pero se ve como el link Editar */
+    .btn-decl-link { background: none; border: none; padding: 0; cursor: pointer; font-family: inherit; }
 
     .btn-eliminar-link {
         background: none;
@@ -133,13 +135,61 @@
     .status-success { border: 1px solid var(--activo); color: var(--activo); background-color: rgba(22, 163, 74, 0.05); }
     .status-error { border: 1px solid var(--baja); color: var(--baja); background-color: rgba(220, 38, 38, 0.05); }
 
-    .declaraciones-cell {
-        max-width: 250px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--text-muted);
+    /* Modal de Declaraciones (mismo estilo que el modal de Puestos) */
+    .modal-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background-color: rgba(0, 0, 0, 0.5);
+        align-items: center;
+        justify-content: center;
+        z-index: 200;
+        padding: 1rem;
     }
+    .modal-overlay.abierto { display: flex; }
+
+    .modal-box {
+        background-color: var(--bg-card);
+        border-radius: 16px;
+        padding: 1.75rem;
+        max-width: 640px;
+        width: 100%;
+        max-height: 90vh;
+        overflow-y: auto;
+        border: 1px solid var(--border-color);
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .modal-encabezado {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+    }
+    .modal-encabezado h3 { font-size: 1.15rem; font-weight: 600; }
+
+    .btn-cerrar {
+        background: none;
+        border: none;
+        font-size: 1.25rem;
+        color: var(--text-muted);
+        cursor: pointer;
+        line-height: 1;
+    }
+
+    .declaracion h4 {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        margin-bottom: 0.35rem;
+    }
+    /* pre-line respeta los saltos de línea que traiga el texto guardado */
+    .declaracion p { font-size: 0.875rem; line-height: 1.5; white-space: pre-line; }
+    .declaracion p.vacia { color: var(--text-muted); font-style: italic; }
 </style>
 @endpush
 
@@ -179,7 +229,6 @@
                     <th>RFC Empresa</th>
                     <th>Registro Patronal</th>
                     <th>Representante Legal</th>
-                    <th>Domicilio (Decl. F)</th>
                     <th>Acciones</th>
                 </tr>
             </thead>
@@ -191,10 +240,14 @@
                         <td><code>{{ $rs->RFC_Empresa }}</code></td>
                         <td>{{ $rs->Registro_Patronal }}</td>
                         <td>{{ $rs->Representante_Legal }}</td>
-                        <td class="declaraciones-cell" title="{{ $rs->Declaraciones_F }}">{{ $rs->Declaraciones_F }}</td>
                         <td>
                             <div class="acciones-cell">
                                 <a class="ver-link" href="{{ route('razones-sociales.edit', $rs->ID) }}">Editar</a>
+                                <button type="button" class="ver-link btn-decl-link" onclick="abrirDeclaraciones(this)"
+                                        data-nombre="{{ $rs->Nomenclatura }}"
+                                        data-a="{{ $rs->Declaraciones_A }}"
+                                        data-b="{{ $rs->Declaraciones_B }}"
+                                        data-f="{{ $rs->Declaraciones_F }}">Declaraciones</button>
                                 <form method="POST" action="{{ route('razones-sociales.destroy', $rs->ID) }}" onsubmit="return confirm('¿Estás seguro de que deseas eliminar esta Razón Social? Esta acción no se puede deshacer.')" style="display: inline;">
                                     @csrf
                                     @method('DELETE')
@@ -205,7 +258,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7" class="empty-state">No se encontraron razones sociales registradas.</td>
+                        <td colspan="6" class="empty-state">No se encontraron razones sociales registradas.</td>
                     </tr>
                 @endforelse
             </tbody>
@@ -216,4 +269,53 @@
     <div class="pagination-wrap">
         {{ $razonesSociales->appends(['busqueda' => $busqueda])->links() }}
     </div>
+
+    <!-- Modal de Declaraciones: uno solo para toda la tabla, se llena con JS según el botón presionado -->
+    <div class="modal-overlay" id="modalDeclaraciones" onclick="if (event.target === this) cerrarDeclaraciones()">
+        <div class="modal-box">
+            <div class="modal-encabezado">
+                <h3 id="declTitulo">Declaraciones</h3>
+                <button type="button" class="btn-cerrar" onclick="cerrarDeclaraciones()" aria-label="Cerrar">✕</button>
+            </div>
+            <div class="declaracion">
+                <h4>Declaración A (Datos de Acta Constitutiva)</h4>
+                <p id="declA"></p>
+            </div>
+            <div class="declaracion">
+                <h4>Declaración B (Datos de Personalidad del Representante)</h4>
+                <p id="declB"></p>
+            </div>
+            <div class="declaracion">
+                <h4>Declaración F (Domicilio Legal Completo)</h4>
+                <p id="declF"></p>
+            </div>
+        </div>
+    </div>
 @endsection
+
+@push('scripts')
+<script>
+    // Pone el texto en el párrafo; si viene vacío muestra "Sin capturar" en gris.
+    // textContent (no innerHTML) para que ningún texto guardado pueda inyectar HTML (XSS)
+    function llenarDeclaracion(id, texto) {
+        const p = document.getElementById(id);
+        const vacia = !texto || !texto.trim();
+        p.textContent = vacia ? 'Sin capturar' : texto;
+        p.classList.toggle('vacia', vacia);
+    }
+
+    function abrirDeclaraciones(boton) {
+        document.getElementById('declTitulo').textContent = 'Declaraciones — ' + boton.dataset.nombre;
+        llenarDeclaracion('declA', boton.dataset.a);
+        llenarDeclaracion('declB', boton.dataset.b);
+        llenarDeclaracion('declF', boton.dataset.f);
+        document.getElementById('modalDeclaraciones').classList.add('abierto');
+    }
+
+    function cerrarDeclaraciones() {
+        document.getElementById('modalDeclaraciones').classList.remove('abierto');
+    }
+
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarDeclaraciones(); });
+</script>
+@endpush
