@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\HistorialCambio;
 use App\Models\Responsable;
 use App\Models\Puesto;
 use Illuminate\Http\RedirectResponse;
@@ -41,6 +42,14 @@ class ResponsableController extends Controller
             'Responsable'     => $val['responsable'],
         ]);
 
+        // Mismo historial que el legacy (process_responsable.php); hora de México como su date()
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => $val['responsable'],
+            'Cambio' => "Nuevo Responsable Agregado con ID: {$val['responsable']}",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
         return redirect()->route('responsables.index')
             ->with('status', 'Responsable asignado correctamente.');
     }
@@ -49,6 +58,16 @@ class ResponsableController extends Controller
     {
         $responsable = Responsable::findOrFail($id);
         $responsable->delete();
+
+        // Mismo historial que el legacy (process_responsable.php). OJO: el legacy guarda en N_Empleado
+        // el ID de la fila de responsables (no un número de empleado); se copia igual por la regla de BD
+        // compartida. $responsable sigue en memoria después de delete(), por eso se puede leer su ID
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => $responsable->ID,
+            'Cambio' => "Eliminacion en lista de Responsables: {$responsable->ID}",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
 
         return redirect()->route('responsables.index')
             ->with('status', 'Asignación de responsable eliminada correctamente.');
