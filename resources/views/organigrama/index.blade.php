@@ -178,19 +178,24 @@
         border-color: var(--primary);
     }
 
-    /* Departamento como botón para abrir/cerrar su rama */
+    /* Departamento como botón para mostrar/ocultar sus personas a cargo */
     button.node-dept { font-family: inherit; font-size: inherit; cursor: pointer; }
-    button.node-dept.abierto { background-color: var(--primary); color: white; }
+    .mostrar-personas > button.node-dept { background-color: var(--primary); color: white; }
     .flecha { display: inline-block; margin-left: 0.35rem; font-size: 0.7rem; }
 
-    /* Bloque de personas a cargo dentro de un nodo */
-    .node-personas { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; text-align: left; }
+    /* Personas a cargo: ocultas por defecto. Se ven solo dentro del departamento
+       que tenga la clase .mostrar-personas (la pone el clic). Una clase en el contenedor
+       y el CSS muestra todo lo que está adentro: jefes, encargados, gerentes y avisos. */
+    .node-personas { display: none; margin-top: 0.5rem; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; text-align: left; }
+    .mostrar-personas .node-personas { display: flex; }
     .node-persona { line-height: 1.3; }
     .node-persona .rol { font-weight: 700; }
     .node-persona .sucursal { color: var(--text-muted); }
     .node-personas + .node-puestos-list { border-top: 1px dashed var(--border-color); padding-top: 0.5rem; }
+    /* Nodo fijo de Encargados/Gerentes sin Responsable (borde rojo punteado) */
     .node-sin-asignar { border-style: dashed; border-color: var(--baja); }
     .node-sin-asignar .node-title { color: var(--baja); }
+    .sin-personas { font-style: italic; opacity: 0.85; }
     .ayuda-organigrama { color: var(--text-muted); font-size: 0.8rem; margin-top: 1rem; }
 </style>
 @endpush
@@ -221,22 +226,26 @@
                             // Personas a cargo de este departamento (vienen del controlador; puede no haber)
                             $personasDep = $aCargo[$dep] ?? ['jefes' => [], 'subs' => [], 'sinAsignar' => []];
                         @endphp
+                        @php
+                            // ¿Hay alguien a cargo en este departamento? (para el aviso "Sin personas a cargo")
+                            $hayPersonas = count($personasDep['jefes']) || count($personasDep['subs']) || count($personasDep['sinAsignar']);
+                        @endphp
                         <li class="tree-item">
-                            {{-- El departamento es un botón: abre su rama y cierra las demás --}}
-                            <button type="button" class="tree-node node-dept" onclick="toggleDepartamento(this)">
+                            {{-- El departamento es un botón: muestra/oculta SUS personas a cargo (el árbol siempre está desplegado) --}}
+                            <button type="button" class="tree-node node-dept" onclick="togglePersonas(this)">
                                 <span>{{ $dep }}</span><span class="flecha">▶</span>
-                                {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
-                                @if(count($personasDep['jefes']))
-                                    {{-- <span> y no <div>: dentro de un <button> solo va contenido en línea --}}
-                                    <span class="node-personas">
-                                        @foreach($personasDep['jefes'] as $p)
-                                            <span class="node-persona"><span class="rol">Jefe:</span> {{ $p->Nombre }}</span>
-                                        @endforeach
-                                    </span>
-                                @endif
+                                {{-- <span> y no <div>: dentro de un <button> solo va contenido en línea --}}
+                                <span class="node-personas">
+                                    {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
+                                    @foreach($personasDep['jefes'] as $p)
+                                        <span class="node-persona"><span class="rol">Jefe:</span> {{ $p->Nombre }}</span>
+                                    @endforeach
+                                    @unless($hayPersonas)
+                                        <span class="node-persona sin-personas">Sin personas a cargo</span>
+                                    @endunless
+                                </span>
                             </button>
-                            {{-- La rama empieza oculta; JavaScript solo quita/pone la clase .hidden --}}
-                            <ul class="tree-branch rama-departamento hidden">
+                            <ul class="tree-branch">
                                 @foreach($subdeps as $sub => $puestosList)
                                     @php $personasSub = $personasDep['subs'][$sub] ?? []; @endphp
                                     <li class="tree-item">
@@ -270,7 +279,10 @@
                                         </div>
                                     </li>
                                 @endforeach
-                                {{-- Encargados/Gerentes sin Responsable asignado: aviso para que RH lo capture --}}
+                                {{-- Nodo FIJO para Encargados/Gerentes sin Responsable: el título siempre se ve
+                                     (aviso para RH) y los nombres solo con el clic, como en los demás nodos.
+                                     No se oculta el <li> completo porque un <li> oculto sigue contando como
+                                     :last-child y deja colgando la línea del nodo vecino. --}}
                                 @if(count($personasDep['sinAsignar']))
                                     <li class="tree-item">
                                         <div class="tree-node node-subdept node-sin-asignar">
@@ -293,28 +305,27 @@
                 </ul>
             </div>
         </div>
-        <p class="ayuda-organigrama">Haz clic en un departamento para ver sus subdepartamentos, puestos y personas a cargo.</p>
+        <p class="ayuda-organigrama">Haz clic en un departamento para ver a sus personas a cargo (Jefe, Encargados y Gerentes).</p>
     </div>
 @endsection
 
 @push('scripts')
 <script>
-    // Abre la rama del departamento clickeado y cierra las demás (solo una abierta a la vez).
-    // No consulta al servidor: todo ya viene en la página, solo se muestra/oculta.
-    function toggleDepartamento(boton) {
-        const rama = boton.nextElementSibling;
-        const estabaAbierta = !rama.classList.contains('hidden');
+    // Muestra las personas a cargo del departamento clickeado y oculta las de los demás
+    // (solo uno a la vez). No consulta al servidor: todo ya viene en la página;
+    // solo se pone/quita la clase .mostrar-personas en el <li> del departamento y el CSS hace el resto.
+    function togglePersonas(boton) {
+        const departamento = boton.parentElement; // <li> del departamento
+        const estabaVisible = departamento.classList.contains('mostrar-personas');
 
-        document.querySelectorAll('.rama-departamento').forEach(r => r.classList.add('hidden'));
-        document.querySelectorAll('button.node-dept').forEach(b => {
-            b.classList.remove('abierto');
-            b.querySelector('.flecha').textContent = '▶';
+        document.querySelectorAll('.mostrar-personas').forEach(li => {
+            li.classList.remove('mostrar-personas');
+            li.querySelector('.flecha').textContent = '▶';
         });
 
-        // Si estaba abierta, el clic solo la cierra
-        if (!estabaAbierta) {
-            rama.classList.remove('hidden');
-            boton.classList.add('abierto');
+        // Si ya estaba visible, el clic solo lo oculta
+        if (!estabaVisible) {
+            departamento.classList.add('mostrar-personas');
             boton.querySelector('.flecha').textContent = '▼';
         }
     }
