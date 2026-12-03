@@ -177,6 +177,21 @@
         color: var(--primary);
         border-color: var(--primary);
     }
+
+    /* Departamento como botón para abrir/cerrar su rama */
+    button.node-dept { font-family: inherit; font-size: inherit; cursor: pointer; }
+    button.node-dept.abierto { background-color: var(--primary); color: white; }
+    .flecha { display: inline-block; margin-left: 0.35rem; font-size: 0.7rem; }
+
+    /* Bloque de personas a cargo dentro de un nodo */
+    .node-personas { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; text-align: left; }
+    .node-persona { line-height: 1.3; }
+    .node-persona .rol { font-weight: 700; }
+    .node-persona .sucursal { color: var(--text-muted); }
+    .node-personas + .node-puestos-list { border-top: 1px dashed var(--border-color); padding-top: 0.5rem; }
+    .node-sin-asignar { border-style: dashed; border-color: var(--baja); }
+    .node-sin-asignar .node-title { color: var(--baja); }
+    .ayuda-organigrama { color: var(--text-muted); font-size: 0.8rem; margin-top: 1rem; }
 </style>
 @endpush
 
@@ -202,25 +217,72 @@
                 <!-- Department Branch -->
                 <ul class="tree-branch">
                     @forelse($hierarchy as $dep => $subdeps)
+                        @php
+                            // Personas a cargo de este departamento (vienen del controlador; puede no haber)
+                            $personasDep = $aCargo[$dep] ?? ['jefes' => [], 'subs' => [], 'sinAsignar' => []];
+                        @endphp
                         <li class="tree-item">
-                            <div class="tree-node node-dept">
-                                <span>{{ $dep }}</span>
-                            </div>
-                            <ul class="tree-branch">
+                            {{-- El departamento es un botón: abre su rama y cierra las demás --}}
+                            <button type="button" class="tree-node node-dept" onclick="toggleDepartamento(this)">
+                                <span>{{ $dep }}</span><span class="flecha">▶</span>
+                                {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
+                                @if(count($personasDep['jefes']))
+                                    {{-- <span> y no <div>: dentro de un <button> solo va contenido en línea --}}
+                                    <span class="node-personas">
+                                        @foreach($personasDep['jefes'] as $p)
+                                            <span class="node-persona"><span class="rol">Jefe:</span> {{ $p->Nombre }}</span>
+                                        @endforeach
+                                    </span>
+                                @endif
+                            </button>
+                            {{-- La rama empieza oculta; JavaScript solo quita/pone la clase .hidden --}}
+                            <ul class="tree-branch rama-departamento hidden">
                                 @foreach($subdeps as $sub => $puestosList)
+                                    @php $personasSub = $personasDep['subs'][$sub] ?? []; @endphp
                                     <li class="tree-item">
                                         <div class="tree-node node-subdept">
                                             <span class="node-title">{{ $sub }}</span>
-                                            <div class="node-puestos-list">
-                                                @foreach($puestosList as $puesto)
-                                                    <div class="node-puesto-item" title="{{ $puesto->Descripcion ?: 'Sin descripción' }}">
-                                                        {{ $puesto->Nombre_Puesto }}
-                                                    </div>
+                                            {{-- Encargado y Gerente: mandan sobre su subdepartamento --}}
+                                            @if(count($personasSub))
+                                                <div class="node-personas">
+                                                    @foreach(['Encargado', 'Gerente'] as $rol)
+                                                        @foreach($personasSub[$rol] ?? [] as $p)
+                                                            <div class="node-persona">
+                                                                <span class="rol">{{ $rol }}:</span> {{ $p->Nombre }}
+                                                                {{-- El Gerente además se limita a su sucursal --}}
+                                                                @if($rol === 'Gerente' && $p->Fisica)
+                                                                    <span class="sucursal">({{ $p->Fisica }})</span>
+                                                                @endif
+                                                            </div>
+                                                        @endforeach
+                                                    @endforeach
+                                                </div>
+                                            @endif
+                                            @if(count($puestosList))
+                                                <div class="node-puestos-list">
+                                                    @foreach($puestosList as $puesto)
+                                                        <div class="node-puesto-item" title="{{ $puesto->Descripcion ?: 'Sin descripción' }}">
+                                                            {{ $puesto->Nombre_Puesto }}
+                                                        </div>
+                                                    @endforeach
+                                                </div>
+                                            @endif
+                                        </div>
+                                    </li>
+                                @endforeach
+                                {{-- Encargados/Gerentes sin Responsable asignado: aviso para que RH lo capture --}}
+                                @if(count($personasDep['sinAsignar']))
+                                    <li class="tree-item">
+                                        <div class="tree-node node-subdept node-sin-asignar">
+                                            <span class="node-title">Sin subdepartamento asignado</span>
+                                            <div class="node-personas">
+                                                @foreach($personasDep['sinAsignar'] as $p)
+                                                    <div class="node-persona"><span class="rol">{{ $p->Rol }}:</span> {{ $p->Nombre }}</div>
                                                 @endforeach
                                             </div>
                                         </div>
                                     </li>
-                                @endforeach
+                                @endif
                             </ul>
                         </li>
                     @empty
@@ -231,5 +293,30 @@
                 </ul>
             </div>
         </div>
+        <p class="ayuda-organigrama">Haz clic en un departamento para ver sus subdepartamentos, puestos y personas a cargo.</p>
     </div>
 @endsection
+
+@push('scripts')
+<script>
+    // Abre la rama del departamento clickeado y cierra las demás (solo una abierta a la vez).
+    // No consulta al servidor: todo ya viene en la página, solo se muestra/oculta.
+    function toggleDepartamento(boton) {
+        const rama = boton.nextElementSibling;
+        const estabaAbierta = !rama.classList.contains('hidden');
+
+        document.querySelectorAll('.rama-departamento').forEach(r => r.classList.add('hidden'));
+        document.querySelectorAll('button.node-dept').forEach(b => {
+            b.classList.remove('abierto');
+            b.querySelector('.flecha').textContent = '▶';
+        });
+
+        // Si estaba abierta, el clic solo la cierra
+        if (!estabaAbierta) {
+            rama.classList.remove('hidden');
+            boton.classList.add('abierto');
+            boton.querySelector('.flecha').textContent = '▼';
+        }
+    }
+</script>
+@endpush

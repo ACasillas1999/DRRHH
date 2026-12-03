@@ -9,6 +9,8 @@ use App\Models\Ubicacion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Illuminate\Validation\ValidationException;
 
@@ -55,7 +57,74 @@ class PuestoController extends Controller
             if (!isset($hierarchy[$dep][$sub])) $hierarchy[$dep][$sub] = [];
             $hierarchy[$dep][$sub][] = $puesto;
         }
-        return view('organigrama.index', compact('hierarchy'));
+
+        // --- Personas a cargo (dato derivado: no se guarda nada nuevo) ---
+        // Misma jerarquía que el legacy (RH/incidencias.php):
+        //   Jefe      -> todo su departamento (usuarios.Departamento)
+        //   Encargado -> su subdepartamento (usuarios.Responsable -> responsables.SubDepartamento)
+        //   Gerente   -> su subdepartamento + su sucursal (Fisica del empleado responsable)
+        // LEFT JOIN para no perder usuarios sin Responsable (salen en "Sin subdepartamento asignado").
+        $usuariosACargo = DB::table('usuarios as u')
+            ->leftJoin('responsables as r', 'r.ID', '=', 'u.Responsable')
+            ->whereIn('u.Rol', ['Jefe', 'Encargado', 'Gerente'])
+            ->select('u.Nombre', 'u.Rol', 'u.Departamento', 'r.Departamento as Dep_Responsable', 'r.SubDepartamento')
+            // Sucursal en subconsulta con LIMIT 1 (igual que el legacy) para no duplicar filas
+            ->selectSub(
+                DB::table('laborales_empleado as le')
+                    ->whereColumn('le.N_Empleado', 'r.Responsable')
+                    ->select('le.Fisica')
+                    ->limit(1),
+                'Fisica'
+            )
+            ->orderBy('u.Nombre')
+            ->get();
+
+        // Normaliza textos para compararlos como MySQL (_ci): sin acentos, mayúsculas, sin espacios extra.
+        // Así "Comercial " y "COMERCIAL" caen en el mismo nodo.
+        $normalizar = fn ($texto) => Str::upper(Str::ascii(trim((string) $texto)));
+
+        // Busca la llave ya existente en el árbol que coincida con el texto; si no hay, usa el texto tal cual
+        $buscarLlave = function (array $llaves, string $texto) use ($normalizar) {
+            foreach ($llaves as $llave) {
+                if ($normalizar($llave) === $normalizar($texto)) {
+                    return $llave;
+                }
+            }
+            return trim($texto);
+        };
+
+        // Estructura: $aCargo[departamento] = ['jefes' => [], 'subs' => [sub => ['Encargado' => [], 'Gerente' => []]], 'sinAsignar' => []]
+        $aCargo = [];
+        foreach ($usuariosACargo as $u) {
+            $depTexto = $u->Departamento ?: ($u->Dep_Responsable ?: 'Sin departamento');
+            $dep = $buscarLlave(array_keys($hierarchy), $depTexto);
+
+            // Si el departamento no tiene puestos, se agrega al árbol para que la persona se vea
+            if (!isset($hierarchy[$dep])) {
+                $hierarchy[$dep] = [];
+            }
+            $aCargo[$dep] ??= ['jefes' => [], 'subs' => [], 'sinAsignar' => []];
+
+            if ($u->Rol === 'Jefe') {
+                $aCargo[$dep]['jefes'][] = $u;
+                continue;
+            }
+
+            // Encargado / Gerente sin subdepartamento válido -> sección de pendientes
+            $subTexto = trim((string) $u->SubDepartamento);
+            if ($subTexto === '' || $normalizar($subTexto) === 'JEFE DE DEPARTAMENTO') {
+                $aCargo[$dep]['sinAsignar'][] = $u;
+                continue;
+            }
+
+            $sub = $buscarLlave(array_keys($hierarchy[$dep]), $subTexto);
+            if (!isset($hierarchy[$dep][$sub])) {
+                $hierarchy[$dep][$sub] = []; // Subdepartamento sin puestos: se muestra igual
+            }
+            $aCargo[$dep]['subs'][$sub][$u->Rol][] = $u;
+        }
+
+        return view('organigrama.index', compact('hierarchy', 'aCargo'));
     }
 
     public function store(Request $request): RedirectResponse
