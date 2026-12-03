@@ -189,7 +189,6 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('can:modules.usuarios')->group(function () {
         Route::resource('usuarios', UsuarioController::class)->only(['index', 'store', 'update']);
-        Route::get('/api/usuarios/responsables', [UsuarioController::class, 'apiResponsables'])->name('api.usuarios.responsables');
     });
 
     Route::middleware('can:modules.roles')->group(function () {

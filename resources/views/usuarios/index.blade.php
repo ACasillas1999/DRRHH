@@ -97,15 +97,16 @@
                 </div>
                 <div class="campo" style="margin-top:0.75rem;">
                     <label>Departamento</label>
-                    <select name="departamento" id="crearDepartamento" onchange="cargarResponsables('crear')">
+                    <select name="departamento" id="crearDepartamento" onchange="llenarSubdepartamentos('crear')">
                         <option value="">Seleccione un departamento</option>
                         @foreach($departamentos as $dep)
                             <option value="{{ $dep }}">{{ $dep }}</option>
                         @endforeach
                     </select>
                 </div>
+                {{-- "Subdepartamento": por dentro guarda el ID de responsables en usuarios.Responsable (como el legacy) --}}
                 <div class="campo" style="margin-top:0.75rem;">
-                    <label>Responsable</label>
+                    <label>Subdepartamento</label>
                     <select name="responsable" id="crearResponsable" disabled>
                         <option value="">Seleccione un departamento primero</option>
                     </select>
@@ -140,7 +141,7 @@
                 </div>
                 <div class="campo" style="margin-top:0.75rem;">
                     <label>Departamento</label>
-                    <select name="departamento" id="editarDepartamento" onchange="cargarResponsables('editar')">
+                    <select name="departamento" id="editarDepartamento" onchange="llenarSubdepartamentos('editar')">
                         <option value="">Seleccione un departamento</option>
                         @foreach($departamentos as $dep)
                             <option value="{{ $dep }}">{{ $dep }}</option>
@@ -148,7 +149,7 @@
                     </select>
                 </div>
                 <div class="campo" style="margin-top:0.75rem;">
-                    <label>Responsable</label>
+                    <label>Subdepartamento</label>
                     <select name="responsable" id="editarResponsable">
                         <option value="">Seleccione un departamento primero</option>
                     </select>
@@ -168,34 +169,48 @@
         document.getElementById('modalCrear').style.display = 'flex';
     }
 
-    function cargarResponsables(prefijo, responsableSeleccionado = null) {
-        const departamento = document.getElementById(prefijo + 'Departamento').value;
-        const responsableSelect = document.getElementById(prefijo + 'Responsable');
+    // Opciones de Subdepartamento por departamento (vienen del controlador, ya con la página).
+    // La directiva json de Blade escapa el contenido para que sea seguro dentro de <script>.
+    // (No escribir la directiva con arroba en comentarios: Blade la ejecuta aunque esté en un comentario JS.)
+    const subdepartamentosPorDepartamento = @json($responsablesPorDepartamento);
 
-        if (!departamento) {
-            responsableSelect.innerHTML = '<option value="">Seleccione un departamento primero</option>';
-            responsableSelect.disabled = true;
+    // Misma normalización que el controlador (sin acentos, mayúsculas, sin espacios extra)
+    function normalizar(texto) {
+        return (texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
+    }
+
+    // Llena el select de Subdepartamento según el departamento elegido. Es instantáneo (sin fetch).
+    // "seleccionado" = ID que ya tiene el usuario (solo al abrir Editar): si no aparece en la lista
+    // se agrega como "valor actual" para que guardar sin tocar nada NUNCA lo borre.
+    function llenarSubdepartamentos(prefijo, seleccionado = null) {
+        const departamento = document.getElementById(prefijo + 'Departamento').value;
+        const select = document.getElementById(prefijo + 'Responsable');
+        const opciones = subdepartamentosPorDepartamento[normalizar(departamento)] || [];
+        const actual = seleccionado ? String(seleccionado) : '';
+
+        select.innerHTML = '';
+
+        if (!departamento && !actual) {
+            select.add(new Option('Seleccione un departamento primero', ''));
+            select.disabled = true;
             return;
         }
 
-        responsableSelect.innerHTML = '<option value="">Cargando...</option>';
+        if (opciones.length === 0 && !actual) {
+            // Igual que el legacy: deshabilitado -> no se envía -> se guarda vacío
+            select.add(new Option('No hay subdepartamentos con responsable', ''));
+            select.disabled = true;
+            return;
+        }
 
-        fetch(`{{ route('api.usuarios.responsables') }}?departamento=${encodeURIComponent(departamento)}`)
-            .then(r => r.json())
-            .then(data => {
-                if (data.length === 0) {
-                    responsableSelect.innerHTML = '<option value="">No hay responsables disponibles</option>';
-                    responsableSelect.disabled = true;
-                    return;
-                }
-                responsableSelect.innerHTML = '<option value="">Seleccione un responsable</option>' +
-                    data.map(r => `<option value="${r.ID}" ${String(r.ID) === String(responsableSeleccionado) ? 'selected' : ''}>${r.Nombre_Completo} - ${r.SubDepartamento} (${r.Fisica})</option>`).join('');
-                responsableSelect.disabled = false;
-            })
-            .catch(() => {
-                responsableSelect.innerHTML = '<option value="">Error al cargar responsables</option>';
-                responsableSelect.disabled = true;
-            });
+        // new Option(texto, valor) escribe el texto como texto plano: sin riesgo de XSS
+        select.add(new Option('Sin subdepartamento', ''));
+        opciones.forEach(o => select.add(new Option(o.texto, o.id, false, o.id === actual)));
+
+        if (actual && !opciones.some(o => o.id === actual)) {
+            select.add(new Option('Valor actual (ID ' + actual + ')', actual, false, true));
+        }
+        select.disabled = false;
     }
 
     function abrirModalEditar(usuario) {
@@ -206,11 +221,8 @@
         document.getElementById('editarTelefono').value = usuario.Telefono || '';
         document.getElementById('editarRol').value = usuario.Rol;
         document.getElementById('editarDepartamento').value = usuario.Departamento || '';
-        if (usuario.Departamento) {
-            cargarResponsables('editar', usuario.Responsable);
-        } else {
-            document.getElementById('editarResponsable').innerHTML = '<option value="">Seleccione un departamento primero</option>';
-        }
+        // Se pasa el Responsable actual para que quede seleccionado (o protegido si no está en la lista)
+        llenarSubdepartamentos('editar', usuario.Responsable);
         document.getElementById('modalEditar').style.display = 'flex';
     }
 </script>
