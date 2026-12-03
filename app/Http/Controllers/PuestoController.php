@@ -70,6 +70,8 @@ class PuestoController extends Controller
             ->leftJoin('responsables as r', 'r.ID', '=', 'u.Responsable')
             ->whereIn('u.Rol', ['Jefe', 'Encargado', 'Gerente'])
             ->select('u.Nombre', 'u.Rol', 'u.Departamento', 'r.Departamento as Dep_Responsable', 'r.SubDepartamento')
+            // Datos para abrir el modal Editar desde el nombre (la vista solo los pone con permiso de Usuarios)
+            ->addSelect('u.ID', 'u.Username', 'u.Correo', 'u.Telefono', 'u.Responsable')
             // Sucursal en subconsulta con LIMIT 1 (igual que el legacy) para no duplicar filas
             ->selectSub(
                 DB::table('laborales_empleado as le')
@@ -130,11 +132,14 @@ class PuestoController extends Controller
         // muestra con permiso de Usuarios; si no lo tiene, no se consultan.
         $modal = [];
         if ($request->user()?->can('modules.usuarios')) {
+            // Desde el organigrama solo se agregan/editan personas a cargo (y solo si el rol existe en /roles):
+            // así no se convierte a alguien en Admin por accidente desde aquí
+            $rolesACargo = Role::whereIn('name', ['Jefe', 'Encargado', 'Gerente'])->orderBy('name')->pluck('name');
             $modal = [
                 'departamentos' => Puesto::distinct()->whereNotNull('Departamento')->where('Departamento', '!=', '')
                     ->orderBy('Departamento')->pluck('Departamento'),
-                // Desde el organigrama solo se agregan personas a cargo (y solo si el rol existe en /roles)
-                'rolesCrear' => Role::whereIn('name', ['Jefe', 'Encargado', 'Gerente'])->orderBy('name')->pluck('name'),
+                'rolesCrear' => $rolesACargo,
+                'rolesEditar' => $rolesACargo,
                 'responsablesPorDepartamento' => Responsable::opcionesPorDepartamento(),
             ];
         }

@@ -82,6 +82,8 @@ class UsuarioController extends Controller
             'rol' => ['required', 'string', 'exists:roles,name'],
             'departamento' => ['nullable', 'string', 'max:150'],
             'responsable' => ['nullable', 'string', 'max:50'],
+            // De dónde se abrió el modal: solo se acepta "organigrama" (lista cerrada, no una URL libre)
+            'origen' => ['nullable', 'in:organigrama'],
         ]);
 
         $usuario->update([
@@ -93,6 +95,13 @@ class UsuarioController extends Controller
             'Departamento' => $data['departamento'] ?? '',
             'Responsable' => $data['responsable'] ?? '',
         ]);
+
+        // Si se editó desde el organigrama, regresa ahí con su departamento (el nuevo, si se cambió) abierto
+        if (($data['origen'] ?? null) === 'organigrama') {
+            return redirect()
+                ->route('organigrama.index', ['abrir' => $data['departamento'] ?? ''])
+                ->with('status', 'Usuario actualizado correctamente.');
+        }
 
         return redirect()->route('usuarios.index')->with('status', 'Usuario actualizado correctamente.');
     }

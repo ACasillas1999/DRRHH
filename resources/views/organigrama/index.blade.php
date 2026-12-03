@@ -179,13 +179,22 @@
     }
 
     /* Nodo del departamento: contenedor con dos botones (un <button> no puede ir dentro de otro):
-       .dept-toggle muestra/oculta sus personas y .btn-agregar-persona abre el modal de alta */
-    .dept-toggle { display: block; width: 100%; background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+       .dept-toggle muestra/oculta sus personas y .btn-agregar-persona abre el modal de alta.
+       El relleno va en el BOTÓN y no en el div: así todo el recuadro responde al clic
+       (si el relleno queda en el div, un clic en el borde cae fuera del botón y "no reacciona"). */
+    .tree-node.node-dept { padding: 0; }
+    .dept-toggle { display: block; width: 100%; background: none; border: none; padding: 0.85rem 1.25rem; color: inherit; font: inherit; cursor: pointer; }
     .mostrar-personas > .node-dept { background-color: var(--primary); color: white; }
     .flecha { display: inline-block; margin-left: 0.35rem; font-size: 0.7rem; }
-    .btn-agregar-persona { display: none; width: 100%; margin-top: 0.6rem; padding: 0.35rem 0.5rem; border-radius: 8px; border: 1px dashed currentColor; background: transparent; color: inherit; font-family: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+    /* Personas y botón de agregar con su propio margen (el div ya no tiene relleno) */
+    .node-dept > .node-personas { margin-top: 0; padding: 0 1.25rem 0.6rem; }
+    .btn-agregar-persona { display: none; width: calc(100% - 2.5rem); margin: 0 1.25rem 0.85rem; padding: 0.35rem 0.5rem; border-radius: 8px; border: 1px dashed currentColor; background: transparent; color: inherit; font-family: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
     .btn-agregar-persona:hover { background-color: rgba(255, 255, 255, 0.15); }
     .mostrar-personas > .node-dept .btn-agregar-persona { display: block; }
+
+    /* Nombre de la persona como enlace que abre el modal Editar (solo con permiso de Usuarios) */
+    .persona-link { background: none; border: none; padding: 0; color: inherit; font: inherit; text-decoration: underline dotted; cursor: pointer; text-align: left; }
+    .persona-link:hover { text-decoration: underline; }
 
     /* Personas a cargo: ocultas por defecto. Se ven solo dentro del departamento
        que tenga la clase .mostrar-personas (la pone el clic). Una clase en el contenedor
@@ -250,17 +259,18 @@
                                 {{-- Muestra/oculta SUS personas a cargo (el árbol siempre está desplegado) --}}
                                 <button type="button" class="dept-toggle" onclick="togglePersonas(this)">
                                     <span>{{ $dep }}</span><span class="flecha">▶</span>
-                                    {{-- <span> y no <div>: dentro de un <button> solo va contenido en línea --}}
-                                    <span class="node-personas">
-                                        {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
-                                        @foreach($personasDep['jefes'] as $p)
-                                            <span class="node-persona"><span class="rol">Jefe:</span> {{ $p->Nombre }}</span>
-                                        @endforeach
-                                        @unless($hayPersonas)
-                                            <span class="node-persona sin-personas">Sin personas a cargo</span>
-                                        @endunless
-                                    </span>
                                 </button>
+                                {{-- Las personas van FUERA del botón de arriba: cada nombre puede ser un botón
+                                     (abre Editar) y un <button> no puede ir dentro de otro --}}
+                                <div class="node-personas">
+                                    {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
+                                    @foreach($personasDep['jefes'] as $p)
+                                        @include('organigrama._persona', ['etiqueta' => 'Jefe'])
+                                    @endforeach
+                                    @unless($hayPersonas)
+                                        <span class="node-persona sin-personas">Sin personas a cargo</span>
+                                    @endunless
+                                </div>
                                 {{-- Alta de persona a cargo: solo con permiso de Usuarios y en departamentos reales --}}
                                 @can('modules.usuarios')
                                     @if($dep !== 'Sin departamento')
@@ -282,13 +292,8 @@
                                                 <div class="node-personas">
                                                     @foreach(['Encargado', 'Gerente'] as $rol)
                                                         @foreach($personasSub[$rol] ?? [] as $p)
-                                                            <div class="node-persona">
-                                                                <span class="rol">{{ $rol }}:</span> {{ $p->Nombre }}
-                                                                {{-- El Gerente además se limita a su sucursal --}}
-                                                                @if($rol === 'Gerente' && $p->Fisica)
-                                                                    <span class="sucursal">({{ $p->Fisica }})</span>
-                                                                @endif
-                                                            </div>
+                                                            {{-- El Gerente además se limita a su sucursal --}}
+                                                            @include('organigrama._persona', ['etiqueta' => $rol, 'conSucursal' => $rol === 'Gerente'])
                                                         @endforeach
                                                     @endforeach
                                                 </div>
@@ -315,7 +320,7 @@
                                             <span class="node-title">Sin subdepartamento asignado</span>
                                             <div class="node-personas">
                                                 @foreach($personasDep['sinAsignar'] as $p)
-                                                    <div class="node-persona"><span class="rol">{{ $p->Rol }}:</span> {{ $p->Nombre }}</div>
+                                                    @include('organigrama._persona', ['etiqueta' => $p->Rol])
                                                 @endforeach
                                             </div>
                                         </div>
@@ -338,6 +343,8 @@
          transform al pasar el mouse y eso rompería el position: fixed del modal. --}}
     @can('modules.usuarios')
         @include('usuarios._modal-crear', ['origen' => 'organigrama'])
+        {{-- Editar depende del de Crear (CSS y funciones JS): siempre después --}}
+        @include('usuarios._modal-editar', ['origen' => 'organigrama'])
     @endcan
 @endsection
 

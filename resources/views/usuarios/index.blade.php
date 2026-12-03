@@ -72,64 +72,8 @@
          llenarSubdepartamentos/normalizar que también usa el modal Editar de abajo) --}}
     @include('usuarios._modal-crear', ['rolesCrear' => $roles])
 
-    {{-- Modal Editar --}}
-    <div id="modalEditar" class="modal-overlay">
-        <div class="modal-box">
-            <h3>Editar Usuario</h3>
-            <form method="POST" id="formEditar" action="">
-                @csrf
-                @method('PUT')
-                <div class="campo"><label>Nombre de Usuario</label><input type="text" name="username" id="editarUsername" required></div>
-                <div class="campo" style="margin-top:0.75rem;"><label>Nombre</label><input type="text" name="nombre" id="editarNombre" required></div>
-                <div class="campo" style="margin-top:0.75rem;"><label>Correo</label><input type="email" name="correo" id="editarCorreo" required></div>
-                <div class="campo" style="margin-top:0.75rem;"><label>Teléfono</label><input type="text" name="telefono" id="editarTelefono"></div>
-                <div class="campo" style="margin-top:0.75rem;">
-                    <label>Rol</label>
-                    <select name="rol" id="editarRol" required>
-                        @foreach($roles as $r)
-                            <option value="{{ $r }}">{{ $r }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="campo" style="margin-top:0.75rem;">
-                    <label>Departamento</label>
-                    <select name="departamento" id="editarDepartamento" onchange="llenarSubdepartamentos('editar')">
-                        <option value="">Seleccione un departamento</option>
-                        @foreach($departamentos as $dep)
-                            <option value="{{ $dep }}">{{ $dep }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="campo" style="margin-top:0.75rem;">
-                    <label>Subdepartamento</label>
-                    <select name="responsable" id="editarResponsable">
-                        <option value="">Seleccione un departamento primero</option>
-                    </select>
-                </div>
-                <div class="form-actions">
-                    <button type="submit" class="btn btn-primary">Guardar</button>
-                    <button type="button" class="btn btn-secundario" onclick="document.getElementById('modalEditar').style.display='none'">Cancelar</button>
-                </div>
-            </form>
-        </div>
-    </div>
+    {{-- Modal Editar: partial compartido con el Organigrama (depende del de Crear de arriba) --}}
+    @include('usuarios._modal-editar', ['rolesEditar' => $roles])
 @endsection
 
-@push('scripts')
-<script>
-    // abrirModalCrear(), llenarSubdepartamentos() y normalizar() vienen del partial usuarios._modal-crear
-
-    function abrirModalEditar(usuario) {
-        document.getElementById('formEditar').action = '{{ url('usuarios') }}/' + usuario.ID;
-        document.getElementById('editarUsername').value = usuario.Username;
-        document.getElementById('editarNombre').value = usuario.Nombre;
-        document.getElementById('editarCorreo').value = usuario.Correo;
-        document.getElementById('editarTelefono').value = usuario.Telefono || '';
-        document.getElementById('editarRol').value = usuario.Rol;
-        document.getElementById('editarDepartamento').value = usuario.Departamento || '';
-        // Se pasa el Responsable actual para que quede seleccionado (o protegido si no está en la lista)
-        llenarSubdepartamentos('editar', usuario.Responsable);
-        document.getElementById('modalEditar').style.display = 'flex';
-    }
-</script>
-@endpush
+{{-- abrirModalCrear/abrirModalEditar y sus funciones JS vienen de los partials usuarios._modal-crear y _modal-editar --}}
