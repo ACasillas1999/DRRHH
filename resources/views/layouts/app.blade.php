@@ -133,6 +133,9 @@
             flex-grow: 1;
             padding: 1.25rem 0.75rem;
             overflow-y: auto;
+            /* Reserva siempre el espacio de la barra de scroll: así los botones del menú, de Sistema
+               y de Cerrar Sesión tienen el mismo ancho, haya barra o no */
+            scrollbar-gutter: stable;
             display: flex;
             flex-direction: column;
             gap: 0.3rem;
@@ -205,10 +208,35 @@
         .sidebar-footer {
             padding: 1rem 0.75rem;
             border-top: 1px solid var(--border-color);
-            /* Columna con el mismo espacio que el menú: Configuración arriba y Cerrar Sesión abajo */
-            display: flex;
-            flex-direction: column;
-            gap: 0.3rem;
+            /* Mismo hueco de barra que .sidebar-menu (scrollbar-gutter solo funciona con overflow distinto de visible) */
+            overflow-y: hidden;
+            scrollbar-gutter: stable;
+        }
+
+        /* Bloque "Sistema" (Configuración): independiente, entre el menú y Cerrar Sesión */
+        .sidebar-sistema {
+            padding: 1rem 0.75rem;
+            border-top: 1px solid var(--border-color);
+            /* Mismo hueco de barra que .sidebar-menu (scrollbar-gutter solo funciona con overflow distinto de visible) */
+            overflow-y: hidden;
+            scrollbar-gutter: stable;
+        }
+
+        /* Etiquetas de sección "Módulos" / "Sistema" (estilo tomado de Unidata) */
+        .sidebar-section-label {
+            display: block;
+            font-size: 0.65rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            padding: 0 0.5rem 0.5rem;
+            white-space: nowrap;
+        }
+
+        /* Con el menú colapsado solo quedan los íconos */
+        aside.collapsed .sidebar-section-label {
+            display: none;
         }
 
         /* ----- SUBMENU ITEMS ----- */
@@ -681,6 +709,9 @@
         </div>
 
         <nav class="sidebar-menu">
+            {{-- Etiqueta de sección (mismo estilo que "Sistema"; se oculta con el menú colapsado) --}}
+            <span class="sidebar-section-label">Módulos</span>
+
             <!-- 1. Dashboard / Menú Principal -->
             <a href="{{ url('/') }}" class="menu-item {{ Request::is('/') ? 'active' : '' }}">
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -858,11 +889,15 @@
             </a>
         </nav>
 
-        <div class="sidebar-footer">
-            <!-- 16. Configuración (Desplegable en Acordeón): agrupa Usuarios y Roles y Permisos.
-                 Vive en el footer (no en el nav) para quedar SIEMPRE abajo, justo encima de Cerrar Sesión,
-                 con el espacio libre del menú arriba -->
-            {{-- El padre se muestra si el rol tiene al menos uno de los dos permisos (data-perm separado por coma) --}}
+        <!-- BLOQUE SISTEMA: separado del menú y de Cerrar Sesión (mismo diseño que Unidata).
+             Queda abajo porque .sidebar-menu tiene flex-grow: 1 y ocupa el espacio libre. -->
+        {{-- @canany lo decide en el servidor: sin permiso de Usuarios ni de Roles el bloque (y su etiqueta) no se manda --}}
+        @canany(['modules.usuarios', 'modules.roles'])
+        <div class="sidebar-sistema">
+            <span class="sidebar-section-label">Sistema</span>
+
+            <!-- 16. Configuración (Desplegable en Acordeón): agrupa Usuarios y Roles y Permisos -->
+            {{-- El JS también lo filtra por data-perm, igual que los demás módulos --}}
             <div class="menu-item-group" style="display: flex; flex-direction: column;">
                 <a href="javascript:void(0)" class="menu-item menu-parent-toggle {{ Request::is('usuarios*') || Request::is('roles*') ? 'active parent-active' : '' }}" onclick="toggleSidebarMenu(this)" data-perm="modules.usuarios,modules.roles">
                     {{-- Ícono de engrane --}}
@@ -889,10 +924,13 @@
                     </a>
                 </div>
             </div>
+        </div>
+        @endcanany
 
+        <div class="sidebar-footer">
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
-                <button type="submit" class="menu-item" style="color: var(--baja); border: 1px dashed rgba(220,38,38,0.15); width: 100%; background: none; cursor: pointer; font-family: inherit;">
+                <button type="submit" class="menu-item" style="color: var(--baja); border: none; width: 100%; background: none; cursor: pointer; font-family: inherit;">
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--baja)">
                         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
                         <polyline points="16 17 21 12 16 7"></polyline>
