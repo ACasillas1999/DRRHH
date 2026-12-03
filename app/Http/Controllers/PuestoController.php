@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Puesto;
 use App\Models\HistorialCambio;
+use App\Models\Responsable;
+use App\Models\Role;
 use App\Models\LaboralEmpleado;
 use App\Models\Ubicacion;
 use Illuminate\Http\RedirectResponse;
@@ -46,7 +48,7 @@ class PuestoController extends Controller
         return view('puestos.index', compact('puestosGrouped', 'busqueda', 'nombresPuestos', 'departamentos', 'subdepartamentos'));
     }
 
-    public function organigrama(): View
+    public function organigrama(Request $request): View
     {
         $puestosTodos = Puesto::orderBy('Departamento')->orderBy('SubDepartamento')->orderBy('Nombre_Puesto')->get();
         $hierarchy = [];
@@ -124,7 +126,23 @@ class PuestoController extends Controller
             $aCargo[$dep]['subs'][$sub][$u->Rol][] = $u;
         }
 
-        return view('organigrama.index', compact('hierarchy', 'aCargo'));
+        // Datos del modal "Agregar Usuario" (partial compartido con Usuarios). El botón solo se
+        // muestra con permiso de Usuarios; si no lo tiene, no se consultan.
+        $modal = [];
+        if ($request->user()?->can('modules.usuarios')) {
+            $modal = [
+                'departamentos' => Puesto::distinct()->whereNotNull('Departamento')->where('Departamento', '!=', '')
+                    ->orderBy('Departamento')->pluck('Departamento'),
+                // Desde el organigrama solo se agregan personas a cargo (y solo si el rol existe en /roles)
+                'rolesCrear' => Role::whereIn('name', ['Jefe', 'Encargado', 'Gerente'])->orderBy('name')->pluck('name'),
+                'responsablesPorDepartamento' => Responsable::opcionesPorDepartamento(),
+            ];
+        }
+
+        // Departamento a dejar abierto al cargar (al regresar de agregar a alguien)
+        $abrir = (string) $request->query('abrir', '');
+
+        return view('organigrama.index', array_merge(compact('hierarchy', 'aCargo', 'abrir'), $modal));
     }
 
     public function store(Request $request): RedirectResponse

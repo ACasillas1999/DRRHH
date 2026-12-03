@@ -3,12 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Puesto;
+use App\Models\Responsable;
 use App\Models\Role;
 use App\Models\Usuario;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class UsuarioController extends Controller
@@ -23,34 +22,13 @@ class UsuarioController extends Controller
             ->orderBy('Departamento')
             ->pluck('Departamento');
 
-        // Opciones del campo "Subdepartamento": son los registros de responsables (misma consulta
-        // que el legacy get_responsables.php). Se guarda su ID en usuarios.Responsable, igual que el
-        // legacy, así ambas apps entienden el dato (organigrama, Incidencias y Vacaciones del legacy).
-        // Se mandan con la página (son pocos) en vez de pedirlos con fetch: así no hay espera
-        // y no se borra el dato si alguien guarda antes de que cargue la lista.
-        $responsables = DB::table('responsables as r')
-            ->join('personales as p', 'r.Responsable', '=', 'p.N_Empleado')
-            ->join('laborales_empleado as le', 'le.N_Empleado', '=', 'p.N_Empleado')
-            ->select('r.ID', 'r.Departamento', 'r.SubDepartamento', 'p.Nombre_Completo', 'le.Fisica')
-            ->orderBy('r.SubDepartamento')
-            ->get();
-
-        // Agrupados por departamento con llave normalizada (sin acentos, mayúsculas, sin espacios extra)
-        // para que "Comercial " del registro coincida con "COMERCIAL" del select, como haría MySQL (_ci)
-        $responsablesPorDepartamento = [];
-        foreach ($responsables as $r) {
-            $llave = Str::upper(Str::ascii(trim((string) $r->Departamento)));
-            $responsablesPorDepartamento[$llave][] = [
-                'id' => (string) $r->ID,
-                'texto' => trim((string) $r->SubDepartamento) . ' — ' . trim((string) $r->Fisica)
-                    . ' (' . trim((string) $r->Nombre_Completo) . ')',
-            ];
-        }
-
         return view('usuarios.index', [
             'usuarios' => $usuarios,
             'departamentos' => $departamentos,
-            'responsablesPorDepartamento' => $responsablesPorDepartamento,
+            // Opciones del campo "Subdepartamento" (registros de responsables). Se mandan con la
+            // página (son pocos) en vez de pedirlos con fetch: no hay espera y no se borra el dato
+            // si alguien guarda antes de que cargue la lista. Consulta compartida con el Organigrama.
+            'responsablesPorDepartamento' => Responsable::opcionesPorDepartamento(),
             // Los roles salen de la tabla roles (se crean en /roles)
             'roles' => Role::orderBy('name')->pluck('name'),
         ]);
@@ -67,6 +45,8 @@ class UsuarioController extends Controller
             'departamento' => ['nullable', 'string', 'max:150'],
             'responsable' => ['nullable', 'string', 'max:50'],
             'password' => ['required', 'string', 'min:6'],
+            // De dónde se abrió el modal: solo se acepta "organigrama" (lista cerrada, no una URL libre)
+            'origen' => ['nullable', 'in:organigrama'],
         ]);
 
         Usuario::create([
@@ -79,6 +59,13 @@ class UsuarioController extends Controller
             'Departamento' => $data['departamento'] ?? '',
             'Responsable' => $data['responsable'] ?? '',
         ]);
+
+        // Si se agregó desde el organigrama, regresa ahí con el mismo departamento abierto
+        if (($data['origen'] ?? null) === 'organigrama') {
+            return redirect()
+                ->route('organigrama.index', ['abrir' => $data['departamento'] ?? ''])
+                ->with('status', 'Usuario agregado correctamente.');
+        }
 
         return redirect()->route('usuarios.index')->with('status', 'Usuario agregado correctamente.');
     }

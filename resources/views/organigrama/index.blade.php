@@ -178,10 +178,14 @@
         border-color: var(--primary);
     }
 
-    /* Departamento como botón para mostrar/ocultar sus personas a cargo */
-    button.node-dept { font-family: inherit; font-size: inherit; cursor: pointer; }
-    .mostrar-personas > button.node-dept { background-color: var(--primary); color: white; }
+    /* Nodo del departamento: contenedor con dos botones (un <button> no puede ir dentro de otro):
+       .dept-toggle muestra/oculta sus personas y .btn-agregar-persona abre el modal de alta */
+    .dept-toggle { display: block; width: 100%; background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+    .mostrar-personas > .node-dept { background-color: var(--primary); color: white; }
     .flecha { display: inline-block; margin-left: 0.35rem; font-size: 0.7rem; }
+    .btn-agregar-persona { display: none; width: 100%; margin-top: 0.6rem; padding: 0.35rem 0.5rem; border-radius: 8px; border: 1px dashed currentColor; background: transparent; color: inherit; font-family: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+    .btn-agregar-persona:hover { background-color: rgba(255, 255, 255, 0.15); }
+    .mostrar-personas > .node-dept .btn-agregar-persona { display: block; }
 
     /* Personas a cargo: ocultas por defecto. Se ven solo dentro del departamento
        que tenga la clase .mostrar-personas (la pone el clic). Una clase en el contenedor
@@ -207,6 +211,16 @@
     @if (session('error'))
         <div class="status-msg status-error">{{ session('error') }}</div>
     @endif
+    {{-- Errores de validación al agregar una persona desde el modal --}}
+    @if ($errors->any())
+        <div class="status-msg status-error">
+            <ul style="margin-left:1.25rem;">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     <div class="section-card" style="padding-bottom: 0.5rem;">
         <h2 style="font-size: 1.15rem; font-weight:600; margin-bottom:0.5rem;">Organigrama Corporativo de Puestos</h2>
@@ -230,21 +244,33 @@
                             // ¿Hay alguien a cargo en este departamento? (para el aviso "Sin personas a cargo")
                             $hayPersonas = count($personasDep['jefes']) || count($personasDep['subs']) || count($personasDep['sinAsignar']);
                         @endphp
-                        <li class="tree-item">
-                            {{-- El departamento es un botón: muestra/oculta SUS personas a cargo (el árbol siempre está desplegado) --}}
-                            <button type="button" class="tree-node node-dept" onclick="togglePersonas(this)">
-                                <span>{{ $dep }}</span><span class="flecha">▶</span>
-                                {{-- <span> y no <div>: dentro de un <button> solo va contenido en línea --}}
-                                <span class="node-personas">
-                                    {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
-                                    @foreach($personasDep['jefes'] as $p)
-                                        <span class="node-persona"><span class="rol">Jefe:</span> {{ $p->Nombre }}</span>
-                                    @endforeach
-                                    @unless($hayPersonas)
-                                        <span class="node-persona sin-personas">Sin personas a cargo</span>
-                                    @endunless
-                                </span>
-                            </button>
+                        {{-- data-departamento: para reabrir este departamento al regresar de agregar a alguien --}}
+                        <li class="tree-item" data-departamento="{{ $dep }}">
+                            <div class="tree-node node-dept">
+                                {{-- Muestra/oculta SUS personas a cargo (el árbol siempre está desplegado) --}}
+                                <button type="button" class="dept-toggle" onclick="togglePersonas(this)">
+                                    <span>{{ $dep }}</span><span class="flecha">▶</span>
+                                    {{-- <span> y no <div>: dentro de un <button> solo va contenido en línea --}}
+                                    <span class="node-personas">
+                                        {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
+                                        @foreach($personasDep['jefes'] as $p)
+                                            <span class="node-persona"><span class="rol">Jefe:</span> {{ $p->Nombre }}</span>
+                                        @endforeach
+                                        @unless($hayPersonas)
+                                            <span class="node-persona sin-personas">Sin personas a cargo</span>
+                                        @endunless
+                                    </span>
+                                </button>
+                                {{-- Alta de persona a cargo: solo con permiso de Usuarios y en departamentos reales --}}
+                                @can('modules.usuarios')
+                                    @if($dep !== 'Sin departamento')
+                                        <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
+                                                onclick="abrirModalCrear(this.dataset.departamento)">
+                                            + Agregar Jefe / Encargado / Gerente
+                                        </button>
+                                    @endif
+                                @endcan
+                            </div>
                             <ul class="tree-branch">
                                 @foreach($subdeps as $sub => $puestosList)
                                     @php $personasSub = $personasDep['subs'][$sub] ?? []; @endphp
@@ -307,6 +333,12 @@
         </div>
         <p class="ayuda-organigrama">Haz clic en un departamento para ver a sus personas a cargo (Jefe, Encargados y Gerentes).</p>
     </div>
+
+    {{-- Modal "Agregar Usuario" compartido con Usuarios. Va FUERA del árbol: los nodos usan
+         transform al pasar el mouse y eso rompería el position: fixed del modal. --}}
+    @can('modules.usuarios')
+        @include('usuarios._modal-crear', ['origen' => 'organigrama'])
+    @endcan
 @endsection
 
 @push('scripts')
@@ -315,7 +347,7 @@
     // (solo uno a la vez). No consulta al servidor: todo ya viene en la página;
     // solo se pone/quita la clase .mostrar-personas en el <li> del departamento y el CSS hace el resto.
     function togglePersonas(boton) {
-        const departamento = boton.parentElement; // <li> del departamento
+        const departamento = boton.closest('li.tree-item'); // <li> del departamento
         const estabaVisible = departamento.classList.contains('mostrar-personas');
 
         document.querySelectorAll('.mostrar-personas').forEach(li => {
@@ -329,5 +361,18 @@
             boton.querySelector('.flecha').textContent = '▼';
         }
     }
+
+    // Al regresar de agregar a alguien (?abrir=DEPTO) se deja ese departamento abierto
+    // para ver a la persona nueva en su lugar.
+    (function () {
+        const abrir = @json($abrir ?? '');
+        if (!abrir) return;
+        const li = [...document.querySelectorAll('li.tree-item[data-departamento]')]
+            .find(el => el.dataset.departamento === abrir);
+        if (li) {
+            togglePersonas(li.querySelector('.dept-toggle'));
+            li.scrollIntoView({ block: 'center', inline: 'center' });
+        }
+    })();
 </script>
 @endpush

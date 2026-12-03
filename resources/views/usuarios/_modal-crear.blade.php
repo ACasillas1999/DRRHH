@@ -1,0 +1,164 @@
+{{--
+    Modal "Agregar Usuario" compartido (partial). Lo incluyen:
+      - usuarios/index      -> @include('usuarios._modal-crear', [...])
+      - organigrama/index   -> con origen 'organigrama' (departamento fijo y solo roles a cargo)
+
+    Variables que recibe:
+      $departamentos                Lista de departamentos para el select
+      $rolesCrear                   Roles que se pueden escoger
+      $responsablesPorDepartamento  Opciones de Subdepartamento (Responsable::opcionesPorDepartamento())
+      $origen                       null (Usuarios) | 'organigrama' (regresa al organigrama al guardar)
+
+    También trae las funciones JS llenarSubdepartamentos() y normalizar(), que el modal
+    Editar de usuarios/index reutiliza (están en la misma página).
+--}}
+@php $origen = $origen ?? null; @endphp
+
+@push('styles')
+<style>
+    /* Estilos del modal (compartidos por Agregar y, en usuarios/index, por Editar) */
+    .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.1rem; border-radius: 10px; font-weight: 600; font-size: 0.875rem; text-decoration: none; border: 1px solid transparent; cursor: pointer; }
+    .btn-primary { background-color: var(--primary); color: white; }
+    .btn-secundario { background-color: var(--bg-page); border: 1px solid var(--border-color); color: var(--text-main); }
+    .modal-overlay { display: none; position: fixed; inset: 0; background-color: rgba(0,0,0,0.5); align-items: center; justify-content: center; z-index: 200; padding: 1rem; }
+    .modal-box { background-color: var(--bg-card); border-radius: 16px; padding: 1.75rem; max-width: 460px; width: 100%; border: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 1rem; max-height: 90vh; overflow-y: auto; text-align: left; }
+    .modal-box h3 { font-size: 1.1rem; font-weight: 600; }
+    .campo label { display: block; font-size: 0.75rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 0.35rem; }
+    .campo input, .campo select { width: 100%; padding: 0.5rem 0.65rem; border-radius: 8px; border: 1px solid var(--border-color); background-color: var(--bg-page); color: var(--text-main); font-family: inherit; font-size: 0.85rem; }
+    .campo select:disabled { opacity: 0.75; }
+    .form-actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem; }
+    .errores { background-color: rgba(220,38,38,0.05); border: 1px solid var(--baja); color: var(--baja); border-radius: 10px; padding: 0.75rem 1rem; font-size: 0.8rem; }
+</style>
+@endpush
+
+<div id="modalCrear" class="modal-overlay">
+    <div class="modal-box">
+        <h3>Agregar Usuario</h3>
+        <form method="POST" action="{{ route('usuarios.store') }}">
+            @csrf
+            {{-- Marca para reabrir este modal si la validación falla --}}
+            <input type="hidden" name="form_crear" value="1">
+            @if($origen)
+                <input type="hidden" name="origen" value="{{ $origen }}">
+            @endif
+
+            {{-- old(): Laravel recuerda lo capturado si la validación falla y regresa a la página --}}
+            <div class="campo"><label>Nombre de Usuario</label><input type="text" name="username" value="{{ old('username') }}" required></div>
+            <div class="campo" style="margin-top:0.75rem;"><label>Nombre</label><input type="text" name="nombre" value="{{ old('nombre') }}" required></div>
+            <div class="campo" style="margin-top:0.75rem;"><label>Correo</label><input type="email" name="correo" value="{{ old('correo') }}" required></div>
+            <div class="campo" style="margin-top:0.75rem;"><label>Teléfono</label><input type="text" name="telefono" value="{{ old('telefono') }}"></div>
+            <div class="campo" style="margin-top:0.75rem;">
+                <label>Rol</label>
+                <select name="rol" required>
+                    @foreach($rolesCrear as $r)
+                        <option value="{{ $r }}" @selected(old('rol') === $r)>{{ $r }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="campo" style="margin-top:0.75rem;">
+                <label>Departamento</label>
+                <select name="departamento" id="crearDepartamento" onchange="llenarSubdepartamentos('crear')">
+                    <option value="">Seleccione un departamento</option>
+                    @foreach($departamentos as $dep)
+                        <option value="{{ $dep }}" @selected(old('departamento') === $dep)>{{ $dep }}</option>
+                    @endforeach
+                </select>
+                {{-- Departamento fijo (organigrama): el select se deshabilita (no se envía) y este
+                     campo oculto manda el valor. Empieza deshabilitado para no enviarse en Usuarios. --}}
+                <input type="hidden" name="departamento" id="crearDepartamentoFijo" disabled>
+            </div>
+            {{-- "Subdepartamento": por dentro guarda el ID de responsables en usuarios.Responsable (como el legacy) --}}
+            <div class="campo" style="margin-top:0.75rem;">
+                <label>Subdepartamento</label>
+                <select name="responsable" id="crearResponsable" disabled>
+                    <option value="">Seleccione un departamento primero</option>
+                </select>
+            </div>
+            <div class="campo" style="margin-top:0.75rem;"><label>Contraseña</label><input type="password" name="password" required></div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Guardar</button>
+                <button type="button" class="btn btn-secundario" onclick="cerrarModalCrear()">Cancelar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@push('scripts')
+<script>
+    // Opciones de Subdepartamento por departamento (vienen del controlador, ya con la página).
+    // La directiva json de Blade escapa el contenido para que sea seguro dentro de <script>.
+    // (No escribir la directiva con arroba en comentarios: Blade la ejecuta aunque esté en un comentario JS.)
+    const subdepartamentosPorDepartamento = @json($responsablesPorDepartamento);
+
+    // Misma normalización que el modelo Responsable (sin acentos, mayúsculas, sin espacios extra)
+    function normalizar(texto) {
+        return (texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
+    }
+
+    // Llena el select de Subdepartamento según el departamento elegido. Es instantáneo (sin fetch).
+    // "seleccionado" = ID que ya tiene el usuario (Editar, o lo capturado si falló la validación):
+    // si no aparece en la lista se agrega como "valor actual" para que guardar NUNCA lo borre.
+    function llenarSubdepartamentos(prefijo, seleccionado = null) {
+        const departamento = document.getElementById(prefijo + 'Departamento').value;
+        const select = document.getElementById(prefijo + 'Responsable');
+        const opciones = subdepartamentosPorDepartamento[normalizar(departamento)] || [];
+        const actual = seleccionado ? String(seleccionado) : '';
+
+        select.innerHTML = '';
+
+        if (!departamento && !actual) {
+            select.add(new Option('Seleccione un departamento primero', ''));
+            select.disabled = true;
+            return;
+        }
+
+        if (opciones.length === 0 && !actual) {
+            // Igual que el legacy: deshabilitado -> no se envía -> se guarda vacío
+            select.add(new Option('No hay subdepartamentos con responsable', ''));
+            select.disabled = true;
+            return;
+        }
+
+        // new Option(texto, valor) escribe el texto como texto plano: sin riesgo de XSS
+        select.add(new Option('Sin subdepartamento', ''));
+        opciones.forEach(o => select.add(new Option(o.texto, o.id, false, o.id === actual)));
+
+        if (actual && !opciones.some(o => o.id === actual)) {
+            select.add(new Option('Valor actual (ID ' + actual + ')', actual, false, true));
+        }
+        select.disabled = false;
+    }
+
+    // Abre el modal. departamentoFijo (organigrama): deja el departamento puesto y bloqueado.
+    function abrirModalCrear(departamentoFijo = null, responsable = null) {
+        const select = document.getElementById('crearDepartamento');
+        const fijo = document.getElementById('crearDepartamentoFijo');
+
+        if (departamentoFijo) {
+            // Si el departamento no está en la lista (p. ej. solo existe en usuarios), se agrega
+            if (![...select.options].some(o => o.value === departamentoFijo)) {
+                select.add(new Option(departamentoFijo, departamentoFijo));
+            }
+            select.value = departamentoFijo;
+            select.disabled = true;      // se ve, pero no se puede cambiar ni se envía
+            fijo.value = departamentoFijo;
+            fijo.disabled = false;       // este es el que se envía
+        } else {
+            select.disabled = false;
+            fijo.disabled = true;
+        }
+
+        llenarSubdepartamentos('crear', responsable);
+        document.getElementById('modalCrear').style.display = 'flex';
+    }
+
+    function cerrarModalCrear() {
+        document.getElementById('modalCrear').style.display = 'none';
+    }
+
+    @if($errors->any() && old('form_crear'))
+        // La validación falló al agregar: se reabre el modal con lo capturado (old)
+        abrirModalCrear(@json($origen === 'organigrama' ? old('departamento') : null), @json(old('responsable')));
+    @endif
+</script>
+@endpush
