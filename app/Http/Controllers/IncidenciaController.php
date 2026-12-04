@@ -8,21 +8,29 @@ use App\Models\Vacacion;
 use App\Models\Incapacidad;
 use App\Models\Incidencia;
 use App\Models\Checador;
+use App\Services\HikCentralService;
+use App\Support\AsistenciaHelper;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
 class IncidenciaController extends Controller
 {
+    public function __construct(
+        private readonly HikCentralService $hikCentral
+    ) {}
     /**
      * Vista principal de incidencias (Tablero, Matriz de Asistencias e Historial)
      */
     public function index(Request $request)
     {
+        $hoyMx = now('America/Mexico_City');
+
         // 1. Filtrado para el historial de incidencias guardadas (Pestaña 3)
-        $start_date = $request->input('start_date', Carbon::now()->startOfMonth()->toDateString());
-        $end_date = $request->input('end_date', Carbon::now()->endOfMonth()->toDateString());
+        $start_date = $request->input('start_date', $hoyMx->copy()->startOfMonth()->toDateString());
+        $end_date = $request->input('end_date', $hoyMx->copy()->endOfMonth()->toDateString());
         
         $savedIncidents = Incidencia::with('personal.laboral.puesto')
             ->where('Incidencia_Activa', 1)
@@ -31,12 +39,33 @@ class IncidenciaController extends Controller
             ->orderBy('N_Empleado', 'asc')
             ->get();
 
-        // Cargar los checadores activos directamente desde la base de datos
+        // Cargar los checadores activos directamente desde la base de datos (respaldo ISAPI)
         $devices = Checador::where('activo', 1)->orderBy('nombre')->pluck('ip', 'nombre')->toArray();
 
+        // Puertas de HikCentral (fuente centralizada preferida)
+        $hikCentralConfigured = $this->hikCentral->isConfigured();
+        $hikDoors = [];
+        if ($hikCentralConfigured) {
+            $doorsRes = $this->hikCentral->listDoors();
+            if ($doorsRes['ok']) {
+                foreach (($doorsRes['data']['list'] ?? []) as $door) {
+                    $code = (string) ($door['doorIndexCode'] ?? '');
+                    $name = trim((string) ($door['doorName'] ?? ''));
+                    if ($code !== '') {
+                        $hikDoors[] = [
+                            'code' => $code,
+                            'name' => preg_replace('/_Door_1$/i', '', $name) ?: $name,
+                            'raw_name' => $name,
+                        ];
+                    }
+                }
+                usort($hikDoors, fn ($a, $b) => strcasecmp($a['name'], $b['name']));
+            }
+        }
+
         // 2. Parámetros para la Matriz de Asistencia (Pestaña 2)
-        $matrix_start_date = $request->input('matrix_start_date', Carbon::now()->startOfMonth()->toDateString());
-        $matrix_end_date = $request->input('matrix_end_date', Carbon::now()->endOfMonth()->toDateString());
+        $matrix_start_date = $request->input('matrix_start_date', $hoyMx->copy()->startOfMonth()->toDateString());
+        $matrix_end_date = $request->input('matrix_end_date', $hoyMx->copy()->endOfMonth()->toDateString());
         
         $sel_sucursal = $request->input('matrix_sucursal');
         $sel_puesto = $request->input('matrix_puesto');
@@ -125,6 +154,9 @@ class IncidenciaController extends Controller
             $matrixDates[] = $d->toDateString();
         }
 
+        // Cargar excepciones de días laborales en 1 consulta (por defecto: Lunes a Sábado; Domingo descanso)
+        $diasLaboralesMap = AsistenciaHelper::cargarMapaDiasLaborales();
+
         // Armar el grid estructurado
         $matrixGrid = [];
         foreach ($matrixEmployees as $emp) {
@@ -147,7 +179,7 @@ class IncidenciaController extends Controller
                 $idIncidencia = null;
 
                 $carbonDate = Carbon::parse($dateStr);
-                $isWeekend = $carbonDate->isWeekend();
+                $esDescanso = AsistenciaHelper::esDiaDescanso($empId, $carbonDate, $diasLaboralesMap);
 
                 // A. Buscar incidencia guardada
                 if (isset($incidentsMap[$empId][$dateStr])) {
@@ -190,14 +222,10 @@ class IncidenciaController extends Controller
                     }
                 }
 
-                // D. Fallback para fines de semana y días hábiles pasados
-                if ($code === '') {
-                    if ($isWeekend) {
-                        $code = 'D'; // Día de descanso
-                    } elseif ($dateStr < Carbon::today()->toDateString()) {
-                        $code = 'A'; // Día hábil pasado sin incidencia registrada = Asistencia por defecto
-                    }
-                    // El día de hoy queda en blanco (pendiente) hasta que se concilie contra el checador real
+                // D. Fallback solo para días de descanso del empleado (por defecto Domingo; L–S laborales).
+                // Días hábiles sin marca real quedan vacíos hasta que HikCentral los sincronice dinámicamente.
+                if ($code === '' && $esDescanso) {
+                    $code = 'D'; // Día de descanso
                 }
 
                 $row['days'][$dateStr] = [
@@ -213,21 +241,38 @@ class IncidenciaController extends Controller
         }
 
         return view('incidencias.index', compact(
-            'savedIncidents', 'devices', 'start_date', 'end_date',
+            'savedIncidents', 'devices', 'hikCentralConfigured', 'hikDoors', 'start_date', 'end_date',
             'matrix_start_date', 'matrix_end_date', 'sel_sucursal', 'sel_puesto', 'sel_departamento',
             'sucursalesList', 'puestosList', 'departamentosList', 'matrixDates', 'matrixGrid'
         ));
     }
 
     /**
-     * Consulta las checadas de un biométrico local vía ISAPI y concilia con la BD
+     * Consulta las checadas vía HikCentral OpenAPI (preferido) o biométrico ISAPI (respaldo) y concilia con la BD.
      */
     public function consultarBiometrico(Request $request)
     {
-        $fecha = $request->input('fecha', Carbon::today()->toDateString());
-        $ip = $request->input('ip');
+        $fecha = $request->input('fecha', now('America/Mexico_City')->toDateString());
+        $ip = trim((string) $request->input('ip', ''));
 
-        // Buscar el checador por IP y validar que esté registrado y activo
+        // Modo HikCentral: todos los checadores ("hikcentral" o "all" si está configurado) o una puerta específica ("hikdoor:<id>")
+        if (
+            $ip === 'hikcentral'
+            || str_starts_with($ip, 'hikdoor:')
+            || ($ip === 'all' && $this->hikCentral->isConfigured())
+        ) {
+            $doorCodes = [];
+            if (str_starts_with($ip, 'hikdoor:')) {
+                $doorCode = trim(substr($ip, strlen('hikdoor:')));
+                if ($doorCode !== '') {
+                    $doorCodes = [$doorCode];
+                }
+            }
+
+            return $this->consultarDesdeHikCentral($request, $fecha, $doorCodes);
+        }
+
+        // Respaldo ISAPI directo a un checador individual
         $checador = Checador::where('ip', $ip)->first();
         if (!$checador) {
             return response()->json(['error' => 'Dispositivo no registrado o IP no válida.'], 400);
@@ -296,30 +341,104 @@ class IncidenciaController extends Controller
             if (!$timeStr) continue;
 
             $timeParsed = Carbon::parse($timeStr);
-            $nEmpInt = (int)$nEmp;
+            $canon = HikCentralService::canonicalCode((string) $nEmp);
 
-            if (!isset($checadasPorEmpleado[$nEmpInt])) {
-                $checadasPorEmpleado[$nEmpInt] = [];
-            }
-            
-            $checadasPorEmpleado[$nEmpInt][] = [
+            $checadasPorEmpleado[$canon][] = [
                 'hora' => $timeParsed->format('H:i:s'),
                 'tipo_verificacion' => $event['currentVerifyMode'] ?? 'Desconocido',
-                'timestamp' => $timeParsed->timestamp
+                'puerta' => $checador->nombre,
+                'timestamp' => $timeParsed->timestamp,
             ];
         }
 
-        // Ordenar las checadas por hora para cada empleado
-        foreach ($checadasPorEmpleado as $nEmp => &$arr) {
-            usort($arr, function ($a, $b) {
-                return $a['timestamp'] - $b['timestamp'];
-            });
+        return response()->json(
+            $this->conciliarEmpleadosParaFecha($request, $fecha, $checadasPorEmpleado, null)
+        );
+    }
+
+    /**
+     * Consulta checadas centralizadas desde HikCentral OpenAPI y concilia únicamente los empleados
+     * encontrados en HikCentral (los no registrados en HikCentral se marcan aparte y no generan faltas falsas).
+     */
+    private function consultarDesdeHikCentral(Request $request, string $fecha, array $doorCodes = [])
+    {
+        $mapsRes = $this->hikCentral->getPersonIndexMaps($request->boolean('refresh'));
+        if (!$mapsRes['ok']) {
+            return response()->json([
+                'error' => 'No se pudo obtener el catálogo de empleados de HikCentral: ' . ($mapsRes['msg'] ?? 'Error de conexión'),
+            ], 502);
         }
 
-        // 3. Obtener a todos los empleados activos de la base de datos (con filtro por sucursal si se especifica)
+        $eventsRes = $this->hikCentral->listDoorEventsForDate($fecha, $doorCodes);
+        if (!$eventsRes['ok']) {
+            return response()->json([
+                'error' => 'No se pudieron consultar las checadas en HikCentral: ' . ($eventsRes['msg'] ?? 'Error de conexión'),
+            ], 502);
+        }
+
+        $byPersonId = $mapsRes['data']['by_person_id'] ?? [];
+        $codesCanonical = $mapsRes['data']['codes_canonical'] ?? [];
+
+        $checadasPorEmpleado = [];
+        foreach (($eventsRes['data']['events'] ?? []) as $ev) {
+            $personId = (string) ($ev['personId'] ?? '');
+            if ($personId === '' || !isset($byPersonId[$personId])) {
+                continue;
+            }
+
+            $canon = $byPersonId[$personId]['code_canonical'] ?? '';
+            if ($canon === '') {
+                continue;
+            }
+
+            $timeStr = $ev['eventTime'] ?? $ev['deviceTime'] ?? null;
+            if (!$timeStr) {
+                continue;
+            }
+
+            $timeParsed = Carbon::parse($timeStr);
+            $doorRaw = trim((string) ($ev['doorName'] ?? ''));
+            $doorClean = preg_replace('/_Door_1$/i', '', $doorRaw) ?: $doorRaw;
+
+            $checadasPorEmpleado[$canon][] = [
+                'hora' => $timeParsed->format('H:i:s'),
+                'tipo_verificacion' => match ((int) ($ev['eventType'] ?? 0)) {
+                    HikCentralService::EVENT_TYPE_FACE_OK => 'Rostro',
+                    HikCentralService::EVENT_TYPE_FINGERPRINT_OK => 'Huella',
+                    HikCentralService::EVENT_TYPE_CARD_OK => 'Tarjeta',
+                    default => 'Acceso',
+                },
+                'puerta' => $doorClean,
+                'timestamp' => $timeParsed->timestamp,
+            ];
+        }
+
+        $conciliated = $this->conciliarEmpleadosParaFecha($request, $fecha, $checadasPorEmpleado, $codesCanonical);
+
+        return response()->json($conciliated);
+    }
+
+    /**
+     * Cruza las checadas obtenidas (HikCentral o ISAPI) contra empleados activos, incidencias,
+     * vacaciones e incapacidades en 3 consultas por lote.
+     * Si $hikCodesCanonical !== null, marca encontrado_en_hikcentral y evita sugerir faltas a quienes no están en HikCentral.
+     */
+    private function conciliarEmpleadosParaFecha(
+        Request $request,
+        string $fecha,
+        array $checadasPorEmpleado,
+        ?array $hikCodesCanonical
+    ): array {
+        // Ordenar checadas cronológicamente por empleado
+        foreach ($checadasPorEmpleado as &$arr) {
+            usort($arr, fn ($a, $b) => $a['timestamp'] <=> $b['timestamp']);
+        }
+        unset($arr);
+
         $employeesQuery = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
             ->leftJoin('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
-            ->where('laborales_empleado.Estatus', 'ACTIVO');
+            ->where('laborales_empleado.Estatus', 'ACTIVO')
+            ->where('personales.N_Empleado', '>', 0);
 
         if ($request->filled('sucursal')) {
             $employeesQuery->where('laborales_empleado.Fisica', $request->input('sucursal'));
@@ -327,46 +446,60 @@ class IncidenciaController extends Controller
 
         $employees = $employeesQuery->select([
                 'personales.N_Empleado', 'personales.Nombre_Completo',
-                'laborales_empleado.Horario', 'laborales_empleado.Fisica', 'puestos.Nombre_Puesto'
+                'laborales_empleado.Horario', 'laborales_empleado.Fisica', 'puestos.Nombre_Puesto',
             ])
             ->orderBy('personales.N_Empleado', 'asc')
             ->get();
 
-        // 4. Conciliar la asistencia de cada empleado para el día consultado
-        $conciliatedList = [];
+        // Precargar en 3 consultas (en lugar de 3N dentro del loop)
+        $savedIncidentsMap = Incidencia::where('Fecha', $fecha)
+            ->where('Incidencia_Activa', 1)
+            ->get()
+            ->keyBy(fn ($i) => HikCentralService::canonicalCode((string) $i->N_Empleado));
+
+        $vacationsSet = Vacacion::where('Estatus', 'APROBADO')
+            ->whereRaw('? BETWEEN Fecha_Inicial AND Fecha_Final', [$fecha])
+            ->pluck('N_Empleado')
+            ->map(fn ($n) => HikCentralService::canonicalCode((string) $n))
+            ->flip();
+
+        $incapacitiesSet = Incapacidad::whereRaw('? BETWEEN Fecha_Inicio AND Fecha_Fin', [$fecha])
+            ->pluck('N_Empleado')
+            ->map(fn ($n) => HikCentralService::canonicalCode((string) $n))
+            ->flip();
+
+        $soloEncontrados = $request->boolean('solo_encontrados', false);
         $carbonFecha = Carbon::parse($fecha);
-        $esFinDeSemana = $carbonFecha->isWeekend();
+        $diasLaboralesMap = AsistenciaHelper::cargarMapaDiasLaborales();
+        $conciliatedList = [];
 
         foreach ($employees as $emp) {
-            $nEmp = (int)$emp->N_Empleado;
-            
-            // A. Verificar si cuenta con Incidencia activa ya registrada para esa fecha
-            $savedIncident = Incidencia::where('N_Empleado', $nEmp)
-                ->where('Fecha', $fecha)
-                ->where('Incidencia_Activa', 1)
-                ->first();
+            $canon = HikCentralService::canonicalCode((string) $emp->N_Empleado);
+            $encontradoEnHik = $hikCodesCanonical === null ? true : isset($hikCodesCanonical[$canon]);
+            $esDescanso = AsistenciaHelper::esDiaDescanso($emp->N_Empleado, $carbonFecha, $diasLaboralesMap);
 
-            // B. Verificar Vacaciones
-            $onVacation = Vacacion::where('N_Empleado', $nEmp)
-                ->where('Estatus', 'APROBADO')
-                ->whereRaw('? BETWEEN Fecha_Inicial AND Fecha_Final', [$fecha])
-                ->exists();
+            if ($soloEncontrados && !$encontradoEnHik) {
+                continue;
+            }
 
-            // C. Verificar Incapacidad
-            $onIncapacity = Incapacidad::where('N_Empleado', $nEmp)
-                ->whereRaw('? BETWEEN Fecha_Inicio AND Fecha_Fin', [$fecha])
-                ->exists();
+            $savedIncident = $savedIncidentsMap->get($canon);
+            $onVacation = isset($vacationsSet[$canon]);
+            $onIncapacity = isset($incapacitiesSet[$canon]);
 
-            // D. Obtener los registros de checadas del biométrico
-            $logs = $checadasPorEmpleado[$nEmp] ?? [];
+            $logs = $checadasPorEmpleado[$canon] ?? [];
             $firstCheckIn = !empty($logs) ? $logs[0]['hora'] : ($savedIncident ? $savedIncident->Primera_Checada : null);
-            $lastCheckOut = (!empty($logs) && count($logs) > 1) ? end($logs)['hora'] : ($savedIncident ? $savedIncident->Ultima_Checada : null);
+            $lastLogHora = (!empty($logs) && count($logs) > 1) ? end($logs)['hora'] : null;
+            if ($lastLogHora === $firstCheckIn) {
+                $lastLogHora = null;
+            }
+            $lastCheckOut = $lastLogHora ?: ($savedIncident ? $savedIncident->Ultima_Checada : null);
 
-            // E. Obtener el horario establecido
+            $puertasUsadas = array_values(array_unique(array_filter(array_column($logs, 'puerta'))));
+            $puertaTexto = !empty($puertasUsadas) ? implode(', ', $puertasUsadas) : null;
+
             $horario = $emp->Horario;
-            $horaEntradaEstablecida = \App\Support\AsistenciaHelper::horaEntradaEstablecida($horario);
+            $horaEntradaEstablecida = AsistenciaHelper::horaEntradaParaFecha($horario, $emp->N_Empleado, $carbonFecha, $diasLaboralesMap);
 
-            // F. Lógica de asignación de estados y sugerencia de incidencias
             $estado = 'Falta';
             $sugiereIncidencia = null;
             $comentarios = '';
@@ -381,11 +514,8 @@ class IncidenciaController extends Controller
                 $estado = $savedIncident->Tipo_Incidencia;
                 $comentarios = 'Incidencia registrada en la base de datos.';
             } elseif ($firstCheckIn) {
-                // Si checó, determinar si es Retardo comparando la primera checada con su Horario
                 $firstCheckCarbon = Carbon::createFromFormat('H:i:s', $firstCheckIn);
                 $entradaCarbon = Carbon::createFromFormat('H:i', $horaEntradaEstablecida);
-                
-                // Margen de tolerancia de 10 minutos
                 $entradaConTolerancia = $entradaCarbon->copy()->addMinutes(10);
 
                 if ($firstCheckCarbon->gt($entradaConTolerancia)) {
@@ -396,11 +526,15 @@ class IncidenciaController extends Controller
                     $estado = 'A tiempo';
                     $comentarios = "Entró a las {$firstCheckIn} (Horario entrada: {$horaEntradaEstablecida}).";
                 }
+            } elseif (!$encontradoEnHik) {
+                // No está registrado en HikCentral: no marcar Falta ni auto-guardar incidencia falsa
+                $estado = 'Sin registro en HikCentral';
+                $sugiereIncidencia = null;
+                $comentarios = 'Este empleado no coincide aún en HikCentral (puedes darlo de alta desde Comparar con HikCentral).';
             } else {
-                // No checó
-                if ($esFinDeSemana) {
+                if ($esDescanso) {
                     $estado = 'Día de descanso';
-                    $comentarios = 'Fin de semana ordinario.';
+                    $comentarios = 'Día de descanso según el calendario laboral del empleado.';
                 } else {
                     $estado = 'Falta';
                     $sugiereIncidencia = 'Falta';
@@ -413,17 +547,342 @@ class IncidenciaController extends Controller
                 'nombre' => $emp->Nombre_Completo,
                 'puesto' => $emp->Nombre_Puesto ?: '—',
                 'sucursal' => $emp->Fisica ?: '—',
+                'puerta_checada' => $puertaTexto,
                 'horario' => $horario ?: '—',
                 'primera_checada' => $firstCheckIn ?: '—',
                 'ultima_checada' => $lastCheckOut ?: ($firstCheckIn ? 'Sin salida' : '—'),
                 'estado' => $estado,
                 'sugiere_incidencia' => $sugiereIncidencia,
                 'comentarios' => $comentarios,
-                'id_incidencia_guardada' => $savedIncident ? $savedIncident->id : null
+                'id_incidencia_guardada' => $savedIncident ? $savedIncident->id : null,
+                'encontrado_en_hikcentral' => $encontradoEnHik,
+                'fuente' => $hikCodesCanonical !== null ? 'hikcentral' : 'isapi',
             ];
         }
 
-        return response()->json($conciliatedList);
+        return $conciliatedList;
+    }
+
+    /**
+     * Sincroniza dinámicamente un rango de fechas de la Matriz de Asistencia contra HikCentral.
+     * - Solo sincroniza empleados encontrados en HikCentral (evita faltas falsas para los no registrados).
+     * - Los días pasados ya sincronizados se cachean para que las recargas solo consulten el día actual (~300 ms).
+     * - Solo persiste en BD si el usuario tiene permiso `actions.incidencias_editar` (y respeta justificaciones/bajas).
+     */
+    public function sincronizarMatrizHikCentral(Request $request)
+    {
+        if (!$this->hikCentral->isConfigured()) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'HikCentral no está configurado en el servidor.',
+            ], 400);
+        }
+
+        $validated = $request->validate([
+            'start_date' => ['required', 'date'],
+            'end_date' => ['required', 'date'],
+            'force' => ['nullable', 'boolean'],
+        ]);
+
+        $nowMx = now('America/Mexico_City');
+        $todayStr = $nowMx->toDateString();
+        $force = (bool) ($validated['force'] ?? false);
+
+        $startCarbon = Carbon::parse($validated['start_date'])->startOfDay();
+        $endCarbon = Carbon::parse($validated['end_date'])->startOfDay();
+        $todayCarbon = Carbon::parse($todayStr)->startOfDay();
+
+        if ($endCarbon->gt($todayCarbon)) {
+            $endCarbon = $todayCarbon->copy();
+        }
+
+        // Si el rango completo es futuro, no hay nada que sincronizar todavía
+        if ($startCarbon->gt($endCarbon)) {
+            return response()->json([
+                'ok' => true,
+                'synced_days' => [],
+                'saved_count' => 0,
+                'cells' => new \stdClass(),
+                'matched_emp_numbers' => [],
+                'matched_count' => 0,
+                'unmatched_count' => 0,
+                'synced_at' => $nowMx->format('H:i:s'),
+            ]);
+        }
+
+        // Tope de seguridad: máximo 35 días por petición
+        if ($startCarbon->diffInDays($endCarbon) > 35) {
+            $startCarbon = $endCarbon->copy()->subDays(34);
+        }
+
+        // 1. Obtener mapa de personas de HikCentral (personId <-> personCode)
+        $mapsRes = $this->hikCentral->getPersonIndexMaps($force);
+        if (!$mapsRes['ok']) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'No se pudo conectar con HikCentral: ' . ($mapsRes['msg'] ?? 'Error desconocido'),
+            ], 502);
+        }
+
+        $byPersonId = $mapsRes['data']['by_person_id'] ?? [];
+        $codesCanonical = $mapsRes['data']['codes_canonical'] ?? [];
+
+        // 2. Cargar empleados activos de la BD local
+        $employees = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
+            ->where('laborales_empleado.Estatus', 'ACTIVO')
+            ->where('personales.N_Empleado', '>', 0)
+            ->select([
+                'personales.N_Empleado',
+                'laborales_empleado.Horario',
+            ])
+            ->get();
+
+        $matchedEmpNumbers = [];
+        $matchedEmployees = [];
+        $unmatchedCount = 0;
+
+        foreach ($employees as $emp) {
+            $canon = HikCentralService::canonicalCode((string) $emp->N_Empleado);
+            if (isset($codesCanonical[$canon])) {
+                $matchedEmpNumbers[] = (string) $emp->N_Empleado;
+                $matchedEmployees[] = ['emp' => $emp, 'canon' => $canon];
+            } else {
+                $unmatchedCount++;
+            }
+        }
+
+        // 3. Determinar qué días del rango necesitan consulta a HikCentral (incremental: hoy siempre + pasados sin cache)
+        $datesToSync = [];
+        for ($d = $startCarbon->copy(); $d->lte($endCarbon); $d->addDay()) {
+            $dStr = $d->toDateString();
+            if ($force || $dStr === $todayStr || !Cache::has("hikcentral.matrix_synced.{$dStr}")) {
+                $datesToSync[] = $dStr;
+            }
+        }
+
+        if (empty($datesToSync)) {
+            return response()->json([
+                'ok' => true,
+                'synced_days' => [],
+                'saved_count' => 0,
+                'cells' => new \stdClass(),
+                'matched_emp_numbers' => $matchedEmpNumbers,
+                'matched_count' => count($matchedEmployees),
+                'unmatched_count' => $unmatchedCount,
+                'synced_at' => $nowMx->format('H:i:s'),
+                'from_cache' => true,
+            ]);
+        }
+
+        $queryStart = $datesToSync[0];
+        $queryEnd = end($datesToSync);
+
+        // 4. Descargar checadas válidas del rango en una sola secuencia paginada (500/pág)
+        $eventsRes = $this->hikCentral->listDoorEventsForRange($queryStart, $queryEnd);
+        if (!$eventsRes['ok']) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Error al obtener checadas de HikCentral: ' . ($eventsRes['msg'] ?? 'Error desconocido'),
+            ], 502);
+        }
+
+        // Agrupar checadas por [codigo_canonico][YYYY-MM-DD]
+        $eventsByEmpDate = [];
+        foreach (($eventsRes['data']['events'] ?? []) as $ev) {
+            $personId = (string) ($ev['personId'] ?? '');
+            if ($personId === '' || !isset($byPersonId[$personId])) {
+                continue;
+            }
+            $canon = $byPersonId[$personId]['code_canonical'] ?? '';
+            if ($canon === '') {
+                continue;
+            }
+            $timeStr = $ev['eventTime'] ?? $ev['deviceTime'] ?? null;
+            if (!$timeStr) {
+                continue;
+            }
+
+            $parsed = Carbon::parse($timeStr);
+            $dStr = $parsed->toDateString();
+            $eventsByEmpDate[$canon][$dStr][] = [
+                'hora' => $parsed->format('H:i:s'),
+                'ts' => $parsed->timestamp,
+            ];
+        }
+
+        // 5. Precargar incidencias, vacaciones e incapacidades del rango consultado en 3 queries
+        $existingIncidents = Incidencia::whereBetween('Fecha', [$queryStart, $queryEnd])->get();
+        $incidentsByEmpDate = [];
+        foreach ($existingIncidents as $inc) {
+            $canon = HikCentralService::canonicalCode((string) $inc->N_Empleado);
+            $incidentsByEmpDate[$canon][$inc->Fecha] = $inc;
+        }
+
+        $vacations = Vacacion::where('Estatus', 'APROBADO')
+            ->whereRaw('NOT (Fecha_Final < ? OR Fecha_Inicial > ?)', [$queryStart, $queryEnd])
+            ->get();
+        $vacationsMap = [];
+        foreach ($vacations as $vac) {
+            $canon = HikCentralService::canonicalCode((string) $vac->N_Empleado);
+            $vacationsMap[$canon][] = ['start' => $vac->Fecha_Inicial, 'end' => $vac->Fecha_Final];
+        }
+
+        $incapacities = Incapacidad::whereRaw('NOT (Fecha_Fin < ? OR Fecha_Inicio > ?)', [$queryStart, $queryEnd])
+            ->get();
+        $incapacitiesMap = [];
+        foreach ($incapacities as $incap) {
+            $canon = HikCentralService::canonicalCode((string) $incap->N_Empleado);
+            $incapacitiesMap[$canon][] = ['start' => $incap->Fecha_Inicio, 'end' => $incap->Fecha_Fin];
+        }
+
+        $puedeGuardar = (bool) auth()->user()?->can('actions.incidencias_editar');
+        $diasLaboralesMap = AsistenciaHelper::cargarMapaDiasLaborales();
+        $savedCount = 0;
+        $cells = [];
+
+        foreach ($matchedEmployees as $item) {
+            $emp = $item['emp'];
+            $canon = $item['canon'];
+            $nEmp = $emp->N_Empleado;
+
+            foreach ($datesToSync as $dateStr) {
+                $horaEntrada = AsistenciaHelper::horaEntradaParaFecha($emp->Horario, $nEmp, $dateStr, $diasLaboralesMap);
+                $existing = $incidentsByEmpDate[$canon][$dateStr] ?? null;
+
+                // Respetar incidencias desactivadas con justificación o justificadas manualmente
+                if ($existing) {
+                    if ($existing->Incidencia_Activa == 0 && !empty($existing->Justificacion_Eliminacion)) {
+                        continue;
+                    }
+                    if ($existing->Incidencia_Activa == 1 && !in_array($existing->Tipo_Incidencia, ['Asistencia', 'Retardo', 'Falta'])) {
+                        continue;
+                    }
+                }
+
+                // Respetar vacaciones aprobadas
+                $enVacaciones = false;
+                if (isset($vacationsMap[$canon])) {
+                    foreach ($vacationsMap[$canon] as $rng) {
+                        if ($dateStr >= $rng['start'] && $dateStr <= $rng['end']) {
+                            $enVacaciones = true;
+                            break;
+                        }
+                    }
+                }
+                if ($enVacaciones) {
+                    continue;
+                }
+
+                // Respetar incapacidades vigentes
+                $enIncapacidad = false;
+                if (isset($incapacitiesMap[$canon])) {
+                    foreach ($incapacitiesMap[$canon] as $rng) {
+                        if ($dateStr >= $rng['start'] && $dateStr <= $rng['end']) {
+                            $enIncapacidad = true;
+                            break;
+                        }
+                    }
+                }
+                if ($enIncapacidad) {
+                    continue;
+                }
+
+                $logs = $eventsByEmpDate[$canon][$dateStr] ?? [];
+                if (!empty($logs)) {
+                    usort($logs, fn ($a, $b) => $a['ts'] <=> $b['ts']);
+                }
+
+                $firstCheckIn = !empty($logs) ? $logs[0]['hora'] : null;
+                $lastCheckOut = (!empty($logs) && count($logs) > 1 && end($logs)['hora'] !== $firstCheckIn)
+                    ? end($logs)['hora']
+                    : null;
+
+                $esDescanso = AsistenciaHelper::esDiaDescanso($nEmp, $dateStr, $diasLaboralesMap);
+                $targetType = null;
+                $code = '';
+
+                if ($firstCheckIn !== null) {
+                    $targetType = AsistenciaHelper::esRetardo($firstCheckIn, $emp->Horario, $horaEntrada) ? 'Retardo' : 'Asistencia';
+                    $code = $targetType === 'Retardo' ? 'R' : 'A';
+                } elseif (!$esDescanso) {
+                    if ($dateStr < $todayStr) {
+                        $targetType = 'Falta';
+                        $code = 'F';
+                    } else {
+                        // Día de hoy: solo marcar Falta si ya pasó la hora límite de entrada (+10 min tolerancia)
+                        $limiteHoy = Carbon::createFromFormat('Y-m-d H:i', "{$todayStr} {$horaEntrada}", 'America/Mexico_City')
+                            ->addMinutes(10);
+                        if ($nowMx->gt($limiteHoy)) {
+                            $targetType = 'Falta';
+                            $code = 'F';
+                        }
+                    }
+                }
+
+                if (!$targetType) {
+                    continue;
+                }
+
+                if ($puedeGuardar) {
+                    if (!$existing) {
+                        Incidencia::create([
+                            'N_Empleado' => $nEmp,
+                            'Fecha' => $dateStr,
+                            'Tipo_Incidencia' => $targetType,
+                            'Primera_Checada' => $firstCheckIn,
+                            'Ultima_Checada' => $lastCheckOut,
+                            'Incidencia_Activa' => 1,
+                            'Justificacion_Eliminacion' => null,
+                        ]);
+                        $savedCount++;
+                    } else {
+                        $newPrimera = $firstCheckIn ?: $existing->Primera_Checada;
+                        $newUltima = $lastCheckOut ?: $existing->Ultima_Checada;
+                        $changed = $existing->Tipo_Incidencia !== $targetType
+                            || $existing->Primera_Checada !== $newPrimera
+                            || $existing->Ultima_Checada !== $newUltima
+                            || (int) $existing->Incidencia_Activa !== 1;
+
+                        if ($changed) {
+                            $existing->update([
+                                'Tipo_Incidencia' => $targetType,
+                                'Primera_Checada' => $newPrimera,
+                                'Ultima_Checada' => $newUltima,
+                                'Incidencia_Activa' => 1,
+                            ]);
+                            $savedCount++;
+                        }
+                    }
+                }
+
+                $cells["{$nEmp}_{$dateStr}"] = [
+                    'code' => $code,
+                    'p_checada' => $firstCheckIn ?: ($existing?->Primera_Checada ?: '—'),
+                    'u_checada' => $lastCheckOut ?: ($existing?->Ultima_Checada ?: ($firstCheckIn ? 'Sin salida' : '—')),
+                    'justificacion' => $existing?->justificacion ?: '',
+                ];
+            }
+        }
+
+        // Marcar días pasados como sincronizados en caché (12 h) si se persistió en BD
+        if ($puedeGuardar) {
+            foreach ($datesToSync as $dStr) {
+                if ($dStr < $todayStr) {
+                    Cache::put("hikcentral.matrix_synced.{$dStr}", true, now()->addHours(12));
+                }
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'synced_days' => $datesToSync,
+            'saved_count' => $savedCount,
+            'cells' => empty($cells) ? new \stdClass() : $cells,
+            'matched_emp_numbers' => $matchedEmpNumbers,
+            'matched_count' => count($matchedEmployees),
+            'unmatched_count' => $unmatchedCount,
+            'synced_at' => $nowMx->format('H:i:s'),
+        ]);
     }
 
     /**
@@ -450,9 +909,34 @@ class IncidenciaController extends Controller
 
             if (!$nEmp) continue;
 
+            // Nunca auto-guardar incidencias para empleados que no están registrados en HikCentral
+            if (array_key_exists('encontrado_en_hikcentral', $item) && $item['encontrado_en_hikcentral'] === false) {
+                continue;
+            }
+            if ($estado === 'Sin registro en HikCentral') {
+                continue;
+            }
+
             $existing = Incidencia::where('N_Empleado', $nEmp)
                 ->where('Fecha', $fecha)
                 ->first();
+
+            // Respetar incidencias ya justificadas o eliminadas manualmente
+            if ($existing) {
+                if ($existing->Incidencia_Activa == 0 && !empty($existing->Justificacion_Eliminacion)) {
+                    continue;
+                }
+                if (!in_array($existing->Tipo_Incidencia, ['Asistencia', 'Retardo', 'Falta'])) {
+                    // Solo completar checadas si faltaban, sin pisar el tipo justificado
+                    if (($pChecada && empty($existing->Primera_Checada)) || ($uChecada && empty($existing->Ultima_Checada))) {
+                        $existing->update([
+                            'Primera_Checada' => $existing->Primera_Checada ?: $pChecada,
+                            'Ultima_Checada' => $existing->Ultima_Checada ?: $uChecada,
+                        ]);
+                    }
+                    continue;
+                }
+            }
 
             // Determinar si debemos registrar Tipo_Incidencia
             $targetType = null;
@@ -582,14 +1066,14 @@ class IncidenciaController extends Controller
         $enIncapacidad = Incapacidad::whereRaw('? BETWEEN Fecha_Inicio AND Fecha_Fin', [$fecha])
             ->pluck('N_Empleado')->flip();
 
-        $esFinDeSemana = Carbon::parse($fecha)->isWeekend();
+        $diasLaboralesMap = AsistenciaHelper::cargarMapaDiasLaborales();
 
         $resultado = ['falta_completa' => [], 'sin_entrada' => [], 'sin_salida' => [], 'sin_conciliar' => []];
 
         foreach ($empleados as $emp) {
             $nEmp = $emp->N_Empleado;
 
-            if ($esFinDeSemana || isset($enVacaciones[$nEmp]) || isset($enIncapacidad[$nEmp])) {
+            if (AsistenciaHelper::esDiaDescanso($nEmp, $fecha, $diasLaboralesMap) || isset($enVacaciones[$nEmp]) || isset($enIncapacidad[$nEmp])) {
                 continue;
             }
 

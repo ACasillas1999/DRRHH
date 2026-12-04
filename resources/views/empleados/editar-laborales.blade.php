@@ -22,6 +22,15 @@
     .btn-primary { background-color: var(--primary); color: white; }
     .btn-primary:hover { opacity: 0.9; }
     .btn-secundario { background-color: var(--bg-page); border: 1px solid var(--border-color); color: var(--text-main); }
+
+    .dias-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.5rem; }
+    .dias-sub { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 1rem; }
+    .dias-presets { display: flex; gap: 0.45rem; }
+    .btn-preset { background-color: var(--bg-page); border: 1px solid var(--border-color); color: var(--text-main); padding: 0.32rem 0.7rem; border-radius: 9999px; font-size: 0.76rem; font-weight: 600; cursor: pointer; font-family: inherit; }
+    .btn-preset:hover { border-color: var(--primary); color: var(--primary); }
+    .dias-grid { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-bottom: 1.1rem; }
+    .dia-pill { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.48rem 0.85rem; border-radius: 10px; border: 1px solid var(--border-color); background-color: var(--bg-page); font-size: 0.84rem; font-weight: 600; color: var(--text-main); cursor: pointer; user-select: none; }
+    .dia-pill:has(input:checked) { background-color: var(--primary-light); border-color: var(--primary); color: var(--primary); }
 </style>
 @endpush
 
@@ -97,6 +106,48 @@
                 </div>
             </div>
 
+            <div class="card">
+                <div class="dias-header">
+                    <h2 style="margin-bottom: 0;">Días Laborales (Incidencias / Checador)</h2>
+                    <div class="dias-presets">
+                        <button type="button" class="btn-preset" onclick="seleccionarDias([1,2,3,4,5,6])">Lun–Sáb (Estándar)</button>
+                        <button type="button" class="btn-preset" onclick="seleccionarDias([1,2,3,4,5])">Lun–Vie</button>
+                    </div>
+                </div>
+                <p class="dias-sub">Por defecto la empresa labora de Lunes a Sábado (descanso Domingo). Ajusta aquí únicamente si este empleado descansa en otro día.</p>
+
+                @php
+                    $diasActuales = old('dias_laborales', $diasLaborales ?? [1,2,3,4,5,6]);
+                    $diasActuales = array_map('intval', is_array($diasActuales) ? $diasActuales : [1,2,3,4,5,6]);
+                    $catalogoDias = [
+                        1 => 'Lunes',
+                        2 => 'Martes',
+                        3 => 'Miércoles',
+                        4 => 'Jueves',
+                        5 => 'Viernes',
+                        6 => 'Sábado',
+                        7 => 'Domingo',
+                    ];
+                @endphp
+
+                <div class="dias-grid">
+                    @foreach($catalogoDias as $num => $nombreDia)
+                        <label class="dia-pill">
+                            <input type="checkbox" name="dias_laborales[]" value="{{ $num }}" class="chk-dia-laboral" @checked(in_array($num, $diasActuales, true))>
+                            <span>{{ $nombreDia }}</span>
+                        </label>
+                    @endforeach
+                </div>
+
+                <div class="campos-grid">
+                    <div class="campo" style="max-width: 280px;">
+                        <label>Hora de entrada en Sábado (opcional)</label>
+                        <input type="time" name="hora_entrada_sabado" value="{{ old('hora_entrada_sabado', $horaEntradaSabado ?? '') }}">
+                        <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 0.25rem;">Déjalo vacío para usar la misma hora que su Horario normal.</span>
+                    </div>
+                </div>
+            </div>
+
             <div style="display:flex; gap:0.75rem;">
                 <button type="submit" class="btn btn-primary">Guardar Cambios</button>
                 <a href="{{ route('empleados.show', $laboral->N_Empleado) }}" class="btn btn-secundario">Cancelar</a>
@@ -138,5 +189,12 @@ document.addEventListener('DOMContentLoaded', function () {
         salarioDiarioNeto.value = ((parseFloat(sueldoNeto.value) || 0) / 30).toFixed(2);
     });
 });
+
+function seleccionarDias(lista) {
+    const set = new Set(lista.map(Number));
+    document.querySelectorAll('.chk-dia-laboral').forEach(chk => {
+        chk.checked = set.has(Number(chk.value));
+    });
+}
 </script>
 @endpush

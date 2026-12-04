@@ -80,7 +80,8 @@ class ChecadorWebhookController extends Controller
                 return response('OK', 200);
             }
 
-            $tipo = AsistenciaHelper::esRetardo($hora, $empleado->Horario) ? 'Retardo' : 'Asistencia';
+            $horaEntradaDia = AsistenciaHelper::horaEntradaParaFecha($empleado->Horario, $nEmp, $fecha);
+            $tipo = AsistenciaHelper::esRetardo($hora, $empleado->Horario, $horaEntradaDia) ? 'Retardo' : 'Asistencia';
 
             Incidencia::create([
                 'N_Empleado' => $nEmp,
@@ -112,7 +113,8 @@ class ChecadorWebhookController extends Controller
 
         // Recalcular Retardo/Asistencia si la hora de entrada cambió, o si estaba mal marcado Falta.
         if ($incidencia->Tipo_Incidencia === 'Falta' || $nuevaPrimera !== $incidencia->Primera_Checada) {
-            $updateData['Tipo_Incidencia'] = AsistenciaHelper::esRetardo($nuevaPrimera, $empleado->Horario) ? 'Retardo' : 'Asistencia';
+            $horaEntradaDia = AsistenciaHelper::horaEntradaParaFecha($empleado->Horario, $nEmp, $fecha);
+            $updateData['Tipo_Incidencia'] = AsistenciaHelper::esRetardo($nuevaPrimera, $empleado->Horario, $horaEntradaDia) ? 'Retardo' : 'Asistencia';
         }
 
         $incidencia->update($updateData);

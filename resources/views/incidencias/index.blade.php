@@ -58,7 +58,7 @@
             <div class="filters-grid">
                 <div class="filter-group">
                     <label for="search-date">Fecha de Consulta:</label>
-                    <input type="date" id="search-date" value="{{ date('Y-m-d') }}" class="form-control">
+                    <input type="date" id="search-date" value="{{ now('America/Mexico_City')->toDateString() }}" class="form-control">
                 </div>
 
                 <div class="filter-group">
@@ -72,14 +72,33 @@
                 </div>
 
                 <div class="filter-group">
-                    <label for="biometric-select">Seleccionar Checador:</label>
+                    <label for="biometric-select">Fuente / Checador:</label>
                     <select id="biometric-select" class="form-control">
-                        <option value="all" selected>-- Todos los Checadores (Consolidar) --</option>
-                        @foreach($devices as $name => $ip)
-                            <option value="{{ $ip }}">
-                                {{ $name }} ({{ $ip }})
-                            </option>
-                        @endforeach
+                        @if(!empty($hikCentralConfigured))
+                            <optgroup label="HikCentral (Centralizado)">
+                                <option value="hikcentral" selected>★ Todos los Checadores (HikCentral)</option>
+                                @foreach($hikDoors as $door)
+                                    <option value="hikdoor:{{ $door['code'] }}">
+                                        {{ $door['name'] }} (HikCentral)
+                                    </option>
+                                @endforeach
+                            </optgroup>
+                            <optgroup label="Respaldo Directo (ISAPI)">
+                                <option value="all_isapi">-- Todos los Checadores (ISAPI paralelo) --</option>
+                                @foreach($devices as $name => $ip)
+                                    <option value="{{ $ip }}" data-isapi="1">
+                                        {{ $name }} ({{ $ip }})
+                                    </option>
+                                @endforeach
+                            </optgroup>
+                        @else
+                            <option value="all_isapi" selected>-- Todos los Checadores (Consolidar) --</option>
+                            @foreach($devices as $name => $ip)
+                                <option value="{{ $ip }}" data-isapi="1">
+                                    {{ $name }} ({{ $ip }})
+                                </option>
+                            @endforeach
+                        @endif
                     </select>
                 </div>
 
@@ -104,13 +123,22 @@
         <!-- Tabla de Resultados de la Conciliación -->
         <div class="table-container-card">
             <div class="table-header-toolbar flex-between">
-                <h3 class="table-toolbar-title">Asistencias del Día</h3>
-                <div class="search-input-box compact">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="search-icon">
-                        <circle cx="11" cy="11" r="8"></circle>
-                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                    </svg>
-                    <input type="text" id="conciliatorSearch" onkeyup="filterConciliatorTable()" placeholder="Buscar empleado o sucursal...">
+                <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
+                    <h3 class="table-toolbar-title">Asistencias del Día</h3>
+                    <span id="hik-match-summary" class="hidden" style="font-size: 0.78rem; color: var(--text-muted); background: var(--bg-page); border: 1px solid var(--border-color); padding: 0.25rem 0.65rem; border-radius: 9999px;"></span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
+                    <label id="hik-only-matched-wrap" class="hidden" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--text-main); font-weight: 600; cursor: pointer; user-select: none;">
+                        <input type="checkbox" id="onlyHikMatchedToggle" checked onchange="rerenderConciliationFromCache()">
+                        <span>Solo encontrados en HikCentral</span>
+                    </label>
+                    <div class="search-input-box compact">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="search-icon">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="text" id="conciliatorSearch" onkeyup="filterConciliatorTable()" placeholder="Buscar empleado o sucursal...">
+                    </div>
                 </div>
             </div>
 
@@ -221,8 +249,24 @@
 
         <div class="table-container-card">
             <div class="table-header-toolbar flex-between">
-                <h3 class="table-toolbar-title">Cuadrícula de Asistencia</h3>
                 <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                    <h3 class="table-toolbar-title">Cuadrícula de Asistencia</h3>
+                    @if(!empty($hikCentralConfigured))
+                        <span id="matrixSyncPill" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; color: var(--text-muted); background: var(--bg-page); border: 1px solid var(--border-color); padding: 0.25rem 0.65rem; border-radius: 9999px;">
+                            ⏳ Sincronizando con HikCentral...
+                        </span>
+                        <button type="button" id="matrixForceSyncBtn" onclick="syncMatrixWithHikCentral(true)" title="Volver a sincronizar todo el rango desde HikCentral" style="background: var(--bg-page); border: 1px solid var(--border-color); color: var(--text-main); border-radius: 8px; padding: 0.28rem 0.6rem; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+                            ↻ Resincronizar
+                        </button>
+                    @endif
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                    @if(!empty($hikCentralConfigured))
+                        <label style="display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--text-main); font-weight: 600; cursor: pointer; user-select: none; white-space: nowrap;">
+                            <input type="checkbox" id="matrixOnlyHikToggle" checked onchange="filterMatrixTable()">
+                            <span>Solo en HikCentral</span>
+                        </label>
+                    @endif
                     <div class="search-input-box compact">
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="search-icon">
                             <circle cx="11" cy="11" r="8"></circle>
@@ -270,7 +314,7 @@
                     </thead>
                     <tbody>
                         @forelse($matrixGrid as $row)
-                            <tr>
+                            <tr data-emp="{{ $row['n_empleado'] }}">
                                 <td class="sticky-col first-cell font-semibold">{{ $row['n_empleado'] }}</td>
                                 <td class="sticky-col second-cell font-semibold text-main">{{ $row['nombre'] }}</td>
                                 <td>{{ $row['razon_social'] }}</td>
@@ -1359,6 +1403,10 @@
 <script>
     // Lo calcula el servidor: si el rol no tiene "Editar incidencias" no se dibujan los botones de guardar/justificar
     const PUEDE_EDITAR_INCIDENCIAS = @json(auth()->user()->can('actions.incidencias_editar'));
+    const HIKCENTRAL_CONFIGURED = @json(!empty($hikCentralConfigured));
+    const HOY_MX = @json(now('America/Mexico_City')->toDateString());
+    window.hikMatchedEmpSet = null;
+    let matrixSyncInFlight = false;
     // Conmutar pestañas (Tabs)
     function switchTab(tabId, buttonEl) {
         document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
@@ -1400,14 +1448,15 @@
 
         const sucursalParam = sucursal ? `&sucursal=${encodeURIComponent(sucursal)}` : '';
 
-        if (ip === 'all') {
+        if (ip === 'all_isapi' || ip === 'all') {
             const select = document.getElementById('biometric-select');
             const devices = [];
-            for (let i = 1; i < select.options.length; i++) { // Skip "all"
-                const opt = select.options[i];
-                const name = opt.text.split(' ')[0];
-                devices.push({ name: name, ip: opt.value });
-            }
+            Array.from(select.options).forEach(opt => {
+                if (opt.dataset && opt.dataset.isapi === '1') {
+                    const name = opt.text.split(' ')[0];
+                    devices.push({ name: name, ip: opt.value });
+                }
+            });
             
             const loaderText = loader.querySelector('p');
             const loaderSubtext = loader.querySelector('.subtext');
@@ -1466,17 +1515,8 @@
                     } else {
                         errorAlert.classList.add('hidden');
                     }
-                    
-                    if (consolidatedData.length === 0) {
-                        tbody.innerHTML = `
-                            <tr>
-                                <td colspan="9" class="no-records-row">No hay empleados registrados en el sistema.</td>
-                            </tr>
-                        `;
-                    } else {
-                        renderConciliationRows(consolidatedData, fecha);
-                        autoSaveIncidenciasBatch(consolidatedData, fecha);
-                    }
+
+                    handleConciliationPayload(consolidatedData, fecha, false);
                     tableBox.classList.remove('hidden');
                 })
                 .catch(error => {
@@ -1493,8 +1533,18 @@
             return;
         }
 
+        const esHikCentral = (ip === 'hikcentral' || ip.startsWith('hikdoor:'));
+        const loaderText = loader.querySelector('p');
+        const loaderSubtext = loader.querySelector('.subtext');
+        loaderText.textContent = esHikCentral
+            ? 'Consultando HikCentral y conciliando asistencias...'
+            : 'Conectando al biométrico y conciliando asistencias...';
+        loaderSubtext.textContent = esHikCentral
+            ? 'Obteniendo checadas centralizadas de los empleados coincidentes.'
+            : 'Esto puede tomar hasta 4 segundos según el estado de la red.';
+
         document.getElementById('biometric-loader-progress').innerHTML = '';
-        fetch(`{{ route('incidencias.biometrico') }}?fecha=${fecha}&ip=${ip}${sucursalParam}`)
+        fetch(`{{ route('incidencias.biometrico') }}?fecha=${fecha}&ip=${encodeURIComponent(ip)}${sucursalParam}`)
             .then(response => {
                 if (!response.ok) {
                     return response.json().then(err => { throw new Error(err.error || 'Fallo del servidor') });
@@ -1503,17 +1553,7 @@
             })
             .then(data => {
                 loader.classList.add('hidden');
-                
-                if (data.length === 0) {
-                    tbody.innerHTML = `
-                        <tr>
-                            <td colspan="9" class="no-records-row">No hay empleados registrados en el sistema.</td>
-                        </tr>
-                    `;
-                } else {
-                    renderConciliationRows(data, fecha);
-                    autoSaveIncidenciasBatch(data, fecha);
-                }
+                handleConciliationPayload(data, fecha, esHikCentral);
                 tableBox.classList.remove('hidden');
             })
             .catch(error => {
@@ -1523,6 +1563,59 @@
                 errorAlert.classList.remove('hidden');
                 emptyState.classList.remove('hidden');
             });
+    }
+
+    window.lastConciliationData = [];
+    window.lastConciliationFecha = '';
+    window.lastConciliationEsHik = false;
+
+    function handleConciliationPayload(data, fecha, esHikCentral) {
+        window.lastConciliationData = Array.isArray(data) ? data : [];
+        window.lastConciliationFecha = fecha;
+        window.lastConciliationEsHik = Boolean(esHikCentral);
+
+        const summaryEl = document.getElementById('hik-match-summary');
+        const toggleWrap = document.getElementById('hik-only-matched-wrap');
+
+        if (esHikCentral && window.lastConciliationData.length > 0) {
+            const matched = window.lastConciliationData.filter(r => r.encontrado_en_hikcentral !== false);
+            const unmatchedCount = window.lastConciliationData.length - matched.length;
+            const conChecada = matched.filter(r => r.primera_checada && r.primera_checada !== '—').length;
+
+            summaryEl.innerHTML = `<strong>${matched.length}</strong> en HikCentral (${conChecada} con checada)` +
+                (unmatchedCount > 0 ? ` · <strong>${unmatchedCount}</strong> sin registro` : '');
+            summaryEl.classList.remove('hidden');
+            toggleWrap.classList.remove('hidden');
+
+            rerenderConciliationFromCache();
+            // Solo auto-guardar empleados que sí existen en HikCentral
+            autoSaveIncidenciasBatch(matched, fecha);
+        } else {
+            summaryEl.classList.add('hidden');
+            toggleWrap.classList.add('hidden');
+            rerenderConciliationFromCache();
+            autoSaveIncidenciasBatch(window.lastConciliationData, fecha);
+        }
+    }
+
+    function rerenderConciliationFromCache() {
+        const tbody = document.getElementById('biometric-tbody');
+        const onlyMatched = window.lastConciliationEsHik && document.getElementById('onlyHikMatchedToggle')?.checked;
+        const visibleRows = onlyMatched
+            ? window.lastConciliationData.filter(r => r.encontrado_en_hikcentral !== false)
+            : window.lastConciliationData;
+
+        if (!visibleRows || visibleRows.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="9" class="no-records-row">No hay empleados coincidentes para mostrar con los filtros actuales.</td>
+                </tr>
+            `;
+            return;
+        }
+
+        renderConciliationRows(visibleRows, window.lastConciliationFecha);
+        filterConciliatorTable();
     }
 
     window.liveChecadas = window.liveChecadas || {};
@@ -1740,17 +1833,21 @@
                 actionHtml = `<span class="badge-logged">Registrada (BD)</span>`;
             }
 
+            const puertaSub = row.puerta_checada
+                ? `<div style="font-size: 0.72rem; color: var(--text-muted);">Checó en: ${row.puerta_checada}</div>`
+                : '';
+
             html += `
                 <tr id="conciliator-row-${row.n_empleado}">
                     <td>${row.n_empleado}</td>
                     <td class="font-semibold">${row.nombre}</td>
                     <td>${row.puesto}</td>
-                    <td>${row.sucursal}</td>
+                    <td>${row.sucursal}${puertaSub}</td>
                     <td style="font-size: 0.8rem; color: var(--text-muted);">${row.horario}</td>
                     <td>${row.primera_checada}</td>
                     <td>${row.ultima_checada}</td>
                     <td>
-                        <span class="status-badge ${badgeClass}" id="status-badge-${row.n_empleado}">
+                        <span class="status-badge ${badgeClass}" id="status-badge-${row.n_empleado}" title="${(row.comentarios || '').replace(/"/g, '&quot;')}">
                             ${row.estado}
                         </span>
                     </td>
@@ -1971,8 +2068,16 @@
             return;
         }
 
-        // Filtrar por búsqueda (N_Emp y Nombre Completo)
+        // Filtrar por búsqueda (N_Emp y Nombre Completo) + filtro "Solo en HikCentral"
+        const onlyHik = document.getElementById('matrixOnlyHikToggle')?.checked && window.hikMatchedEmpSet;
         const matches = allRows.filter(row => {
+            if (onlyHik) {
+                const empNum = row.getAttribute('data-emp') || '';
+                if (!window.hikMatchedEmpSet.has(empNum)) {
+                    return false;
+                }
+            }
+            if (input === '') return true;
             const cells = row.getElementsByTagName("td");
             for (let j = 0; j < 2; j++) {
                 if (cells[j] && cells[j].textContent.toLowerCase().includes(input)) {
@@ -2276,6 +2381,113 @@
         });
     }
 
+    // --- SINCRONIZACIÓN DINÁMICA DE LA MATRIZ CON HIKCENTRAL ---
+    function renderMatrixBadgeHtml(code) {
+        switch (code) {
+            case 'A': return '<span class="matrix-badge m-asistencia" title="A tiempo / Asistencia">A</span>';
+            case 'R': return '<span class="matrix-badge m-retardo" title="Retardo">R</span>';
+            case 'F': return '<span class="matrix-badge m-falta" title="Falta">F</span>';
+            case 'J': return '<span class="matrix-badge m-justificado" title="Justificado">J</span>';
+            case 'V': return '<span class="matrix-badge m-vacacion" title="Vacaciones">V</span>';
+            case 'I': return '<span class="matrix-badge m-incapacity" title="Incapacidad">I</span>';
+            case 'D': return '<span class="matrix-badge m-descanso" title="Día de descanso">D</span>';
+            default: return '';
+        }
+    }
+
+    async function syncMatrixWithHikCentral(force = false) {
+        if (!HIKCENTRAL_CONFIGURED || matrixSyncInFlight) return;
+
+        const startInput = document.getElementById('matrix_start_date');
+        const endInput = document.getElementById('matrix_end_date');
+        const pill = document.getElementById('matrixSyncPill');
+        const btn = document.getElementById('matrixForceSyncBtn');
+        if (!startInput || !endInput) return;
+
+        matrixSyncInFlight = true;
+        if (pill) {
+            pill.textContent = force
+                ? '⏳ Resincronizando rango completo con HikCentral...'
+                : '⏳ Sincronizando con HikCentral...';
+            pill.style.color = 'var(--primary)';
+        }
+        if (btn) btn.disabled = true;
+
+        try {
+            const resp = await fetch(`{{ route('incidencias.sincronizarMatriz') }}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                },
+                body: JSON.stringify({
+                    start_date: startInput.value,
+                    end_date: endInput.value,
+                    force: Boolean(force)
+                })
+            });
+
+            const data = await resp.json();
+            if (!resp.ok || !data.ok) {
+                throw new Error(data.error || 'No se pudo sincronizar con HikCentral.');
+            }
+
+            if (Array.isArray(data.matched_emp_numbers) && data.matched_emp_numbers.length > 0) {
+                window.hikMatchedEmpSet = new Set(data.matched_emp_numbers.map(String));
+            }
+
+            // Actualizar celdas de la Matriz en vivo sin recargar la página
+            const cellsMap = data.cells || {};
+            const keys = Object.keys(cellsMap);
+            if (keys.length > 0) {
+                const domIndex = {};
+                document.querySelectorAll('#matrixGridTable .matrix-cell-code').forEach(td => {
+                    const k = `${td.getAttribute('data-emp')}_${td.getAttribute('data-fecha')}`;
+                    domIndex[k] = td;
+                });
+
+                keys.forEach(k => {
+                    const info = cellsMap[k];
+                    const td = domIndex[k];
+                    if (info) {
+                        window.liveChecadas[k] = {
+                            primera: info.p_checada || '—',
+                            ultima: info.u_checada || '—'
+                        };
+                    }
+                    if (td && info) {
+                        td.setAttribute('data-code', info.code || '');
+                        td.setAttribute('data-pchecada', info.p_checada || '—');
+                        td.setAttribute('data-uchecada', info.u_checada || '—');
+                        if (info.justificacion) {
+                            td.setAttribute('data-justificacion', info.justificacion);
+                        }
+                        td.innerHTML = renderMatrixBadgeHtml(info.code || '');
+                    }
+                });
+            }
+
+            applyMatrixTableView();
+
+            if (pill) {
+                const matched = data.matched_count ?? 0;
+                const unmatched = data.unmatched_count ?? 0;
+                pill.innerHTML = `<span style="color:var(--activo); font-weight:700;">✓</span> HikCentral (${data.synced_at || ''}) · <strong>${matched}</strong> activos` +
+                    (unmatched > 0 ? ` · ${unmatched} sin registro` : '');
+                pill.style.color = 'var(--text-muted)';
+            }
+        } catch (err) {
+            if (pill) {
+                pill.textContent = '⚠ ' + err.message;
+                pill.style.color = 'var(--baja)';
+            }
+        } finally {
+            matrixSyncInFlight = false;
+            if (btn) btn.disabled = false;
+        }
+    }
+
     // Inicializar Tab activa por URL al cargar la página
     document.addEventListener('DOMContentLoaded', () => {
         const urlParams = new URLSearchParams(window.location.search);
@@ -2285,6 +2497,21 @@
             btn.click();
         }
         applyMatrixTableView();
+
+        // Sincronizar Matriz dinámicamente con HikCentral al abrir la pantalla
+        if (HIKCENTRAL_CONFIGURED) {
+            syncMatrixWithHikCentral(false);
+
+            // Auto-actualizar cada 2 minutos si el rango incluye hoy y la pestaña está visible
+            setInterval(() => {
+                if (document.visibilityState !== 'visible') return;
+                const endVal = document.getElementById('matrix_end_date')?.value || '';
+                const startVal = document.getElementById('matrix_start_date')?.value || '';
+                if (startVal <= HOY_MX && endVal >= HOY_MX) {
+                    syncMatrixWithHikCentral(false);
+                }
+            }, 120000);
+        }
     });
 
     // Función de ordenación genérica para cualquier tabla

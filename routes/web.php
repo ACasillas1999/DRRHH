@@ -20,6 +20,7 @@ use App\Http\Controllers\EstimadoController;
 use App\Http\Controllers\DiarioController;
 use App\Http\Controllers\IncidenciaController;
 use App\Http\Controllers\ChecadorController;
+use App\Http\Controllers\ChecadorSyncController;
 use App\Http\Controllers\HistorialController;
 use App\Http\Controllers\ReclutamientoController;
 use App\Http\Controllers\UsuarioController;
@@ -150,6 +151,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/incidencias', [IncidenciaController::class, 'index'])->name('incidencias.index');
         Route::get('/incidencias/reportes', [IncidenciaController::class, 'reportesVista'])->name('incidencias.reportes');
         Route::get('/incidencias/biometrico', [IncidenciaController::class, 'consultarBiometrico'])->name('incidencias.biometrico');
+        Route::post('/incidencias/sincronizar-matriz', [IncidenciaController::class, 'sincronizarMatrizHikCentral'])->name('incidencias.sincronizarMatriz');
         Route::get('/incidencias/reporte-sin-checar', [IncidenciaController::class, 'reporteSinChecar'])->name('incidencias.reporteSinChecar');
         Route::get('/incidencias/reporte-puntualidad', [IncidenciaController::class, 'reportePuntualidad'])->name('incidencias.reportePuntualidad');
     });
@@ -172,6 +174,13 @@ Route::middleware('auth')->group(function () {
         Route::post('/checadores-push/activar-todos', [ChecadorController::class, 'activarPushTodos'])->name('checadores.push.activarTodos');
         Route::post('/checadores-push/desactivar-todos', [ChecadorController::class, 'desactivarPushTodos'])->name('checadores.push.desactivarTodos');
         Route::get('/checadores-push/actividad', [ChecadorWebhookController::class, 'actividadReciente'])->name('checadores.push.actividad');
+
+        // Comparador y conciliador de empleados BD Local vs HikCentral
+        Route::get('/checadores-hikcentral', [ChecadorSyncController::class, 'index'])->name('checadores.hikcentral.index');
+        Route::get('/checadores-hikcentral/datos', [ChecadorSyncController::class, 'datos'])->name('checadores.hikcentral.datos');
+        Route::get('/checadores-hikcentral/foto', [ChecadorSyncController::class, 'hikcentralPhoto'])->name('checadores.hikcentral.foto');
+        Route::post('/checadores-hikcentral/aplicar-a-local', [ChecadorSyncController::class, 'aplicarALocal'])->name('checadores.hikcentral.aplicarLocal');
+        Route::post('/checadores-hikcentral/aplicar-a-hikcentral', [ChecadorSyncController::class, 'aplicarAHikcentral'])->name('checadores.hikcentral.aplicarHikcentral');
     });
 
     Route::middleware('can:modules.reclutamiento')->group(function () {

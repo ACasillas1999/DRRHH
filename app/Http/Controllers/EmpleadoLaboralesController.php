@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\EmpleadoDiaLaboral;
 use App\Models\HistorialCambio;
 use App\Models\LaboralEmpleado;
 use App\Models\Puesto;
 use App\Models\Ubicacion;
+use App\Support\AsistenciaHelper;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -21,7 +23,14 @@ class EmpleadoLaboralesController extends Controller
         $ubicaciones = Ubicacion::query()->pluck('Ubicacion');
         // La razón social ya no sale de la tabla razones_sociales: la vista usa la lista fija del legacy
 
-        return view('empleados.editar-laborales', compact('laboral', 'puestos', 'departamentos', 'ubicaciones'));
+        $diasLaborales = AsistenciaHelper::diasLaboralesDe($n_empleado);
+        $horaEntradaSabado = AsistenciaHelper::tablaDiasDisponible()
+            ? EmpleadoDiaLaboral::where('N_Empleado', (int) $n_empleado)->value('hora_entrada_sabado')
+            : null;
+
+        return view('empleados.editar-laborales', compact(
+            'laboral', 'puestos', 'departamentos', 'ubicaciones', 'diasLaborales', 'horaEntradaSabado'
+        ));
     }
 
     public function update(Request $request, string $n_empleado): RedirectResponse
@@ -46,7 +55,15 @@ class EmpleadoLaboralesController extends Controller
             'Telefono_Empresarial' => ['nullable', 'string', 'max:30'],
             'Extension' => ['nullable', 'string', 'max:30'],
             'Correo_Empresarial' => ['nullable', 'email', 'max:150'],
+            'dias_laborales' => ['nullable', 'array'],
+            'dias_laborales.*' => ['integer', 'between:1,7'],
+            'hora_entrada_sabado' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
         ]);
+
+        // Extraer campos propios de DRRHH (no existen en laborales_empleado del legacy)
+        $diasSeleccionados = $data['dias_laborales'] ?? null;
+        $horaEntradaSabado = $data['hora_entrada_sabado'] ?? null;
+        unset($data['dias_laborales'], $data['hora_entrada_sabado']);
 
         $data['Nomeclatura'] = $data['Nomeclatura'] ?? null;
         // Vacío → 0 solo en los campos numéricos del legacy (Salario_Diario, Salario_Diario_Neto, Efectivo)
@@ -59,6 +76,25 @@ class EmpleadoLaboralesController extends Controller
         }
 
         $laboral->update($data);
+
+        // Guardar excepción de días laborales en tabla propia de DRRHH (si difiere del default L-S o trae hora sábado)
+        if (AsistenciaHelper::tablaDiasDisponible() && is_array($diasSeleccionados) && !empty($diasSeleccionados)) {
+            $diasLimpios = array_values(array_unique(array_map('intval', $diasSeleccionados)));
+            sort($diasLimpios);
+            $horaSab = is_string($horaEntradaSabado) && trim($horaEntradaSabado) !== '' ? trim($horaEntradaSabado) : null;
+
+            if ($diasLimpios === AsistenciaHelper::DEFAULT_DIAS_LABORALES && $horaSab === null) {
+                EmpleadoDiaLaboral::where('N_Empleado', (int) $n_empleado)->delete();
+            } else {
+                EmpleadoDiaLaboral::updateOrCreate(
+                    ['N_Empleado' => (int) $n_empleado],
+                    [
+                        'dias_laborales' => implode(',', $diasLimpios),
+                        'hora_entrada_sabado' => $horaSab,
+                    ]
+                );
+            }
+        }
 
         HistorialCambio::create([
             'Usuario_ID' => auth()->id(),
