@@ -3,6 +3,8 @@
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -16,6 +18,23 @@ return Application::configure(basePath: dirname(__DIR__))
             'webhooks/checador*',
         ]);
     })
-    ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        ->withExceptions(function (Exceptions $exceptions): void {
+        // Error 419 (token CSRF vencido): pasa cuando una pestaña se quedó abierta
+        // más que SESSION_LIFETIME (p. ej. tras reiniciar el equipo) y se manda
+        // o se refresca un formulario viejo. En vez de la pantalla "Page Expired",
+        // se regresa al login con un aviso (lo pinta el bloque $errors de auth/login).
+        $exceptions->render(function (HttpException $e, Request $request) {
+            // Solo nos interesa el 419; cualquier otro error sigue su camino normal
+            if ($e->getStatusCode() !== 419) {
+                return null;
+            }
+
+            // Peticiones fetch/AJAX esperan JSON, no una redirección
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Tu sesión expiró, vuelve a entrar.'], 419);
+            }
+
+            return redirect()->route('login')
+                ->withErrors(['sesion' => 'Tu sesión expiró, vuelve a iniciar sesión.']);
+        });
     })->create();
