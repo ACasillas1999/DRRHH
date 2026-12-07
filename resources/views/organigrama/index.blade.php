@@ -185,7 +185,6 @@
     .tree-node.node-dept { padding: 0; }
     .dept-toggle { display: block; width: 100%; background: none; border: none; padding: 0.85rem 1.25rem; color: inherit; font: inherit; cursor: pointer; }
     .mostrar-personas > .node-dept { background-color: var(--primary); color: white; }
-    .flecha { display: inline-block; margin-left: 0.35rem; font-size: 0.7rem; }
     /* Fila del nodo depto: personas a la izquierda y el botón "+" pegado a su derecha.
        Oculta por defecto; se ve solo con el departamento abierto. Lleva el margen del recuadro
        (el div .node-dept ya no tiene relleno) */
@@ -262,7 +261,7 @@
                             <div class="tree-node node-dept">
                                 {{-- Muestra/oculta SUS personas a cargo (el árbol siempre está desplegado) --}}
                                 <button type="button" class="dept-toggle" onclick="togglePersonas(this)">
-                                    <span>{{ $dep }}</span><span class="flecha">▶</span>
+                                    <span>{{ $dep }}</span>
                                 </button>
                                 {{-- Fila "personas + botón de agregar": van FUERA del botón de arriba porque cada nombre
                                      puede ser un botón (abre Editar) y un <button> no puede ir dentro de otro.
@@ -362,19 +361,18 @@
     // Muestra las personas a cargo del departamento clickeado y oculta las de los demás
     // (solo uno a la vez). No consulta al servidor: todo ya viene en la página;
     // solo se pone/quita la clase .mostrar-personas en el <li> del departamento y el CSS hace el resto.
+    // Sin flecha: el departamento abierto se distingue porque se pinta azul (.mostrar-personas > .node-dept).
     function togglePersonas(boton) {
         const departamento = boton.closest('li.tree-item'); // <li> del departamento
         const estabaVisible = departamento.classList.contains('mostrar-personas');
 
         document.querySelectorAll('.mostrar-personas').forEach(li => {
             li.classList.remove('mostrar-personas');
-            li.querySelector('.flecha').textContent = '▶';
         });
 
         // Si ya estaba visible, el clic solo lo oculta
         if (!estabaVisible) {
             departamento.classList.add('mostrar-personas');
-            boton.querySelector('.flecha').textContent = '▼';
         }
     }
 
