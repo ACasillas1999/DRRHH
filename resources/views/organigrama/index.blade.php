@@ -186,11 +186,15 @@
     .dept-toggle { display: block; width: 100%; background: none; border: none; padding: 0.85rem 1.25rem; color: inherit; font: inherit; cursor: pointer; }
     .mostrar-personas > .node-dept { background-color: var(--primary); color: white; }
     .flecha { display: inline-block; margin-left: 0.35rem; font-size: 0.7rem; }
-    /* Personas y botón de agregar con su propio margen (el div ya no tiene relleno) */
-    .node-dept > .node-personas { margin-top: 0; padding: 0 1.25rem 0.6rem; }
-    .btn-agregar-persona { display: none; width: calc(100% - 2.5rem); margin: 0 1.25rem 0.85rem; padding: 0.35rem 0.5rem; border-radius: 8px; border: 1px dashed currentColor; background: transparent; color: inherit; font-family: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+    /* Fila del nodo depto: personas a la izquierda y el botón "+" pegado a su derecha.
+       Oculta por defecto; se ve solo con el departamento abierto. Lleva el margen del recuadro
+       (el div .node-dept ya no tiene relleno) */
+    .dept-fila-personas { display: none; align-items: flex-start; gap: 0.5rem; padding: 0 1.25rem 0.6rem; }
+    .mostrar-personas > .node-dept > .dept-fila-personas { display: flex; }
+    .dept-fila-personas > .node-personas { margin-top: 0; }
+    /* Botón "+": cuadrito del alto de una línea de texto, para alinearse con "Jefe: Nombre" */
+    .btn-agregar-persona { flex-shrink: 0; width: 1.4rem; height: 1.4rem; padding: 0; border-radius: 6px; border: 1px dashed currentColor; background: transparent; color: inherit; font-family: inherit; font-size: 1rem; line-height: 1; font-weight: 600; cursor: pointer; }
     .btn-agregar-persona:hover { background-color: rgba(255, 255, 255, 0.15); }
-    .mostrar-personas > .node-dept .btn-agregar-persona { display: block; }
 
     /* Nombre de la persona como enlace que abre el modal Editar (solo con permiso de Usuarios) */
     .persona-link { background: none; border: none; padding: 0; color: inherit; font: inherit; text-decoration: underline dotted; cursor: pointer; text-align: left; }
@@ -260,26 +264,31 @@
                                 <button type="button" class="dept-toggle" onclick="togglePersonas(this)">
                                     <span>{{ $dep }}</span><span class="flecha">▶</span>
                                 </button>
-                                {{-- Las personas van FUERA del botón de arriba: cada nombre puede ser un botón
-                                     (abre Editar) y un <button> no puede ir dentro de otro --}}
-                                <div class="node-personas">
-                                    {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
-                                    @foreach($personasDep['jefes'] as $p)
-                                        @include('organigrama._persona', ['etiqueta' => 'Jefe'])
-                                    @endforeach
-                                    @unless($hayPersonas)
-                                        <span class="node-persona sin-personas">Sin personas a cargo</span>
-                                    @endunless
+                                {{-- Fila "personas + botón de agregar": van FUERA del botón de arriba porque cada nombre
+                                     puede ser un botón (abre Editar) y un <button> no puede ir dentro de otro.
+                                     Es una fila flex para que el "+" quede AL LADO del Jefe y no debajo --}}
+                                <div class="dept-fila-personas">
+                                    <div class="node-personas">
+                                        {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
+                                        @foreach($personasDep['jefes'] as $p)
+                                            @include('organigrama._persona', ['etiqueta' => 'Jefe'])
+                                        @endforeach
+                                        @unless($hayPersonas)
+                                            <span class="node-persona sin-personas">Sin personas a cargo</span>
+                                        @endunless
+                                    </div>
+                                    {{-- Alta de persona a cargo: solo con permiso de Usuarios y en departamentos reales --}}
+                                    @can('modules.usuarios')
+                                        @if($dep !== 'Sin departamento')
+                                            {{-- Solo el símbolo "+": el texto completo va en title (globito al pasar el mouse)
+                                                 y en aria-label (lo que leen los lectores de pantalla) --}}
+                                            <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
+                                                    title="Agregar Jefe / Encargado / Gerente"
+                                                    aria-label="Agregar Jefe / Encargado / Gerente"
+                                                    onclick="abrirModalCrear(this.dataset.departamento)">+</button>
+                                        @endif
+                                    @endcan
                                 </div>
-                                {{-- Alta de persona a cargo: solo con permiso de Usuarios y en departamentos reales --}}
-                                @can('modules.usuarios')
-                                    @if($dep !== 'Sin departamento')
-                                        <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
-                                                onclick="abrirModalCrear(this.dataset.departamento)">
-                                            + Agregar Jefe / Encargado / Gerente
-                                        </button>
-                                    @endif
-                                @endcan
                             </div>
                             <ul class="tree-branch">
                                 @foreach($subdeps as $sub => $puestosList)
