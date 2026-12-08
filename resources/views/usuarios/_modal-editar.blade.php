@@ -56,7 +56,7 @@
             {{-- Campo del legacy (usuarios.Responsable = ID de responsables): se conserva para Incidencias y
                  Vacaciones del legacy. El Organigrama solo lo usa de respaldo si el de arriba está vacío --}}
             <div class="campo" style="margin-top:0.75rem;">
-                <label>Responsable (legacy)</label>
+                <label>Responsable</label>
                 <select name="responsable" id="editarResponsable">
                     <option value="">Seleccione un departamento primero</option>
                 </select>

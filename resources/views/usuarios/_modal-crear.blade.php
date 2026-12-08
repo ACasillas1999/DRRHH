@@ -7,7 +7,7 @@
       $departamentos                Lista de departamentos para el select
       $rolesCrear                   Roles que se pueden escoger
       $subdepartamentosPorDepartamento  Opciones de "Subdepartamento" (Puesto::subdepartamentosPorDepartamento())
-      $responsablesPorDepartamento      Opciones de "Responsable (legacy)" (Responsable::opcionesPorDepartamento())
+      $responsablesPorDepartamento      Opciones de "Responsable" (Responsable::opcionesPorDepartamento())
       $origen                           null (Usuarios) | 'organigrama' (regresa al organigrama al guardar)
 
     También trae las funciones JS llenarSubdepartamentos(), llenarResponsables(), alCambiarDepartamento()
@@ -80,7 +80,7 @@
                  el legacy filtra Incidencias y Vacaciones con él. El Organigrama solo lo usa de respaldo
                  cuando el Subdepartamento de arriba está vacío --}}
             <div class="campo" style="margin-top:0.75rem;">
-                <label>Responsable (legacy)</label>
+                <label>Responsable</label>
                 <select name="responsable" id="crearResponsable" disabled>
                     <option value="">Seleccione un departamento primero</option>
                 </select>
@@ -149,7 +149,7 @@
         select.disabled = false;
     }
 
-    // Llena el select "Responsable (legacy)" según el departamento elegido.
+    // Llena el select "Responsable" según el departamento elegido.
     // "seleccionado" = ID de responsables que ya tiene el usuario; si no está en la lista se agrega
     // como "valor actual" para que guardar NUNCA lo borre.
     function llenarResponsables(prefijo, seleccionado = null) {
@@ -168,12 +168,12 @@
 
         if (opciones.length === 0 && !actual) {
             // Igual que el legacy: deshabilitado -> no se envía -> se guarda vacío
-            select.add(new Option('No hay responsables en este departamento', ''));
+            select.add(new Option('No hay responsables disponibles', ''));
             select.disabled = true;
             return;
         }
 
-        select.add(new Option('Sin responsable', ''));
+        select.add(new Option('Seleccione un responsable', ''));
         opciones.forEach(o => select.add(new Option(o.texto, o.id, false, o.id === actual)));
 
         if (actual && !opciones.some(o => o.id === actual)) {
