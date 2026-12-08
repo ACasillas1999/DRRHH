@@ -31,9 +31,11 @@ class Responsable extends Model
     public static function opcionesPorDepartamento(): array
     {
         $responsables = DB::table('responsables as r')
+            // El join con personales se conserva aunque ya no se muestre el nombre: deja fuera los
+            // responsables cuyo empleado no existe, igual que el legacy get_responsables.php
             ->join('personales as p', 'r.Responsable', '=', 'p.N_Empleado')
             ->join('laborales_empleado as le', 'le.N_Empleado', '=', 'p.N_Empleado')
-            ->select('r.ID', 'r.Departamento', 'r.SubDepartamento', 'p.Nombre_Completo', 'le.Fisica')
+            ->select('r.ID', 'r.Departamento', 'r.SubDepartamento', 'le.Fisica')
             ->orderBy('r.SubDepartamento')
             ->get();
 
@@ -42,8 +44,8 @@ class Responsable extends Model
             $llave = Str::upper(Str::ascii(trim((string) $r->Departamento)));
             $opciones[$llave][] = [
                 'id' => (string) $r->ID,
-                'texto' => trim((string) $r->SubDepartamento) . ' — ' . trim((string) $r->Fisica)
-                    . ' (' . trim((string) $r->Nombre_Completo) . ')',
+                // Solo "SUBDEPARTAMENTO — SUCURSAL" (sin el nombre del responsable, a pedido del usuario)
+                'texto' => trim((string) $r->SubDepartamento) . ' — ' . trim((string) $r->Fisica),
             ];
         }
 
