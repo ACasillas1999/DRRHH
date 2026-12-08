@@ -208,6 +208,13 @@
     .node-persona .rol { font-weight: 700; }
     .node-persona .sucursal { color: var(--text-muted); }
     .node-personas + .node-puestos-list { border-top: 1px dashed var(--border-color); padding-top: 0.5rem; }
+    /* Fila del nodo subdepto: personas a la izquierda (ocupan el ancho libre) y el "+" a la derecha.
+       Oculta hasta abrir el departamento, igual que las personas */
+    .sub-fila-personas { display: none; align-items: flex-start; gap: 0.5rem; margin-top: 0.5rem; }
+    .mostrar-personas .sub-fila-personas { display: flex; }
+    .sub-fila-personas > .node-personas { flex: 1; margin-top: 0; }
+    /* Línea punteada entre las personas y la lista de puestos (solo con la fila visible) */
+    .mostrar-personas .sub-fila-personas + .node-puestos-list { border-top: 1px dashed var(--border-color); padding-top: 0.5rem; }
     /* Nodo fijo de Encargados/Gerentes sin Responsable (borde rojo punteado) */
     .node-sin-asignar { border-style: dashed; border-color: var(--baja); }
     .node-sin-asignar .node-title { color: var(--baja); }
@@ -255,6 +262,8 @@
                         @php
                             // ¿Hay alguien a cargo en este departamento? (para el aviso "Sin personas a cargo")
                             $hayPersonas = count($personasDep['jefes']) || count($personasDep['subs']) || count($personasDep['sinAsignar']);
+                            // Alta de persona a cargo: solo con permiso de Usuarios y en departamentos reales
+                            $puedeAgregar = $dep !== 'Sin departamento' && auth()->user()?->can('modules.usuarios');
                         @endphp
                         {{-- data-departamento: para reabrir este departamento al regresar de agregar a alguien --}}
                         <li class="tree-item" data-departamento="{{ $dep }}">
@@ -276,17 +285,14 @@
                                             <span class="node-persona sin-personas">Sin personas a cargo</span>
                                         @endunless
                                     </div>
-                                    {{-- Alta de persona a cargo: solo con permiso de Usuarios y en departamentos reales --}}
-                                    @can('modules.usuarios')
-                                        @if($dep !== 'Sin departamento')
-                                            {{-- Solo el símbolo "+": el texto completo va en title (globito al pasar el mouse)
-                                                 y en aria-label (lo que leen los lectores de pantalla) --}}
-                                            <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
-                                                    title="Agregar Jefe / Encargado / Gerente"
-                                                    aria-label="Agregar Jefe / Encargado / Gerente"
-                                                    onclick="abrirModalCrear(this.dataset.departamento)">+</button>
-                                        @endif
-                                    @endcan
+                                    @if($puedeAgregar)
+                                        {{-- Solo el símbolo "+": el texto completo va en title (globito al pasar el mouse)
+                                             y en aria-label (lo que leen los lectores de pantalla) --}}
+                                        <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
+                                                title="Agregar Jefe / Encargado / Gerente"
+                                                aria-label="Agregar Jefe / Encargado / Gerente en {{ $dep }}"
+                                                onclick="abrirModalCrear(this.dataset.departamento)">+</button>
+                                    @endif
                                 </div>
                             </div>
                             <ul class="tree-branch">
@@ -295,15 +301,28 @@
                                     <li class="tree-item">
                                         <div class="tree-node node-subdept">
                                             <span class="node-title">{{ $sub }}</span>
-                                            {{-- Encargado y Gerente: mandan sobre su subdepartamento --}}
-                                            @if(count($personasSub))
-                                                <div class="node-personas">
-                                                    @foreach(['Encargado', 'Gerente'] as $rol)
-                                                        @foreach($personasSub[$rol] ?? [] as $p)
-                                                            {{-- El Gerente además se limita a su sucursal --}}
-                                                            @include('organigrama._persona', ['etiqueta' => $rol, 'conSucursal' => $rol === 'Gerente'])
+                                            {{-- Fila "personas + botón de agregar" (igual que en el nodo del departamento).
+                                                 Se dibuja si hay personas o si el usuario puede agregar --}}
+                                            @if(count($personasSub) || $puedeAgregar)
+                                                <div class="sub-fila-personas">
+                                                    {{-- Encargado y Gerente: mandan sobre su subdepartamento --}}
+                                                    <div class="node-personas">
+                                                        @foreach(['Encargado', 'Gerente'] as $rol)
+                                                            @foreach($personasSub[$rol] ?? [] as $p)
+                                                                {{-- El Gerente además se limita a su sucursal --}}
+                                                                @include('organigrama._persona', ['etiqueta' => $rol, 'conSucursal' => $rol === 'Gerente'])
+                                                            @endforeach
                                                         @endforeach
-                                                    @endforeach
+                                                    </div>
+                                                    {{-- Mismo botón y misma función que el del departamento: abre el modal de alta con el
+                                                         Departamento fijo. NO amarra a la persona a este subdepartamento: eso lo decide
+                                                         el campo Subdepartamento del modal --}}
+                                                    @if($puedeAgregar)
+                                                        <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
+                                                                title="Agregar Jefe / Encargado / Gerente"
+                                                                aria-label="Agregar Jefe / Encargado / Gerente en {{ $dep }}"
+                                                                onclick="abrirModalCrear(this.dataset.departamento)">+</button>
+                                                    @endif
                                                 </div>
                                             @endif
                                             @if(count($puestosList))
