@@ -178,6 +178,35 @@
         border-color: var(--primary);
     }
 
+    /* ----- Empleados por puesto (rama que se cuelga al dar clic en un puesto) ----- */
+    /* El puesto ahora es <button>: nombre a la izquierda y contador a la derecha */
+    .node-puesto-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; text-align: left; font-family: inherit; cursor: pointer; }
+    .puesto-total { flex-shrink: 0; min-width: 1.5rem; padding: 0 0.3rem; border-radius: 999px; background-color: var(--bg-card); border: 1px solid var(--border-color); font-size: 0.7rem; font-weight: 700; text-align: center; }
+    /* Puesto sin empleados activos: atenuado y sin "manita" (el clic no hace nada) */
+    .node-puesto-item.sin-gente { opacity: 0.55; cursor: default; }
+    .node-puesto-item.sin-gente:hover { background-color: var(--bg-page); color: var(--text-muted); border-color: var(--border-color); }
+    /* Puesto cuya rama está abierta */
+    .node-puesto-item.puesto-abierto { background-color: var(--primary); color: white; border-color: var(--primary); }
+    .node-puesto-item.puesto-abierto .puesto-total { background-color: white; color: var(--primary); border-color: white; }
+
+    /* Globo del puesto abierto (cabeza de la rama) */
+    .node-puesto-globo { border-color: var(--primary); color: var(--primary); font-weight: 700; font-size: 0.8rem; max-width: none; }
+    /* Zona punteada donde van los globos; la rayita de arriba la une con el globo del puesto */
+    .rama-contenido { position: relative; margin-top: 24px; padding: 0.75rem; border: 2px dashed var(--border-color); border-radius: 14px; font-size: 0.75rem; color: var(--text-muted); }
+    .rama-contenido::before { content: ''; position: absolute; top: -26px; left: 50%; width: 2px; height: 24px; background-color: var(--primary); }
+    /* Rejilla de globos: hasta 4 por fila y crece hacia ABAJO (en una sola fila un puesto grande no cabría) */
+    .globos-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; width: max-content; max-width: 660px; }
+    /* El atributo hidden por sí solo no alcanza: display:flex de arriba le gana */
+    .globos-grid[hidden] { display: none; }
+    .globos-grid + .globos-grid { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-color); }
+    /* Globo de una persona (enlace al detalle si hay permiso) y globo de una sucursal (botón) */
+    .globo-persona, .globo-sucursal { width: 155px; display: flex; flex-direction: column; gap: 0.1rem; padding: 0.4rem 0.5rem; border-radius: 10px; border: 1px solid var(--border-color); background-color: var(--bg-card); color: var(--text-main); font-family: inherit; font-size: 0.72rem; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; }
+    .globo-persona small, .globo-sucursal small { font-size: 0.65rem; font-weight: 500; color: var(--text-muted); }
+    a.globo-persona:hover, .globo-sucursal:hover { border-color: var(--primary); color: var(--primary); }
+    .globo-sucursal { cursor: pointer; }
+    .globo-sucursal.activa { background-color: var(--primary); border-color: var(--primary); color: white; }
+    .globo-sucursal.activa small { color: white; }
+
     /* Nodo del departamento: contenedor con dos botones (un <button> no puede ir dentro de otro):
        .dept-toggle muestra/oculta sus personas y .btn-agregar-persona abre el modal de alta.
        El relleno va en el BOTÓN y no en el div: así todo el recuadro responde al clic
@@ -338,9 +367,19 @@
                                             @if(count($puestosList))
                                                 <div class="node-puestos-list">
                                                     @foreach($puestosList as $puesto)
-                                                        <div class="node-puesto-item" title="{{ $puesto->Descripcion ?: 'Sin descripción' }}">
-                                                            {{ $puesto->Nombre_Puesto }}
-                                                        </div>
+                                                        {{-- Puesto = botón con su contador de empleados ACTIVOS. Clic: cuelga debajo del
+                                                             subdepartamento una rama con un globo por persona (clicPuesto pide la lista
+                                                             al servidor en ese momento). Sin gente: no hace nada --}}
+                                                        @php $totalPuesto = (int) ($conteoPuestos[$puesto->ID] ?? 0); @endphp
+                                                        <button type="button" class="node-puesto-item {{ $totalPuesto === 0 ? 'sin-gente' : '' }}"
+                                                                title="{{ $puesto->Descripcion ?: 'Sin descripción' }}"
+                                                                data-puesto-id="{{ $puesto->ID }}"
+                                                                data-puesto-nombre="{{ $puesto->Nombre_Puesto }}"
+                                                                data-total="{{ $totalPuesto }}"
+                                                                onclick="clicPuesto(this)">
+                                                            <span class="puesto-nombre">{{ $puesto->Nombre_Puesto }}</span>
+                                                            <span class="puesto-total">{{ $totalPuesto }}</span>
+                                                        </button>
                                                     @endforeach
                                                 </div>
                                             @endif
@@ -385,6 +424,11 @@
     @endcan
 @endsection
 
+@php
+    // URL del endpoint de empleados por puesto con el marcador __ID__ (el JS lo cambia por el ID real).
+    // Se arma aquí y no dentro de la directiva json porque esa directiva separa su argumento por comas.
+    $urlEmpleadosPuesto = route('organigrama.puestos.empleados', ['puesto' => '__ID__']);
+@endphp
 @push('scripts')
 <script>
     // Muestra las personas a cargo del nodo clickeado y oculta las de los demás (solo uno a la vez).
@@ -411,8 +455,123 @@
     // El clic en algo de adentro "sube" (burbujea) hasta el cuadro; por eso se revisa dónde cayó:
     // si fue en un nombre (abre Editar) o en el "+" (abre Agregar), ese botón hace lo suyo y aquí no se hace nada.
     function clicSubdepartamento(evento, cuadro) {
-        if (evento.target.closest('.persona-link, .btn-agregar-persona')) return;
+        // (también se ignoran los puestos: su clic abre la rama de empleados, ver clicPuesto)
+        if (evento.target.closest('.persona-link, .btn-agregar-persona, .node-puesto-item')) return;
         togglePersonas(cuadro);
+    }
+
+    // ================= Empleados por puesto =================
+    // Clic en un puesto: se le cuelga al subdepartamento una rama con los empleados ACTIVOS de ese puesto.
+    // La lista NO viene en la página (son cientos): se pide al servidor con fetch en ese momento.
+    // Solo una rama abierta a la vez; otro clic en el mismo puesto la cierra.
+    const urlEmpleadosPuesto = @json($urlEmpleadosPuesto); // trae el texto __ID__ donde va el ID del puesto
+    const LIMITE_SIN_AGRUPAR = 15; // con más personas que esto, primero se muestran las sucursales
+
+    // Quita la rama abierta (si hay) y desmarca su puesto
+    function cerrarRamaPuesto() {
+        document.querySelectorAll('.rama-puesto').forEach(rama => rama.remove());
+        document.querySelectorAll('.puesto-abierto').forEach(b => b.classList.remove('puesto-abierto'));
+    }
+
+    // Crea un elemento con clase y texto. textContent escribe texto plano: sin riesgo de XSS
+    function crearElemento(etiqueta, clase, texto) {
+        const el = document.createElement(etiqueta);
+        if (clase) el.className = clase;
+        if (texto !== undefined) el.textContent = texto;
+        return el;
+    }
+
+    async function clicPuesto(boton) {
+        if (boton.dataset.total === '0') return; // puesto sin gente: no hace nada (ni cierra la rama abierta)
+
+        const yaAbierto = boton.classList.contains('puesto-abierto');
+        cerrarRamaPuesto();
+        if (yaAbierto) return; // segundo clic en el mismo puesto = solo cerrar
+
+        boton.classList.add('puesto-abierto');
+
+        // Rama nueva: <ul> con un solo <li> (así el CSS del árbol dibuja la línea que baja del subdepartamento)
+        const rama = crearElemento('ul', 'tree-branch rama-puesto');
+        const item = crearElemento('li', 'tree-item');
+        const globoPuesto = crearElemento('div', 'tree-node node-puesto-globo', boton.dataset.puestoNombre + ' (' + boton.dataset.total + ')');
+        const contenido = crearElemento('div', 'rama-contenido', 'Cargando…');
+        item.append(globoPuesto, contenido);
+        rama.appendChild(item);
+        boton.closest('li.tree-item').appendChild(rama);
+
+        try {
+            const respuesta = await fetch(urlEmpleadosPuesto.replace('__ID__', boton.dataset.puestoId), {
+                headers: { 'Accept': 'application/json' },
+            });
+            if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
+            const datos = await respuesta.json();
+
+            // Si mientras cargaba el usuario cerró esta rama o abrió otra, ya no se pinta nada
+            if (!rama.isConnected) return;
+
+            globoPuesto.textContent = datos.puesto + ' (' + datos.empleados.length + ')';
+            pintarEmpleados(contenido, datos.empleados);
+        } catch (error) {
+            contenido.textContent = 'No se pudo cargar la lista. Intenta de nuevo.';
+        }
+
+        rama.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    }
+
+    // Globo de una persona: nombre + sucursal. Es enlace al detalle solo si el servidor mandó url
+    // (el usuario tiene permiso del módulo Empleados); si no, es un recuadro sin enlace.
+    function globoPersona(empleado) {
+        const globo = crearElemento(empleado.url ? 'a' : 'div', 'globo-persona');
+        if (empleado.url) globo.href = empleado.url;
+        globo.append(crearElemento('span', '', empleado.nombre), crearElemento('small', '', empleado.sucursal));
+        return globo;
+    }
+
+    function pintarEmpleados(contenido, empleados) {
+        contenido.textContent = '';
+
+        if (empleados.length === 0) {
+            contenido.textContent = 'Sin empleados activos en este puesto.';
+            return;
+        }
+
+        // Puesto chico: un globo por persona, directo
+        if (empleados.length <= LIMITE_SIN_AGRUPAR) {
+            const rejilla = crearElemento('div', 'globos-grid');
+            empleados.forEach(e => rejilla.appendChild(globoPersona(e)));
+            contenido.appendChild(rejilla);
+            return;
+        }
+
+        // Puesto grande: primero un globo por sucursal con su total; clic en una muestra a su gente debajo
+        const porSucursal = new Map();
+        empleados.forEach(e => {
+            if (!porSucursal.has(e.sucursal)) porSucursal.set(e.sucursal, []);
+            porSucursal.get(e.sucursal).push(e);
+        });
+
+        const rejillaSucursales = crearElemento('div', 'globos-grid');
+        const rejillaPersonas = crearElemento('div', 'globos-grid');
+        rejillaPersonas.hidden = true;
+
+        porSucursal.forEach((gente, sucursal) => {
+            const globo = crearElemento('button', 'globo-sucursal');
+            globo.type = 'button';
+            globo.append(crearElemento('span', '', sucursal), crearElemento('small', '', gente.length + (gente.length === 1 ? ' persona' : ' personas')));
+            globo.addEventListener('click', () => {
+                const yaActiva = globo.classList.contains('activa');
+                rejillaSucursales.querySelectorAll('.activa').forEach(g => g.classList.remove('activa'));
+                rejillaPersonas.textContent = '';
+                rejillaPersonas.hidden = yaActiva; // segundo clic en la misma sucursal = ocultar
+                if (yaActiva) return;
+                globo.classList.add('activa');
+                gente.forEach(e => rejillaPersonas.appendChild(globoPersona(e)));
+                rejillaPersonas.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+            });
+            rejillaSucursales.appendChild(globo);
+        });
+
+        contenido.append(rejillaSucursales, rejillaPersonas);
     }
 
     // Al regresar de agregar a alguien (?abrir=DEPTO) se deja ese departamento abierto

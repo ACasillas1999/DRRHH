@@ -144,10 +144,20 @@ class PuestoController extends Controller
             ];
         }
 
+        // Cuántos empleados ACTIVOS tiene cada puesto (contador que se ve junto al nombre del puesto).
+        // Una sola consulta agrupada para todos los puestos. JOIN con personales como el legacy
+        // (RH/get_employees.php): así el contador coincide con la lista que se despliega al dar clic.
+        $conteoPuestos = DB::table('laborales_empleado as le')
+            ->join('personales as p', 'p.N_Empleado', '=', 'le.N_Empleado')
+            ->where('le.Estatus', 'ACTIVO')
+            ->groupBy('le.ID_Puesto')
+            ->selectRaw('le.ID_Puesto, COUNT(*) as total')
+            ->pluck('total', 'le.ID_Puesto');
+
         // Departamento a dejar abierto al cargar (al regresar de agregar a alguien)
         $abrir = (string) $request->query('abrir', '');
 
-        return view('organigrama.index', array_merge(compact('hierarchy', 'aCargo', 'abrir'), $modal));
+        return view('organigrama.index', array_merge(compact('hierarchy', 'aCargo', 'abrir', 'conteoPuestos'), $modal));
     }
 
     public function store(Request $request): RedirectResponse
@@ -271,6 +281,42 @@ class PuestoController extends Controller
             ->pluck('SubDepartamento');
 
         return response()->json($subdepartamentos);
+    }
+
+    /**
+     * Organigrama: empleados ACTIVOS de un puesto, en JSON (solo lectura, no guarda nada).
+     *
+     * La página del organigrama NO trae a los empleados (son cientos): se piden aquí con fetch
+     * solo cuando el usuario da clic en un puesto. Misma relación que el legacy
+     * RH/get_employees.php (personales + laborales_empleado por ID_Puesto), pero solo activos.
+     */
+    public function empleadosPorPuesto(Request $request, int $puesto): JsonResponse
+    {
+        // 404 si el puesto no existe
+        $registro = Puesto::findOrFail($puesto);
+
+        // El nombre solo es enlace al detalle si el usuario tiene permiso del módulo Empleados
+        $puedeVerDetalle = (bool) $request->user()?->can('modules.empleados');
+
+        $empleados = DB::table('laborales_empleado as le')
+            ->join('personales as p', 'p.N_Empleado', '=', 'le.N_Empleado')
+            ->where('le.ID_Puesto', $registro->ID)
+            ->where('le.Estatus', 'ACTIVO')
+            // Por sucursal y luego por nombre: el JS agrupa por sucursal los puestos grandes
+            ->orderBy('le.Fisica')
+            ->orderBy('p.Nombre_Completo')
+            ->get(['p.N_Empleado', 'p.Nombre_Completo', 'le.Fisica'])
+            ->map(fn ($e) => [
+                'nombre' => trim((string) $e->Nombre_Completo),
+                'sucursal' => trim((string) $e->Fisica) ?: 'Sin sucursal',
+                'url' => $puedeVerDetalle ? route('empleados.show', $e->N_Empleado) : null,
+            ])
+            ->values();
+
+        return response()->json([
+            'puesto' => $registro->Nombre_Puesto,
+            'empleados' => $empleados,
+        ]);
     }
 
     public function apiEmpleados(Request $request): JsonResponse

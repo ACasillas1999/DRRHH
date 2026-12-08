@@ -125,6 +125,9 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:modules.puestos')->group(function () {
         Route::resource('puestos', PuestoController::class)->except(['create', 'edit', 'show']);
         Route::get('/organigrama', [PuestoController::class, 'organigrama'])->name('organigrama.index');
+        // Organigrama: empleados ACTIVOS de un puesto (JSON). Se pide con fetch al dar clic en el puesto
+        Route::get('/organigrama/puestos/{puesto}/empleados', [PuestoController::class, 'empleadosPorPuesto'])
+            ->whereNumber('puesto')->name('organigrama.puestos.empleados');
         Route::resource('responsables', ResponsableController::class);
         Route::resource('ubicaciones', UbicacionController::class);
         Route::get('/api/puestos/subdepartamentos', [PuestoController::class, 'apiSubdepartamentos'])->name('api.puestos.subdepartamentos');
