@@ -348,19 +348,19 @@
                                                     <div class="node-personas">
                                                         @foreach(['Encargado', 'Gerente'] as $rol)
                                                             @foreach($personasSub[$rol] ?? [] as $p)
-                                                                {{-- El Gerente además se limita a su sucursal --}}
-                                                                @include('organigrama._persona', ['etiqueta' => $rol, 'conSucursal' => $rol === 'Gerente'])
+                                                                @include('organigrama._persona', ['etiqueta' => $rol])
                                                             @endforeach
                                                         @endforeach
                                                     </div>
-                                                    {{-- Mismo botón y misma función que el del departamento: abre el modal de alta con el
-                                                         Departamento fijo. NO amarra a la persona a este subdepartamento: eso lo decide
-                                                         el campo Subdepartamento del modal --}}
+                                                    {{-- Mismo botón que el del departamento, pero además deja ELEGIDO este subdepartamento
+                                                         en el campo "Subdepartamento" del modal (se puede cambiar ahí mismo).
+                                                         "Sin subdepartamento" no es un subdepartamento real: en ese cuadro no se preelige nada --}}
                                                     @if($puedeAgregar)
                                                         <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
+                                                                data-subdepartamento="{{ $sub === 'Sin subdepartamento' ? '' : $sub }}"
                                                                 title="Agregar Jefe / Encargado / Gerente"
-                                                                aria-label="Agregar Jefe / Encargado / Gerente en {{ $dep }}"
-                                                                onclick="abrirModalCrear(this.dataset.departamento)">+</button>
+                                                                aria-label="Agregar Jefe / Encargado / Gerente en {{ $sub }}"
+                                                                onclick="abrirModalCrear(this.dataset.departamento, null, this.dataset.subdepartamento)">+</button>
                                                     @endif
                                                 </div>
                                             @endif

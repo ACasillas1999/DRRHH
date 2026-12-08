@@ -1,9 +1,8 @@
 {{--
-    Una persona a cargo dentro de un nodo del organigrama: "Rol: Nombre (Sucursal)".
+    Una persona a cargo dentro de un nodo del organigrama: "Rol: Nombre".
     Con permiso de Usuarios el nombre es un botón que abre el modal Editar (partial usuarios._modal-editar).
 
-    Variables: $p (fila de la consulta de PuestoController::organigrama), $etiqueta (texto del rol),
-               $conSucursal (true solo para Gerente: muestra su sucursal)
+    Variables: $p (fila de la consulta de PuestoController::organigrama), $etiqueta (texto del rol)
 --}}
 <span class="node-persona">
     <span class="rol">{{ $etiqueta }}:</span>
@@ -19,6 +18,7 @@
                 'Rol' => $p->Rol,
                 'Departamento' => $p->Departamento,
                 'Responsable' => $p->Responsable,
+                'SubDepartamento' => $p->SubDepartamento,
             ];
         @endphp
         {{-- La directiva json escapa comillas y < > &: es seguro dentro del atributo con comillas simples --}}
@@ -28,7 +28,4 @@
     @else
         {{ $p->Nombre }}
     @endcan
-    @if(!empty($conSucursal) && $p->Fisica)
-        <span class="sucursal">({{ $p->Fisica }})</span>
-    @endif
 </span>

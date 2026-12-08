@@ -6,11 +6,12 @@
     Variables que recibe:
       $departamentos                Lista de departamentos para el select
       $rolesCrear                   Roles que se pueden escoger
-      $responsablesPorDepartamento  Opciones de Subdepartamento (Responsable::opcionesPorDepartamento())
-      $origen                       null (Usuarios) | 'organigrama' (regresa al organigrama al guardar)
+      $subdepartamentosPorDepartamento  Opciones de "Subdepartamento" (Puesto::subdepartamentosPorDepartamento())
+      $responsablesPorDepartamento      Opciones de "Responsable (legacy)" (Responsable::opcionesPorDepartamento())
+      $origen                           null (Usuarios) | 'organigrama' (regresa al organigrama al guardar)
 
-    También trae las funciones JS llenarSubdepartamentos() y normalizar(), que el modal
-    Editar de usuarios/index reutiliza (están en la misma página).
+    También trae las funciones JS llenarSubdepartamentos(), llenarResponsables(), alCambiarDepartamento()
+    y normalizar(), que el modal Editar reutiliza (están en la misma página).
 --}}
 @php $origen = $origen ?? null; @endphp
 
@@ -57,7 +58,7 @@
             </div>
             <div class="campo" style="margin-top:0.75rem;">
                 <label>Departamento</label>
-                <select name="departamento" id="crearDepartamento" onchange="llenarSubdepartamentos('crear')">
+                <select name="departamento" id="crearDepartamento" onchange="alCambiarDepartamento('crear')">
                     <option value="">Seleccione un departamento</option>
                     @foreach($departamentos as $dep)
                         <option value="{{ $dep }}" @selected(old('departamento') === $dep)>{{ $dep }}</option>
@@ -67,9 +68,19 @@
                      campo oculto manda el valor. Empieza deshabilitado para no enviarse en Usuarios. --}}
                 <input type="hidden" name="departamento" id="crearDepartamentoFijo" disabled>
             </div>
-            {{-- "Subdepartamento": por dentro guarda el ID de responsables en usuarios.Responsable (como el legacy) --}}
+            {{-- "Subdepartamento": campo directo. Lista TODOS los subdepartamentos del departamento (salen de
+                 los puestos) y guarda el texto en usuarios.SubDepartamento. Es el que lee el Organigrama --}}
             <div class="campo" style="margin-top:0.75rem;">
                 <label>Subdepartamento</label>
+                <select name="subdepartamento" id="crearSubdepartamento" disabled>
+                    <option value="">Seleccione un departamento primero</option>
+                </select>
+            </div>
+            {{-- Campo del legacy: guarda el ID de responsables en usuarios.Responsable. Se conserva porque
+                 el legacy filtra Incidencias y Vacaciones con él. El Organigrama solo lo usa de respaldo
+                 cuando el Subdepartamento de arriba está vacío --}}
+            <div class="campo" style="margin-top:0.75rem;">
+                <label>Responsable (legacy)</label>
                 <select name="responsable" id="crearResponsable" disabled>
                     <option value="">Seleccione un departamento primero</option>
                 </select>
@@ -85,23 +96,66 @@
 
 @push('scripts')
 <script>
-    // Opciones de Subdepartamento por departamento (vienen del controlador, ya con la página).
+    // Opciones de los dos selects que dependen del departamento (vienen del controlador, ya con la página).
     // La directiva json de Blade escapa el contenido para que sea seguro dentro de <script>.
     // (No escribir la directiva con arroba en comentarios: Blade la ejecuta aunque esté en un comentario JS.)
-    const subdepartamentosPorDepartamento = @json($responsablesPorDepartamento);
+    //   subdepartamentosPorDepartamento: { DEPTO: ['COMPRAS', 'LOGISTICA', ...] }   -> salen de los puestos
+    //   responsablesPorDepartamento:     { DEPTO: [{ id, texto }, ...] }            -> tabla responsables
+    const subdepartamentosPorDepartamento = @json($subdepartamentosPorDepartamento);
+    const responsablesPorDepartamento = @json($responsablesPorDepartamento);
 
-    // Misma normalización que el modelo Responsable (sin acentos, mayúsculas, sin espacios extra)
+    // Misma normalización que los modelos Puesto y Responsable (sin acentos, mayúsculas, sin espacios extra)
     function normalizar(texto) {
         return (texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
     }
 
-    // Llena el select de Subdepartamento según el departamento elegido. Es instantáneo (sin fetch).
-    // "seleccionado" = ID que ya tiene el usuario (Editar, o lo capturado si falló la validación):
-    // si no aparece en la lista se agrega como "valor actual" para que guardar NUNCA lo borre.
+    // Llena el select "Subdepartamento" (directo) según el departamento elegido. Instantáneo (sin fetch).
+    // "seleccionado" = subdepartamento que ya tiene el usuario (Editar), el del cuadro donde se dio "+"
+    // (Organigrama) o lo capturado si falló la validación. Si no aparece en la lista se agrega como
+    // "valor actual" para que guardar NUNCA lo borre.
     function llenarSubdepartamentos(prefijo, seleccionado = null) {
         const departamento = document.getElementById(prefijo + 'Departamento').value;
-        const select = document.getElementById(prefijo + 'Responsable');
+        const select = document.getElementById(prefijo + 'Subdepartamento');
         const opciones = subdepartamentosPorDepartamento[normalizar(departamento)] || [];
+        const actual = seleccionado ? String(seleccionado).trim() : '';
+
+        select.innerHTML = '';
+
+        if (!departamento && !actual) {
+            select.add(new Option('Seleccione un departamento primero', ''));
+            select.disabled = true;   // deshabilitado -> no se envía -> se guarda vacío
+            return;
+        }
+
+        if (opciones.length === 0 && !actual) {
+            select.add(new Option('Este departamento no tiene subdepartamentos', ''));
+            select.disabled = true;
+            return;
+        }
+
+        // new Option(texto, valor, porDefecto, seleccionada) escribe el texto como texto plano: sin riesgo de XSS.
+        // Se compara normalizado para que "Conexion " y "CONEXION" cuenten como el mismo.
+        let encontrado = false;
+        select.add(new Option('Sin subdepartamento', ''));
+        opciones.forEach(sub => {
+            const esActual = actual !== '' && normalizar(sub) === normalizar(actual);
+            if (esActual) encontrado = true;
+            select.add(new Option(sub, sub, false, esActual));
+        });
+
+        if (actual && !encontrado) {
+            select.add(new Option(actual + ' (valor actual)', actual, false, true));
+        }
+        select.disabled = false;
+    }
+
+    // Llena el select "Responsable (legacy)" según el departamento elegido.
+    // "seleccionado" = ID de responsables que ya tiene el usuario; si no está en la lista se agrega
+    // como "valor actual" para que guardar NUNCA lo borre.
+    function llenarResponsables(prefijo, seleccionado = null) {
+        const departamento = document.getElementById(prefijo + 'Departamento').value;
+        const select = document.getElementById(prefijo + 'Responsable');
+        const opciones = responsablesPorDepartamento[normalizar(departamento)] || [];
         const actual = seleccionado ? String(seleccionado) : '';
 
         select.innerHTML = '';
@@ -114,13 +168,12 @@
 
         if (opciones.length === 0 && !actual) {
             // Igual que el legacy: deshabilitado -> no se envía -> se guarda vacío
-            select.add(new Option('No hay subdepartamentos con responsable', ''));
+            select.add(new Option('No hay responsables en este departamento', ''));
             select.disabled = true;
             return;
         }
 
-        // new Option(texto, valor) escribe el texto como texto plano: sin riesgo de XSS
-        select.add(new Option('Sin subdepartamento', ''));
+        select.add(new Option('Sin responsable', ''));
         opciones.forEach(o => select.add(new Option(o.texto, o.id, false, o.id === actual)));
 
         if (actual && !opciones.some(o => o.id === actual)) {
@@ -129,8 +182,16 @@
         select.disabled = false;
     }
 
+    // Al cambiar de departamento a mano: los dos selects se vuelven a llenar SIN nada elegido,
+    // porque lo que estaba elegido era del departamento anterior.
+    function alCambiarDepartamento(prefijo) {
+        llenarSubdepartamentos(prefijo);
+        llenarResponsables(prefijo);
+    }
+
     // Abre el modal. departamentoFijo (organigrama): deja el departamento puesto y bloqueado.
-    function abrirModalCrear(departamentoFijo = null, responsable = null) {
+    // subdepartamento (organigrama, "+" de un subdepartamento): lo deja elegido, pero se puede cambiar.
+    function abrirModalCrear(departamentoFijo = null, responsable = null, subdepartamento = null) {
         const select = document.getElementById('crearDepartamento');
         const fijo = document.getElementById('crearDepartamentoFijo');
 
@@ -148,7 +209,8 @@
             fijo.disabled = true;
         }
 
-        llenarSubdepartamentos('crear', responsable);
+        llenarSubdepartamentos('crear', subdepartamento);
+        llenarResponsables('crear', responsable);
         document.getElementById('modalCrear').style.display = 'flex';
     }
 
@@ -158,7 +220,7 @@
 
     @if($errors->any() && old('form_crear'))
         // La validación falló al agregar: se reabre el modal con lo capturado (old)
-        abrirModalCrear(@json($origen === 'organigrama' ? old('departamento') : null), @json(old('responsable')));
+        abrirModalCrear(@json($origen === 'organigrama' ? old('departamento') : null), @json(old('responsable')), @json(old('subdepartamento')));
     @endif
 </script>
 @endpush

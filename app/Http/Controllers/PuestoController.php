@@ -60,26 +60,23 @@ class PuestoController extends Controller
             $hierarchy[$dep][$sub][] = $puesto;
         }
 
-        // --- Personas a cargo (dato derivado: no se guarda nada nuevo) ---
-        // Misma jerarquía que el legacy (RH/incidencias.php):
-        //   Jefe      -> todo su departamento (usuarios.Departamento)
-        //   Encargado -> su subdepartamento (usuarios.Responsable -> responsables.SubDepartamento)
-        //   Gerente   -> su subdepartamento + su sucursal (Fisica del empleado responsable)
-        // LEFT JOIN para no perder usuarios sin Responsable (salen en "Sin subdepartamento asignado").
+        // --- Personas a cargo ---
+        //   Jefe               -> todo su departamento (usuarios.Departamento)
+        //   Encargado, Gerente -> su subdepartamento
+        // De dónde sale el subdepartamento:
+        //   1) usuarios.SubDepartamento: campo directo del modal (columna solo de DRRHH)
+        //   2) si está vacío, el dato viejo: usuarios.Responsable -> responsables.SubDepartamento.
+        //      Es un respaldo para los usuarios creados antes de la columna o desde el legacy,
+        //      así nadie cambia de lugar por el cambio.
+        // El Gerente ya NO se separa por sucursal (decisión del usuario, 12-08): solo subdepartamento.
+        // LEFT JOIN para no perder usuarios sin Responsable.
         $usuariosACargo = DB::table('usuarios as u')
             ->leftJoin('responsables as r', 'r.ID', '=', 'u.Responsable')
             ->whereIn('u.Rol', ['Jefe', 'Encargado', 'Gerente'])
-            ->select('u.Nombre', 'u.Rol', 'u.Departamento', 'r.Departamento as Dep_Responsable', 'r.SubDepartamento')
+            ->select('u.Nombre', 'u.Rol', 'u.Departamento', 'u.SubDepartamento')
+            ->addSelect('r.Departamento as Dep_Responsable', 'r.SubDepartamento as Sub_Responsable')
             // Datos para abrir el modal Editar desde el nombre (la vista solo los pone con permiso de Usuarios)
             ->addSelect('u.ID', 'u.Username', 'u.Correo', 'u.Telefono', 'u.Responsable')
-            // Sucursal en subconsulta con LIMIT 1 (igual que el legacy) para no duplicar filas
-            ->selectSub(
-                DB::table('laborales_empleado as le')
-                    ->whereColumn('le.N_Empleado', 'r.Responsable')
-                    ->select('le.Fisica')
-                    ->limit(1),
-                'Fisica'
-            )
             ->orderBy('u.Nombre')
             ->get();
 
@@ -114,8 +111,9 @@ class PuestoController extends Controller
                 continue;
             }
 
+            // Primero el campo directo; si está vacío, el del responsable (respaldo)
+            $subTexto = trim((string) $u->SubDepartamento) ?: trim((string) $u->Sub_Responsable);
             // Encargado / Gerente sin subdepartamento válido -> sección de pendientes
-            $subTexto = trim((string) $u->SubDepartamento);
             if ($subTexto === '' || $normalizar($subTexto) === 'JEFE DE DEPARTAMENTO') {
                 $aCargo[$dep]['sinAsignar'][] = $u;
                 continue;
@@ -141,6 +139,8 @@ class PuestoController extends Controller
                 'rolesCrear' => $rolesACargo,
                 'rolesEditar' => $rolesACargo,
                 'responsablesPorDepartamento' => Responsable::opcionesPorDepartamento(),
+                // Opciones del campo "Subdepartamento" directo del modal (salen de los puestos)
+                'subdepartamentosPorDepartamento' => Puesto::subdepartamentosPorDepartamento(),
             ];
         }
 

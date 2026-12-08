@@ -4,7 +4,7 @@
       - organigrama/index   -> con origen 'organigrama' (solo roles a cargo; regresa al organigrama)
 
     DEPENDE de usuarios._modal-crear (incluirlo ANTES): de ahí vienen el CSS del modal y las
-    funciones JS llenarSubdepartamentos() y normalizar().
+    funciones JS llenarSubdepartamentos(), llenarResponsables(), alCambiarDepartamento() y normalizar().
 
     Variables que recibe:
       $departamentos  Lista de departamentos para el select
@@ -39,16 +39,24 @@
             </div>
             <div class="campo" style="margin-top:0.75rem;">
                 <label>Departamento</label>
-                <select name="departamento" id="editarDepartamento" onchange="llenarSubdepartamentos('editar')">
+                <select name="departamento" id="editarDepartamento" onchange="alCambiarDepartamento('editar')">
                     <option value="">Seleccione un departamento</option>
                     @foreach($departamentos as $dep)
                         <option value="{{ $dep }}">{{ $dep }}</option>
                     @endforeach
                 </select>
             </div>
-            {{-- "Subdepartamento": por dentro guarda el ID de responsables en usuarios.Responsable (como el legacy) --}}
+            {{-- "Subdepartamento": campo directo (usuarios.SubDepartamento). Es el que lee el Organigrama --}}
             <div class="campo" style="margin-top:0.75rem;">
                 <label>Subdepartamento</label>
+                <select name="subdepartamento" id="editarSubdepartamento">
+                    <option value="">Seleccione un departamento primero</option>
+                </select>
+            </div>
+            {{-- Campo del legacy (usuarios.Responsable = ID de responsables): se conserva para Incidencias y
+                 Vacaciones del legacy. El Organigrama solo lo usa de respaldo si el de arriba está vacío --}}
+            <div class="campo" style="margin-top:0.75rem;">
+                <label>Responsable (legacy)</label>
                 <select name="responsable" id="editarResponsable">
                     <option value="">Seleccione un departamento primero</option>
                 </select>
@@ -64,7 +72,7 @@
 @push('scripts')
 <script>
     // Abre el modal con los datos del usuario
-    // (objeto con ID, Username, Nombre, Correo, Telefono, Rol, Departamento, Responsable).
+    // (objeto con ID, Username, Nombre, Correo, Telefono, Rol, Departamento, Responsable, SubDepartamento).
     function abrirModalEditar(usuario) {
         document.getElementById('formEditar').action = '{{ url('usuarios') }}/' + usuario.ID;
         document.getElementById('editarId').value = usuario.ID;
@@ -83,8 +91,9 @@
         }
         departamento.value = valor;
 
-        // Se pasa el Responsable actual para que quede seleccionado (o protegido si no está en la lista)
-        llenarSubdepartamentos('editar', usuario.Responsable);
+        // Se pasan los valores actuales para que queden seleccionados (o protegidos si no están en la lista)
+        llenarSubdepartamentos('editar', usuario.SubDepartamento);
+        llenarResponsables('editar', usuario.Responsable);
         document.getElementById('modalEditar').style.display = 'flex';
     }
 
@@ -105,6 +114,7 @@
                 'Rol' => old('rol'),
                 'Departamento' => old('departamento'),
                 'Responsable' => old('responsable'),
+                'SubDepartamento' => old('subdepartamento'),
             ];
         @endphp
         // La validación falló al editar: se reabre el modal con lo capturado (old)

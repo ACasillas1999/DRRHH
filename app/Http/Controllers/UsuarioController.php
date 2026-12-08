@@ -29,6 +29,9 @@ class UsuarioController extends Controller
             // página (son pocos) en vez de pedirlos con fetch: no hay espera y no se borra el dato
             // si alguien guarda antes de que cargue la lista. Consulta compartida con el Organigrama.
             'responsablesPorDepartamento' => Responsable::opcionesPorDepartamento(),
+            // Opciones del campo "Subdepartamento" directo (usuarios.SubDepartamento): todos los
+            // subdepartamentos que existen en los puestos, tengan o no responsable dado de alta
+            'subdepartamentosPorDepartamento' => Puesto::subdepartamentosPorDepartamento(),
             // Los roles salen de la tabla roles (se crean en /roles)
             'roles' => Role::orderBy('name')->pluck('name'),
         ]);
@@ -44,6 +47,8 @@ class UsuarioController extends Controller
             'rol' => ['required', 'string', 'exists:roles,name'],
             'departamento' => ['nullable', 'string', 'max:150'],
             'responsable' => ['nullable', 'string', 'max:50'],
+            // Subdepartamento directo (texto, como en puestos). Opcional: un Jefe no lo necesita
+            'subdepartamento' => ['nullable', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:6'],
             // De dónde se abrió el modal: solo se acepta "organigrama" (lista cerrada, no una URL libre)
             'origen' => ['nullable', 'in:organigrama'],
@@ -58,6 +63,8 @@ class UsuarioController extends Controller
             'Telefono' => $data['telefono'] ?? '',
             'Departamento' => $data['departamento'] ?? '',
             'Responsable' => $data['responsable'] ?? '',
+            // Columna nueva solo de DRRHH (el legacy no la manda ni la lee): vacío se guarda como NULL
+            'SubDepartamento' => $data['subdepartamento'] ?? null,
         ]);
 
         // Si se agregó desde el organigrama, regresa ahí con el mismo departamento abierto
@@ -82,6 +89,7 @@ class UsuarioController extends Controller
             'rol' => ['required', 'string', 'exists:roles,name'],
             'departamento' => ['nullable', 'string', 'max:150'],
             'responsable' => ['nullable', 'string', 'max:50'],
+            'subdepartamento' => ['nullable', 'string', 'max:255'],
             // De dónde se abrió el modal: solo se acepta "organigrama" (lista cerrada, no una URL libre)
             'origen' => ['nullable', 'in:organigrama'],
         ]);
@@ -94,6 +102,7 @@ class UsuarioController extends Controller
             'Telefono' => $data['telefono'] ?? '',
             'Departamento' => $data['departamento'] ?? '',
             'Responsable' => $data['responsable'] ?? '',
+            'SubDepartamento' => $data['subdepartamento'] ?? null,
         ]);
 
         // Si se editó desde el organigrama, regresa ahí con su departamento (el nuevo, si se cambió) abierto
