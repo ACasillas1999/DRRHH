@@ -216,6 +216,13 @@
     /* Línea punteada entre las personas y la lista de puestos (solo con la fila visible) */
     .mostrar-personas .sub-fila-personas + .node-puestos-list { border-top: 1px dashed var(--border-color); padding-top: 0.5rem; }
     /* Nodo fijo de Encargados/Gerentes sin Responsable (borde rojo punteado) */
+    /* Título del subdepartamento como botón: se le quita el aspecto de botón del navegador y se
+       conserva la línea inferior de .node-title. Todo el ancho del título responde al clic */
+    .sub-toggle { width: 100%; background: none; border: none; border-bottom: 1px solid var(--border-color); color: inherit; font-family: inherit; cursor: pointer; }
+    /* La "manita" en todo el cuadro: coincide con el borde azul que sale al pasar el puntero */
+    .node-subdept { cursor: pointer; }
+    /* Subdepartamento abierto por su propio clic: borde azul para saber cuál es */
+    .tree-item.mostrar-personas > .node-subdept { border-color: var(--primary); }
     .node-sin-asignar { border-style: dashed; border-color: var(--baja); }
     .node-sin-asignar .node-title { color: var(--baja); }
     .sin-personas { font-style: italic; opacity: 0.85; }
@@ -299,8 +306,11 @@
                                 @foreach($subdeps as $sub => $puestosList)
                                     @php $personasSub = $personasDep['subs'][$sub] ?? []; @endphp
                                     <li class="tree-item">
-                                        <div class="tree-node node-subdept">
-                                            <span class="node-title">{{ $sub }}</span>
+                                        {{-- Todo el cuadro responde al clic (clicSubdepartamento), no solo el título --}}
+                                        <div class="tree-node node-subdept" onclick="clicSubdepartamento(event, this)">
+                                            {{-- El título sigue siendo <button> (sin onclick propio: su clic sube al cuadro) para que
+                                                 el subdepartamento se pueda abrir también con el teclado (Tab + Enter) --}}
+                                            <button type="button" class="node-title sub-toggle">{{ $sub }}</button>
                                             {{-- Fila "personas + botón de agregar" (igual que en el nodo del departamento).
                                                  Se dibuja si hay personas o si el usuario puede agregar --}}
                                             @if(count($personasSub) || $puedeAgregar)
@@ -343,8 +353,8 @@
                                      :last-child y deja colgando la línea del nodo vecino. --}}
                                 @if(count($personasDep['sinAsignar']))
                                     <li class="tree-item">
-                                        <div class="tree-node node-subdept node-sin-asignar">
-                                            <span class="node-title">Sin subdepartamento asignado</span>
+                                        <div class="tree-node node-subdept node-sin-asignar" onclick="clicSubdepartamento(event, this)">
+                                            <button type="button" class="node-title sub-toggle">Sin subdepartamento asignado</button>
                                             <div class="node-personas">
                                                 @foreach($personasDep['sinAsignar'] as $p)
                                                     @include('organigrama._persona', ['etiqueta' => $p->Rol])
@@ -377,13 +387,15 @@
 
 @push('scripts')
 <script>
-    // Muestra las personas a cargo del departamento clickeado y oculta las de los demás
-    // (solo uno a la vez). No consulta al servidor: todo ya viene en la página;
-    // solo se pone/quita la clase .mostrar-personas en el <li> del departamento y el CSS hace el resto.
-    // Sin flecha: el departamento abierto se distingue porque se pinta azul (.mostrar-personas > .node-dept).
-    function togglePersonas(boton) {
-        const departamento = boton.closest('li.tree-item'); // <li> del departamento
-        const estabaVisible = departamento.classList.contains('mostrar-personas');
+    // Muestra las personas a cargo del nodo clickeado y oculta las de los demás (solo uno a la vez).
+    // Sirve para los dos niveles porque la clase .mostrar-personas se pone en el <li> MÁS CERCANO al botón:
+    //   - clic en un departamento    -> su <li> contiene todo: Jefe + personas de todos sus subdepartamentos
+    //   - clic en un subdepartamento -> su <li> solo contiene lo suyo: sus personas y su "+"
+    // No consulta al servidor: todo ya viene en la página; el CSS muestra lo que esté dentro del <li> marcado.
+    // Sin flecha: el nodo abierto se distingue por el color (depto azul, subdepto con borde azul).
+    function togglePersonas(elemento) {
+        const nodo = elemento.closest('li.tree-item'); // <li> del departamento o del subdepartamento
+        const estabaVisible = nodo.classList.contains('mostrar-personas');
 
         document.querySelectorAll('.mostrar-personas').forEach(li => {
             li.classList.remove('mostrar-personas');
@@ -391,8 +403,16 @@
 
         // Si ya estaba visible, el clic solo lo oculta
         if (!estabaVisible) {
-            departamento.classList.add('mostrar-personas');
+            nodo.classList.add('mostrar-personas');
         }
+    }
+
+    // Clic en cualquier parte del cuadro de un subdepartamento: muestra/oculta SOLO sus personas y su "+".
+    // El clic en algo de adentro "sube" (burbujea) hasta el cuadro; por eso se revisa dónde cayó:
+    // si fue en un nombre (abre Editar) o en el "+" (abre Agregar), ese botón hace lo suyo y aquí no se hace nada.
+    function clicSubdepartamento(evento, cuadro) {
+        if (evento.target.closest('.persona-link, .btn-agregar-persona')) return;
+        togglePersonas(cuadro);
     }
 
     // Al regresar de agregar a alguien (?abrir=DEPTO) se deja ese departamento abierto
