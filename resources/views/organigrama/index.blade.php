@@ -58,6 +58,20 @@
     .mapa-controles button:hover { border-color: var(--primary); color: var(--primary); }
     #mapaZoomTexto { min-width: 3rem; text-align: center; font-size: 0.8rem; font-weight: 600; color: var(--text-muted); }
 
+    /* Selector "Ir a departamento": esquina superior izquierda del marco, fuera del árbol (no se mueve) */
+    .mapa-selector { position: absolute; top: 0.75rem; left: 0.75rem; z-index: 50; padding: 0.35rem; border-radius: 10px; background-color: var(--bg-page); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); cursor: default; }
+    .mapa-selector select { height: 2rem; min-width: 220px; padding: 0 0.6rem; border-radius: 8px; border: 1px solid var(--border-color); background-color: var(--bg-card); color: var(--text-main); font-family: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+    .mapa-selector select:hover, .mapa-selector select:focus { border-color: var(--primary); outline: none; }
+
+    /* Minimapa: miniatura REAL del árbol (misma forma, sin deformar) en una franja abajo del marco.
+       Va fuera del árbol, así no se mueve. El dibujo es un <canvas>; el alto de la franja lo pone el JS
+       (alto del árbol × escala). Encima va el rectángulo de "lo que ves" */
+    .minimapa { position: absolute; left: 0.75rem; right: 0.75rem; bottom: 0.75rem; z-index: 50; height: 60px; border-radius: 10px; border: 1px solid var(--border-color); background-color: var(--bg-page); box-shadow: var(--shadow-sm); overflow: hidden; cursor: pointer; touch-action: none; }
+    .minimapa canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    /* Rectángulo de "lo que ves": se arrastra para mover el mapa */
+    .minimapa-vista { position: absolute; border: 2px solid var(--primary); border-radius: 4px; background-color: rgba(59, 130, 246, 0.15); cursor: grab; }
+    .minimapa.arrastrando, .minimapa.arrastrando .minimapa-vista { cursor: grabbing; }
+
     /* CSS tree connector lines */
     .tree-branch {
         display: flex;
@@ -308,6 +322,22 @@
                 <button type="button" onclick="centrarEn(document.querySelector('.node-root'))" title="Regresar al inicio">Centrar</button>
                 <button type="button" onclick="pantallaCompleta()" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
             </div>
+            {{-- Selector "Ir a departamento": mismos departamentos y mismo orden que el árbol ($hierarchy).
+                 Al elegir uno, irADepartamento() lleva el mapa a ese departamento --}}
+            <div class="mapa-selector">
+                <select id="selectorDepartamento" aria-label="Ir a departamento" onchange="irADepartamento(this)">
+                    <option value="">Ir a departamento…</option>
+                    @foreach(array_keys($hierarchy) as $dep)
+                        <option value="{{ $dep }}">{{ $dep }}</option>
+                    @endforeach
+                </select>
+            </div>
+            {{-- Minimapa: el árbol completo en miniatura (dibujado con canvas por el JS "Minimapa")
+                 y un rectángulo con la parte que se ve ahora --}}
+            <div class="minimapa" id="minimapa">
+                <canvas id="minimapaCanvas"></canvas>
+                <div class="minimapa-vista" id="minimapaVista"></div>
+            </div>
             <div class="tree-root" id="mapaOrganigrama">
                 <!-- Root Node -->
                 <div class="tree-node node-root">
@@ -479,6 +509,7 @@
     function aplicarTransform() {
         mapa.style.transform = `translate(${posX}px, ${posY}px) scale(${zoom})`;
         textoZoom.textContent = Math.round(zoom * 100) + '%';
+        actualizarVistaMinimapa(); // el rectángulo del minimapa sigue al mapa
     }
 
     // Zoom alrededor de un punto del marco (el del mouse o el centro): ese punto se queda quieto
@@ -544,7 +575,8 @@
     let seArrastro = false;  // true si lo último fue un arrastre: el "clic" que manda el navegador al soltar se ignora
 
     lienzo.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || e.target.closest('.mapa-controles')) return; // solo botón izquierdo, no en los controles
+        // Solo botón izquierdo, y no en los controles ni en el minimapa (el minimapa tiene su propio arrastre)
+        if (e.button !== 0 || e.target.closest('.mapa-controles, .minimapa, .mapa-selector')) return;
         arrastre = { inicioX: e.clientX, inicioY: e.clientY, posX, posY, moviendo: false, id: e.pointerId };
         seArrastro = false;
     });
@@ -617,6 +649,186 @@
             document.exitFullscreen();
         }
     }, true);
+
+    // ----- Selector "Ir a departamento" -----
+    // Busca el <li> del departamento elegido (data-departamento) y lo lleva al centro con centrarEn().
+    // Después el selector regresa a "Ir a departamento…": así se puede volver a elegir el mismo
+    // (el evento change solo se dispara si el valor CAMBIA)
+    function irADepartamento(selector) {
+        const li = [...document.querySelectorAll('#mapaOrganigrama li.tree-item[data-departamento]')]
+            .find(el => el.dataset.departamento === selector.value);
+        if (li) centrarEn(li.querySelector('.node-dept'));
+        selector.value = '';
+        selector.blur(); // quita el foco para que las teclas/rueda no sigan cambiando el selector
+    }
+
+    // ================= Minimapa (miniatura real del árbol) =================
+    // El árbol completo dibujado en chiquito, SIN deformar (misma escala a lo ancho y a lo alto), en una
+    // franja abajo del marco. Cada nodo visible es un rectángulo pintado en un <canvas>: una "hoja de
+    // dibujo" del navegador. Es ligero aunque sean cientos de nodos porque no crea elementos HTML.
+    // "Coordenadas del árbol" = px del árbol SIN zoom ni movimiento (lo que mide de verdad).
+    const minimapa = document.getElementById('minimapa');
+    const minimapaCanvas = document.getElementById('minimapaCanvas');
+    const minimapaVista = document.getElementById('minimapaVista');
+    const MINIMAPA_ALTO_MIN = 40;   // px
+    const MINIMAPA_ALTO_MAX = 160;  // px: si el árbol crece mucho hacia abajo, se reduce la escala
+    // Escala y márgenes del dibujo (los calcula dibujarMinimapa y los usan la vista y el arrastre)
+    let escalaMini = 1;
+    let margenMiniX = 0;
+    let margenMiniY = 0;
+    let departamentosMini = []; // [{ nombre, inicio, fin }] para el globito con el nombre al pasar el mouse
+
+    // Qué se dibuja y de qué color (en orden: lo de atrás primero)
+    const TIPOS_MINIMAPA = [
+        { selector: '.node-subdept',       color: '--text-muted', alfa: 0.55 },
+        { selector: '.node-puesto-item',   color: '--text-muted', alfa: 0.35 },
+        { selector: '.nodo-sucursal',      color: '--text-muted', alfa: 0.55 },
+        { selector: '.nodo-persona',       color: '--text-main',  alfa: 0.35 },
+        { selector: '.node-dept',          color: '--primary',    alfa: 1 },
+        { selector: '.node-root',          color: '--primary',    alfa: 1 },
+        // Lo abierto (puesto, sucursal) resaltado en azul
+        { selector: '.puesto-abierto, .nodo-sucursal.activa', color: '--primary', alfa: 1 },
+    ];
+
+    // Posición de un elemento en coordenadas del árbol: (pantalla - dónde empieza el árbol) / zoom
+    function cajaEnArbol(elemento, cajaMapa) {
+        const c = elemento.getBoundingClientRect();
+        return {
+            x: (c.left - cajaMapa.left) / zoom,
+            y: (c.top - cajaMapa.top) / zoom,
+            ancho: c.width / zoom,
+            alto: c.height / zoom,
+        };
+    }
+
+    function dibujarMinimapa() {
+        const anchoArbol = mapa.offsetWidth;
+        const altoArbol = mapa.offsetHeight;
+        const anchoMini = minimapa.clientWidth;
+
+        // Escala para que el árbol quepa a lo ancho; si así quedaría muy alto, se reduce para no pasar del máximo
+        escalaMini = Math.min(anchoMini / anchoArbol, MINIMAPA_ALTO_MAX / altoArbol);
+        const altoMini = Math.max(MINIMAPA_ALTO_MIN, Math.round(altoArbol * escalaMini));
+        minimapa.style.height = altoMini + 'px';
+        // Si sobra espacio, el dibujo queda centrado
+        margenMiniX = (anchoMini - anchoArbol * escalaMini) / 2;
+        margenMiniY = (altoMini - altoArbol * escalaMini) / 2;
+
+        // El canvas se dibuja a la resolución real de la pantalla (devicePixelRatio) para que no se vea borroso
+        const ppp = window.devicePixelRatio || 1;
+        minimapaCanvas.width = Math.round(anchoMini * ppp);
+        minimapaCanvas.height = Math.round(altoMini * ppp);
+        const lapiz = minimapaCanvas.getContext('2d');
+        lapiz.setTransform(ppp, 0, 0, ppp, 0, 0);
+        lapiz.clearRect(0, 0, anchoMini, altoMini);
+
+        const cajaMapa = mapa.getBoundingClientRect();
+        const estilos = getComputedStyle(document.documentElement);
+
+        TIPOS_MINIMAPA.forEach(tipo => {
+            lapiz.fillStyle = estilos.getPropertyValue(tipo.color).trim() || '#888';
+            lapiz.globalAlpha = tipo.alfa;
+            mapa.querySelectorAll(tipo.selector).forEach(nodo => {
+                if (nodo.offsetParent === null) return; // oculto (display:none): no se dibuja
+                const c = cajaEnArbol(nodo, cajaMapa);
+                // Mínimo 1 px para que los nodos chiquitos no desaparezcan
+                lapiz.fillRect(margenMiniX + c.x * escalaMini, margenMiniY + c.y * escalaMini,
+                               Math.max(1, c.ancho * escalaMini), Math.max(1, c.alto * escalaMini));
+            });
+        });
+        lapiz.globalAlpha = 1;
+
+        // Rango horizontal de cada departamento (para mostrar su nombre al pasar el mouse)
+        departamentosMini = [...mapa.querySelectorAll('li.tree-item[data-departamento]')].map(li => {
+            const c = cajaEnArbol(li, cajaMapa);
+            return { nombre: li.dataset.departamento, inicio: c.x, fin: c.x + c.ancho };
+        });
+
+        actualizarVistaMinimapa();
+    }
+
+    // Rectángulo de "lo que ves": la parte visible del árbol pasada a la escala del minimapa.
+    // Visible = desde (-posX/zoom, -posY/zoom), del tamaño del marco / zoom
+    function actualizarVistaMinimapa() {
+        minimapaVista.style.left = (margenMiniX + (-posX / zoom) * escalaMini) + 'px';
+        minimapaVista.style.top = (margenMiniY + (-posY / zoom) * escalaMini) + 'px';
+        minimapaVista.style.width = (lienzo.clientWidth / zoom * escalaMini) + 'px';
+        minimapaVista.style.height = (lienzo.clientHeight / zoom * escalaMini) + 'px';
+    }
+
+    // De un punto del minimapa (px de pantalla) a coordenadas del árbol
+    function puntoMiniAArbol(clientX, clientY) {
+        const caja = minimapa.getBoundingClientRect();
+        return {
+            x: (clientX - caja.left - margenMiniX) / escalaMini,
+            y: (clientY - caja.top - margenMiniY) / escalaMini,
+        };
+    }
+
+    // ResizeObserver: el navegador avisa cada vez que el árbol cambia de tamaño (abrir/cerrar
+    // departamentos, puestos, sucursales). requestAnimationFrame junta varios avisos en un solo redibujo
+    let redibujoPendiente = false;
+    function pedirRedibujoMinimapa() {
+        if (redibujoPendiente) return;
+        redibujoPendiente = true;
+        requestAnimationFrame(() => {
+            redibujoPendiente = false;
+            dibujarMinimapa();
+        });
+    }
+    new ResizeObserver(pedirRedibujoMinimapa).observe(mapa);
+    // Si cambia el tamaño del marco (ventana, pantalla completa), cambia la escala del minimapa
+    new ResizeObserver(pedirRedibujoMinimapa).observe(lienzo);
+
+    // ----- Clic y arrastre en el minimapa -----
+    //   - Arrastrar (desde el rectángulo o desde cualquier punto): mueve el mapa en vivo, en las dos direcciones
+    //   - Clic: centra la vista en ese punto
+    let arrastreMini = null;
+
+    minimapa.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        arrastreMini = { inicioX: e.clientX, inicioY: e.clientY, posX, posY, moviendo: false, id: e.pointerId };
+    });
+
+    minimapa.addEventListener('pointermove', (e) => {
+        // Sin arrastre: solo se actualiza el globito con el nombre del departamento bajo el mouse
+        if (!arrastreMini) {
+            const x = puntoMiniAArbol(e.clientX, e.clientY).x;
+            const dep = departamentosMini.find(d => x >= d.inicio && x < d.fin);
+            minimapa.title = dep ? dep.nombre : '';
+            return;
+        }
+        if (e.pointerId !== arrastreMini.id) return;
+        const dx = e.clientX - arrastreMini.inicioX;
+        const dy = e.clientY - arrastreMini.inicioY;
+        if (!arrastreMini.moviendo) {
+            if (Math.hypot(dx, dy) < UMBRAL_ARRASTRE) return;
+            arrastreMini.moviendo = true;
+            minimapa.setPointerCapture(e.pointerId);
+            minimapa.classList.add('arrastrando');
+        }
+        // 1 px del minimapa = 1/escala px del árbol, y en pantalla × zoom. Signo menos: mover el
+        // rectángulo a la derecha = ver más a la derecha = el árbol se corre a la izquierda
+        posX = arrastreMini.posX - dx / escalaMini * zoom;
+        posY = arrastreMini.posY - dy / escalaMini * zoom;
+        aplicarTransform();
+    });
+
+    function terminarArrastreMini(e) {
+        if (!arrastreMini) return;
+        const fueClic = !arrastreMini.moviendo && e.type === 'pointerup';
+        minimapa.classList.remove('arrastrando');
+        arrastreMini = null;
+        if (!fueClic) return;
+
+        // Clic: el punto tocado queda al centro del marco
+        const p = puntoMiniAArbol(e.clientX, e.clientY);
+        posX = lienzo.clientWidth / 2 - p.x * zoom;
+        posY = lienzo.clientHeight / 2 - p.y * zoom;
+        aplicarTransform();
+    }
+    minimapa.addEventListener('pointerup', terminarArrastreMini);
+    minimapa.addEventListener('pointercancel', terminarArrastreMini);
 
     // Al cargar: GRUPO ASCENCIO arriba al centro
     centrarEn(document.querySelector('.node-root'));
