@@ -155,13 +155,6 @@
         text-align: center;
     }
 
-    .node-puestos-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.35rem;
-        margin-top: 0.5rem;
-    }
-
     .node-puesto-item {
         background-color: var(--bg-page);
         border: 1px solid var(--border-color);
@@ -189,8 +182,6 @@
     .node-puesto-item.puesto-abierto { background-color: var(--primary); color: white; border-color: var(--primary); }
     .node-puesto-item.puesto-abierto .puesto-total { background-color: white; color: var(--primary); border-color: white; }
 
-    /* Nodo del puesto abierto (cabeza de la rama) */
-    .node-puesto-globo { border-color: var(--primary); color: var(--primary); font-weight: 700; font-size: 0.8rem; max-width: none; }
     /* Texto "Cargando…", error o "sin empleados" debajo del nodo del puesto */
     .rama-estado { margin-top: 0.5rem; font-size: 0.75rem; color: var(--text-muted); }
 
@@ -208,6 +199,14 @@
        las tarjetas tienen fondo y z-index, así la raya solo se ve en los huecos entre una y otra */
     .lista-personas { position: relative; list-style: none; margin: 0; padding: 24px 0 0; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
     .lista-personas::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background-color: var(--primary); }
+
+    /* Puestos: nodos del árbol EN FILA colgando del cuadro del subdepartamento (ul.tree-branch.rama-puestos).
+       El botón conserva su diseño (nombre + contador); solo se le da ancho fijo para que la fila no crezca de más */
+    .rama-puestos > .tree-item { padding-left: 5px; padding-right: 5px; }
+    .rama-puestos .node-puesto-item { width: 150px; position: relative; z-index: 1; box-shadow: var(--shadow-sm); }
+    /* Puesto con 0: aquí NO se usa transparencia (se verían las líneas a través); se atenúa con texto gris y borde punteado */
+    .rama-puestos .node-puesto-item.sin-gente { opacity: 1; border-style: dashed; color: var(--text-muted); }
+
     .nodo-persona { position: relative; z-index: 1; width: 165px; display: flex; flex-direction: column; gap: 0.1rem; padding: 0.4rem 0.5rem; border-radius: 10px; border: 1px solid var(--border-color); background-color: var(--bg-card); color: var(--text-main); font-size: 0.72rem; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; box-shadow: var(--shadow-sm); }
     .nodo-persona small { font-size: 0.65rem; font-weight: 500; color: var(--text-muted); }
     a.nodo-persona:hover { border-color: var(--primary); color: var(--primary); }
@@ -241,14 +240,11 @@
     .node-persona { line-height: 1.3; }
     .node-persona .rol { font-weight: 700; }
     .node-persona .sucursal { color: var(--text-muted); }
-    .node-personas + .node-puestos-list { border-top: 1px dashed var(--border-color); padding-top: 0.5rem; }
     /* Fila del nodo subdepto: personas a la izquierda (ocupan el ancho libre) y el "+" a la derecha.
        Oculta hasta abrir el departamento, igual que las personas */
     .sub-fila-personas { display: none; align-items: flex-start; gap: 0.5rem; margin-top: 0.5rem; }
     .mostrar-personas .sub-fila-personas { display: flex; }
     .sub-fila-personas > .node-personas { flex: 1; margin-top: 0; }
-    /* Línea punteada entre las personas y la lista de puestos (solo con la fila visible) */
-    .mostrar-personas .sub-fila-personas + .node-puestos-list { border-top: 1px dashed var(--border-color); padding-top: 0.5rem; }
     /* Nodo fijo de Encargados/Gerentes sin Responsable (borde rojo punteado) */
     /* Título del subdepartamento como botón: se le quita el aspecto de botón del navegador y se
        conserva la línea inferior de .node-title. Todo el ancho del título responde al clic */
@@ -369,13 +365,17 @@
                                                     @endif
                                                 </div>
                                             @endif
-                                            @if(count($puestosList))
-                                                <div class="node-puestos-list">
-                                                    @foreach($puestosList as $puesto)
-                                                        {{-- Puesto = botón con su contador de empleados ACTIVOS. Clic: cuelga debajo del
-                                                             subdepartamento una rama del árbol: sucursales y personas (clicPuesto pide la lista
-                                                             al servidor en ese momento). Sin gente: no hace nada --}}
-                                                        @php $totalPuesto = (int) ($conteoPuestos[$puesto->ID] ?? 0); @endphp
+                                        </div>
+                                        {{-- Puestos: ya NO van dentro del cuadro. Cuelgan debajo de él EN FILA, como nodos
+                                             normales del árbol (ul.tree-branch > li.tree-item): las líneas salen solas --}}
+                                        @if(count($puestosList))
+                                            <ul class="tree-branch rama-puestos">
+                                                @foreach($puestosList as $puesto)
+                                                    {{-- Puesto = botón con su contador de empleados ACTIVOS. Clic: de este puesto cuelgan
+                                                         sus sucursales y personas (clicPuesto pide la lista al servidor en ese momento).
+                                                         Sin gente: no hace nada --}}
+                                                    @php $totalPuesto = (int) ($conteoPuestos[$puesto->ID] ?? 0); @endphp
+                                                    <li class="tree-item">
                                                         <button type="button" class="node-puesto-item {{ $totalPuesto === 0 ? 'sin-gente' : '' }}"
                                                                 title="{{ $puesto->Descripcion ?: 'Sin descripción' }}"
                                                                 data-puesto-id="{{ $puesto->ID }}"
@@ -385,10 +385,10 @@
                                                             <span class="puesto-nombre">{{ $puesto->Nombre_Puesto }}</span>
                                                             <span class="puesto-total">{{ $totalPuesto }}</span>
                                                         </button>
-                                                    @endforeach
-                                                </div>
-                                            @endif
-                                        </div>
+                                                    </li>
+                                                @endforeach
+                                            </ul>
+                                        @endif
                                     </li>
                                 @endforeach
                                 {{-- Nodo FIJO para Encargados/Gerentes sin Responsable: el título siempre se ve
@@ -466,8 +466,8 @@
     }
 
     // ================= Empleados por puesto =================
-    // Clic en un puesto: se le cuelga al subdepartamento una rama con los empleados ACTIVOS de ese puesto,
-    // como niveles más del mismo árbol: puesto -> sucursales -> personas (o puesto -> personas si son pocas).
+    // Clic en un puesto: de ESE puesto cuelga una rama con sus empleados ACTIVOS, como niveles más del
+    // mismo árbol: puesto -> sucursales -> personas (o puesto -> personas si son pocas).
     // La lista NO viene en la página (son cientos): se pide al servidor con fetch en ese momento.
     // Solo una rama abierta a la vez; otro clic en el mismo puesto la cierra.
     const urlEmpleadosPuesto = @json($urlEmpleadosPuesto); // trae el texto __ID__ donde va el ID del puesto
@@ -496,14 +496,11 @@
 
         boton.classList.add('puesto-abierto');
 
-        // Rama nueva: <ul> con un solo <li> (así el CSS del árbol dibuja la línea que baja del subdepartamento)
-        const rama = crearElemento('ul', 'tree-branch rama-puesto');
-        const item = crearElemento('li', 'tree-item');
-        const nodoPuesto = crearElemento('div', 'tree-node node-puesto-globo', boton.dataset.puestoNombre + ' (' + boton.dataset.total + ')');
-        const estado = crearElemento('div', 'rama-estado', 'Cargando…');
-        item.append(nodoPuesto, estado);
-        rama.appendChild(item);
-        boton.closest('li.tree-item').appendChild(rama);
+        // La rama cuelga del <li> del PROPIO puesto (cada puesto es un nodo del árbol): puesto -> sucursales -> personas.
+        // Todo lo que se agrega lleva la clase .rama-puesto para poder quitarlo con cerrarRamaPuesto()
+        const itemPuesto = boton.closest('li.tree-item');
+        const estado = crearElemento('div', 'rama-estado rama-puesto', 'Cargando…');
+        itemPuesto.appendChild(estado);
 
         try {
             const respuesta = await fetch(urlEmpleadosPuesto.replace('__ID__', boton.dataset.puestoId), {
@@ -513,16 +510,16 @@
             const datos = await respuesta.json();
 
             // Si mientras cargaba el usuario cerró esta rama o abrió otra, ya no se pinta nada
-            if (!rama.isConnected) return;
+            if (!estado.isConnected) return;
 
-            nodoPuesto.textContent = datos.puesto + ' (' + datos.empleados.length + ')';
             estado.remove();
-            pintarEmpleados(item, datos.empleados);
+            const rama = pintarEmpleados(datos.empleados);
+            rama.classList.add('rama-puesto');
+            itemPuesto.appendChild(rama);
+            rama.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
         } catch (error) {
             estado.textContent = 'No se pudo cargar la lista. Intenta de nuevo.';
         }
-
-        rama.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     }
 
     // Tarjeta de una persona: nombre (+ sucursal si se pide). Es enlace al detalle solo si el servidor
@@ -546,17 +543,15 @@
         return lista;
     }
 
-    // Dibuja debajo del nodo del puesto (itemPuesto = su <li>) lo que sigue del mapa
-    function pintarEmpleados(itemPuesto, empleados) {
+    // Arma lo que cuelga debajo del nodo del puesto y lo DEVUELVE (clicPuesto lo pega en su lugar)
+    function pintarEmpleados(empleados) {
         if (empleados.length === 0) {
-            itemPuesto.appendChild(crearElemento('div', 'rama-estado', 'Sin empleados activos en este puesto.'));
-            return;
+            return crearElemento('div', 'rama-estado', 'Sin empleados activos en este puesto.');
         }
 
         // Puesto chico: las personas cuelgan directo del puesto (con su sucursal, porque no hay nodo de sucursal)
         if (empleados.length <= LIMITE_SIN_AGRUPAR) {
-            itemPuesto.appendChild(listaPersonas(empleados, true));
-            return;
+            return listaPersonas(empleados, true);
         }
 
         // Puesto grande: un nodo por sucursal, como un nivel más del árbol
@@ -591,7 +586,7 @@
             ramaSucursales.appendChild(li);
         });
 
-        itemPuesto.appendChild(ramaSucursales);
+        return ramaSucursales;
     }
 
     // Al regresar de agregar a alguien (?abrir=DEPTO) se deja ese departamento abierto
