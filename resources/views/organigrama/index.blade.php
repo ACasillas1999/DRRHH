@@ -21,26 +21,42 @@
 
     .hidden { display: none !important; }
 
-    /* Tree Chart Corporate Structure */
+    /* ----- Lienzo del mapa -----
+       .tree-container es el MARCO: no se mueve, tiene alto fijo y esconde lo que se sale (sin barras de scroll).
+       .tree-root es el ÁRBOL: se mueve y se escala con CSS transform (lo calcula el JS de "Mapa").
+       transform no cambia el acomodo de nada, solo "dibuja" el árbol corrido/más grande: por eso es fluido */
     .tree-container {
+        position: relative;          /* el árbol y los controles se acomodan respecto a este marco */
         width: 100%;
-        overflow-x: auto;
-        padding: 2.5rem 1rem;
+        height: calc(100vh - 260px); /* alto de la ventana menos encabezado y títulos */
+        min-height: 450px;
+        overflow: clip;              /* esconde lo que se sale y NO deja hacer scroll (ni por Tab ni por código) */
         background-color: var(--bg-card);
         border: 1px solid var(--border-color);
         border-radius: 20px;
         box-shadow: var(--shadow-sm);
-        display: block;
-        text-align: center;
-        min-height: 500px;
+        cursor: grab;                /* manita abierta: "puedes arrastrar" */
+        user-select: none;           /* que arrastrar no seleccione texto */
+        touch-action: none;          /* en pantallas táctiles el dedo mueve el mapa, no la página */
     }
+    .tree-container.arrastrando { cursor: grabbing; } /* manita cerrada mientras arrastras */
+    .tree-container:fullscreen { height: 100vh; border-radius: 0; }
 
     .tree-root {
-        display: inline-block;
+        position: absolute;          /* pegado a la esquina del marco: el JS lo mueve desde ahí */
+        top: 0;
+        left: 0;
+        width: max-content;          /* que mida lo que mide el árbol (si no, se apretaría al ancho del marco) */
+        padding: 2.5rem 3rem;
         text-align: center;
-        margin: 0 auto;
-        padding: 0 3rem;
+        transform-origin: 0 0;       /* el zoom crece desde la esquina; el JS compensa la posición */
     }
+
+    /* Controles del mapa: dentro del marco pero FUERA del árbol, así no se mueven ni se escalan */
+    .mapa-controles { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 50; display: flex; align-items: center; gap: 0.35rem; padding: 0.35rem; border-radius: 10px; background-color: var(--bg-page); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); cursor: default; }
+    .mapa-controles button { min-width: 2rem; height: 2rem; padding: 0 0.6rem; border-radius: 8px; border: 1px solid var(--border-color); background-color: var(--bg-card); color: var(--text-main); font-family: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+    .mapa-controles button:hover { border-color: var(--primary); color: var(--primary); }
+    #mapaZoomTexto { min-width: 3rem; text-align: center; font-size: 0.8rem; font-weight: 600; color: var(--text-muted); }
 
     /* CSS tree connector lines */
     .tree-branch {
@@ -282,8 +298,17 @@
         <h2 style="font-size: 1.15rem; font-weight:600; margin-bottom:0.5rem;">Organigrama Corporativo de Puestos</h2>
         <p style="color:var(--text-muted); font-size:0.875rem; margin-bottom:2rem;">Estructura jerárquica organizacional del Grupo Ascencio.</p>
 
-        <div class="tree-container">
-            <div class="tree-root">
+        <div class="tree-container" id="lienzoOrganigrama">
+            {{-- Controles del mapa: dentro del marco pero fuera del árbol (no se mueven con él) --}}
+            <div class="mapa-controles">
+                <button type="button" onclick="zoomBoton(1 / 1.2)" title="Alejar" aria-label="Alejar">−</button>
+                <span id="mapaZoomTexto">100%</span>
+                <button type="button" onclick="zoomBoton(1.2)" title="Acercar" aria-label="Acercar">+</button>
+                <button type="button" onclick="ajustarMapa()" title="Ver todo el organigrama">Ajustar</button>
+                <button type="button" onclick="centrarEn(document.querySelector('.node-root'))" title="Regresar al inicio">Centrar</button>
+                <button type="button" onclick="pantallaCompleta()" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
+            </div>
+            <div class="tree-root" id="mapaOrganigrama">
                 <!-- Root Node -->
                 <div class="tree-node node-root">
                     <span>GRUPO ASCENCIO</span>
@@ -417,7 +442,7 @@
                 </ul>
             </div>
         </div>
-        <p class="ayuda-organigrama">Haz clic en un departamento para ver a sus personas a cargo (Jefe, Encargados y Gerentes).</p>
+        <p class="ayuda-organigrama">Arrastra para moverte · Ctrl + rueda para acercar o alejar · Clic en un departamento para ver a sus personas a cargo.</p>
     </div>
 
     {{-- Modal "Agregar Usuario" compartido con Usuarios. Va FUERA del árbol: los nodos usan
@@ -436,6 +461,166 @@
 @endphp
 @push('scripts')
 <script>
+    // ================= Mapa: arrastrar, zoom y "lo que abres no se mueve" =================
+    // Idea: el árbol (#mapaOrganigrama) NO usa scroll. Se dibuja corrido y escalado con
+    //   transform: translate(posX, posY) scale(zoom)
+    // y el JS solo cambia esos 3 números. El marco (#lienzoOrganigrama) se queda quieto.
+    const lienzo = document.getElementById('lienzoOrganigrama');
+    const mapa = document.getElementById('mapaOrganigrama');
+    const textoZoom = document.getElementById('mapaZoomTexto');
+    const ZOOM_MIN = 0.05;
+    const ZOOM_MAX = 2;
+    const UMBRAL_ARRASTRE = 5; // px que hay que mover el mouse para que cuente como arrastre y no como clic
+    let posX = 0;
+    let posY = 0;
+    let zoom = 1;
+
+    // Pinta la posición y el zoom actuales
+    function aplicarTransform() {
+        mapa.style.transform = `translate(${posX}px, ${posY}px) scale(${zoom})`;
+        textoZoom.textContent = Math.round(zoom * 100) + '%';
+    }
+
+    // Zoom alrededor de un punto del marco (el del mouse o el centro): ese punto se queda quieto
+    function zoomEn(nuevoZoom, puntoX, puntoY) {
+        nuevoZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, nuevoZoom));
+        // Qué punto del árbol está debajo de (puntoX, puntoY) antes del zoom...
+        const arbolX = (puntoX - posX) / zoom;
+        const arbolY = (puntoY - posY) / zoom;
+        zoom = nuevoZoom;
+        // ...y se mueve el árbol para que ese mismo punto siga debajo después del zoom
+        posX = puntoX - arbolX * zoom;
+        posY = puntoY - arbolY * zoom;
+        aplicarTransform();
+    }
+
+    // Botones + y −: zoom alrededor del centro del marco
+    function zoomBoton(factor) {
+        zoomEn(zoom * factor, lienzo.clientWidth / 2, lienzo.clientHeight / 2);
+    }
+
+    // "Ajustar": el zoom que hace caber todo el árbol en el marco, y centrado.
+    // offsetWidth/offsetHeight = tamaño real del árbol SIN el zoom (transform no los cambia)
+    function ajustarMapa() {
+        const margen = 40;
+        const cabe = Math.min((lienzo.clientWidth - margen) / mapa.offsetWidth,
+                              (lienzo.clientHeight - margen) / mapa.offsetHeight, 1);
+        zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, cabe));
+        posX = (lienzo.clientWidth - mapa.offsetWidth * zoom) / 2;
+        posY = (lienzo.clientHeight - mapa.offsetHeight * zoom) / 2;
+        aplicarTransform();
+    }
+
+    // Lleva un nodo al centro (a lo ancho) y cerca de arriba del marco, con zoom 100%
+    function centrarEn(elemento) {
+        zoom = 1;
+        posX = 0;
+        posY = 0;
+        aplicarTransform();
+        const marco = lienzo.getBoundingClientRect();
+        const caja = elemento.getBoundingClientRect();
+        posX = lienzo.clientWidth / 2 - (caja.left - marco.left + caja.width / 2);
+        posY = 40 - (caja.top - marco.top);
+        aplicarTransform();
+    }
+
+    // "Lo que abres no se mueve": mide dónde está el nodo, hace el cambio (abrir/cerrar algo),
+    // vuelve a medir y corre el árbol lo mismo que se movió el nodo, pero al revés.
+    // getBoundingClientRect() = posición en PANTALLA (ya con el transform aplicado)
+    function mantenerFijo(elemento, cambio) {
+        const antes = elemento.getBoundingClientRect();
+        const resultado = cambio();
+        if (elemento.isConnected) {
+            const despues = elemento.getBoundingClientRect();
+            posX += antes.left - despues.left;
+            posY += antes.top - despues.top;
+            aplicarTransform();
+        }
+        return resultado;
+    }
+
+    // ----- Arrastrar con el mouse (o el dedo): eventos pointer, sirven para los dos -----
+    let arrastre = null;     // datos del arrastre en curso (null = no hay)
+    let seArrastro = false;  // true si lo último fue un arrastre: el "clic" que manda el navegador al soltar se ignora
+
+    lienzo.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || e.target.closest('.mapa-controles')) return; // solo botón izquierdo, no en los controles
+        arrastre = { inicioX: e.clientX, inicioY: e.clientY, posX, posY, moviendo: false, id: e.pointerId };
+        seArrastro = false;
+    });
+
+    lienzo.addEventListener('pointermove', (e) => {
+        if (!arrastre || e.pointerId !== arrastre.id) return;
+        const dx = e.clientX - arrastre.inicioX;
+        const dy = e.clientY - arrastre.inicioY;
+        if (!arrastre.moviendo) {
+            if (Math.hypot(dx, dy) < UMBRAL_ARRASTRE) return; // movimiento chiquito: todavía puede ser un clic
+            arrastre.moviendo = true;
+            lienzo.setPointerCapture(e.pointerId); // sigue recibiendo el movimiento aunque el mouse salga del marco
+            lienzo.classList.add('arrastrando');
+        }
+        posX = arrastre.posX + dx;
+        posY = arrastre.posY + dy;
+        aplicarTransform();
+    });
+
+    function terminarArrastre() {
+        if (!arrastre) return;
+        if (arrastre.moviendo) {
+            seArrastro = true;
+            lienzo.classList.remove('arrastrando');
+        }
+        arrastre = null;
+    }
+    lienzo.addEventListener('pointerup', terminarArrastre);
+    lienzo.addEventListener('pointercancel', terminarArrastre);
+
+    // Al soltar después de arrastrar, el navegador manda un "click": se frena aquí (fase de CAPTURA,
+    // antes de que llegue al botón) para no abrir un puesto o un enlace sin querer
+    lienzo.addEventListener('click', (e) => {
+        if (!seArrastro) return;
+        e.stopPropagation();
+        e.preventDefault();
+        seArrastro = false;
+    }, true);
+
+    // Los enlaces (personas) se pueden "jalar" como archivo: se desactiva para que arrastren el mapa
+    lienzo.addEventListener('dragstart', (e) => e.preventDefault());
+
+    // ----- Rueda del mouse: sola = mover; con Ctrl = zoom donde está el mouse -----
+    // passive: false es necesario para poder usar preventDefault (que la página no haga scroll ni zoom)
+    lienzo.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (e.ctrlKey) {
+            const marco = lienzo.getBoundingClientRect();
+            zoomEn(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - marco.left, e.clientY - marco.top);
+        } else {
+            posX -= e.deltaX; // Shift + rueda = horizontal
+            posY -= e.deltaY;
+            aplicarTransform();
+        }
+    }, { passive: false });
+
+    // ----- Pantalla completa (solo el marco del mapa) -----
+    function pantallaCompleta() {
+        if (document.fullscreenElement) {
+            document.exitFullscreen();
+        } else {
+            lienzo.requestFullscreen();
+        }
+    }
+
+    // Los modales (Agregar/Editar) están FUERA del marco: en pantalla completa no se verían.
+    // Por eso, antes de abrirlos, se sale de pantalla completa
+    document.addEventListener('click', (e) => {
+        if (document.fullscreenElement && e.target.closest('.btn-agregar-persona, .persona-link')) {
+            document.exitFullscreen();
+        }
+    }, true);
+
+    // Al cargar: GRUPO ASCENCIO arriba al centro
+    centrarEn(document.querySelector('.node-root'));
+
     // Muestra las personas a cargo del nodo clickeado y oculta las de los demás (solo uno a la vez).
     // Sirve para los dos niveles porque la clase .mostrar-personas se pone en el <li> MÁS CERCANO al botón:
     //   - clic en un departamento    -> su <li> contiene todo: Jefe + personas de todos sus subdepartamentos
@@ -446,14 +631,17 @@
         const nodo = elemento.closest('li.tree-item'); // <li> del departamento o del subdepartamento
         const estabaVisible = nodo.classList.contains('mostrar-personas');
 
-        document.querySelectorAll('.mostrar-personas').forEach(li => {
-            li.classList.remove('mostrar-personas');
-        });
+        // mantenerFijo: el cuadro que tocaste se queda en el mismo lugar de la pantalla aunque el árbol cambie de tamaño
+        mantenerFijo(elemento, () => {
+            document.querySelectorAll('.mostrar-personas').forEach(li => {
+                li.classList.remove('mostrar-personas');
+            });
 
-        // Si ya estaba visible, el clic solo lo oculta
-        if (!estabaVisible) {
-            nodo.classList.add('mostrar-personas');
-        }
+            // Si ya estaba visible, el clic solo lo oculta
+            if (!estabaVisible) {
+                nodo.classList.add('mostrar-personas');
+            }
+        });
     }
 
     // Clic en cualquier parte del cuadro de un subdepartamento: muestra/oculta SOLO sus personas y su "+".
@@ -491,7 +679,8 @@
         if (boton.dataset.total === '0') return; // puesto sin gente: no hace nada (ni cierra la rama abierta)
 
         const yaAbierto = boton.classList.contains('puesto-abierto');
-        cerrarRamaPuesto();
+        // Cada cambio del árbol va dentro de mantenerFijo(boton, ...): el puesto no se mueve de la pantalla
+        mantenerFijo(boton, () => cerrarRamaPuesto());
         if (yaAbierto) return; // segundo clic en el mismo puesto = solo cerrar
 
         boton.classList.add('puesto-abierto');
@@ -500,7 +689,7 @@
         // Todo lo que se agrega lleva la clase .rama-puesto para poder quitarlo con cerrarRamaPuesto()
         const itemPuesto = boton.closest('li.tree-item');
         const estado = crearElemento('div', 'rama-estado rama-puesto', 'Cargando…');
-        itemPuesto.appendChild(estado);
+        mantenerFijo(boton, () => itemPuesto.appendChild(estado));
 
         try {
             const respuesta = await fetch(urlEmpleadosPuesto.replace('__ID__', boton.dataset.puestoId), {
@@ -512,11 +701,12 @@
             // Si mientras cargaba el usuario cerró esta rama o abrió otra, ya no se pinta nada
             if (!estado.isConnected) return;
 
-            estado.remove();
-            const rama = pintarEmpleados(datos.empleados);
-            rama.classList.add('rama-puesto');
-            itemPuesto.appendChild(rama);
-            rama.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+            mantenerFijo(boton, () => {
+                estado.remove();
+                const rama = pintarEmpleados(datos.empleados);
+                rama.classList.add('rama-puesto');
+                itemPuesto.appendChild(rama);
+            });
         } catch (error) {
             estado.textContent = 'No se pudo cargar la lista. Intenta de nuevo.';
         }
@@ -568,18 +758,19 @@
             nodo.type = 'button';
             nodo.append(crearElemento('span', '', sucursal), crearElemento('small', '', gente.length + (gente.length === 1 ? ' persona' : ' personas')));
 
-            // Clic: despliega/pliega SU gente. Cada sucursal es independiente (varias abiertas a la vez, como mapa)
+            // Clic: despliega/pliega SU gente. Cada sucursal es independiente (varias abiertas a la vez, como mapa).
+            // Dentro de mantenerFijo: la sucursal que tocaste no se mueve de la pantalla
             nodo.addEventListener('click', () => {
-                const abierta = li.querySelector(':scope > .lista-personas');
-                if (abierta) {
-                    abierta.remove();
-                    nodo.classList.remove('activa');
-                    return;
-                }
-                nodo.classList.add('activa');
-                const lista = listaPersonas(gente, false); // la sucursal ya está en el nodo de arriba
-                li.appendChild(lista);
-                lista.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+                mantenerFijo(nodo, () => {
+                    const abierta = li.querySelector(':scope > .lista-personas');
+                    if (abierta) {
+                        abierta.remove();
+                        nodo.classList.remove('activa');
+                        return;
+                    }
+                    nodo.classList.add('activa');
+                    li.appendChild(listaPersonas(gente, false)); // la sucursal ya está en el nodo de arriba
+                });
             });
 
             li.appendChild(nodo);
@@ -598,7 +789,7 @@
             .find(el => el.dataset.departamento === abrir);
         if (li) {
             togglePersonas(li.querySelector('.dept-toggle'));
-            li.scrollIntoView({ block: 'center', inline: 'center' });
+            centrarEn(li.querySelector('.node-dept')); // lleva ese departamento a la vista
         }
     })();
 </script>
