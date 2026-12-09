@@ -325,8 +325,8 @@
                 <button type="button" onclick="zoomBoton(1 / 1.2)" title="Alejar" aria-label="Alejar">−</button>
                 <span id="mapaZoomTexto">100%</span>
                 <button type="button" onclick="zoomBoton(1.2)" title="Acercar" aria-label="Acercar">+</button>
-                <button type="button" onclick="ajustarMapa()" title="Ver todo el organigrama">Ajustar</button>
-                <button type="button" onclick="centrarTodo()" title="Ver todo el ancho del organigrama">Centrar</button>
+                <button type="button" onclick="centrarDepartamentoVisto()" title="Centrar el departamento que estás viendo">Departamento</button>
+                <button type="button" onclick="centrarEn(document.querySelector('.node-root'))" title="Regresar a la vista inicial">Inicio</button>
                 <button type="button" onclick="pantallaCompleta()" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
             </div>
             {{-- Selector "Ir a departamento": mismos departamentos y mismo orden que el árbol ($hierarchy).
@@ -387,16 +387,23 @@
                                     @if($puedeAgregar)
                                         {{-- Solo el símbolo "+": el texto completo va en title (globito al pasar el mouse)
                                              y en aria-label (lo que leen los lectores de pantalla) --}}
+                                        {{-- "+" del departamento: solo Jefe (el Jefe manda en TODO el departamento;
+                                             Encargado y Gerente se agregan desde el "+" de su subdepartamento) --}}
                                         <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
-                                                title="Agregar Jefe / Encargado / Gerente"
-                                                aria-label="Agregar Jefe / Encargado / Gerente en {{ $dep }}"
-                                                onclick="abrirModalCrear(this.dataset.departamento)">+</button>
+                                                title="Agregar Jefe"
+                                                aria-label="Agregar Jefe en {{ $dep }}"
+                                                onclick="abrirModalCrear(this.dataset.departamento, null, null, 'departamento')">+</button>
                                     @endif
                                 </div>
                             </div>
                             <ul class="tree-branch">
                                 @foreach($subdeps as $sub => $puestosList)
-                                    @php $personasSub = $personasDep['subs'][$sub] ?? []; @endphp
+                                    @php
+                                        $personasSub = $personasDep['subs'][$sub] ?? [];
+                                        // "Sin subdepartamento" no es un subdepartamento real: ahí no se agrega a nadie
+                                        // (un Encargado/Gerente sin subdepartamento no tendría dónde aparecer)
+                                        $puedeAgregarSub = $puedeAgregar && $sub !== 'Sin subdepartamento';
+                                    @endphp
                                     <li class="tree-item">
                                         {{-- Todo el cuadro responde al clic (clicSubdepartamento), no solo el título --}}
                                         <div class="tree-node node-subdept" onclick="clicSubdepartamento(event, this)">
@@ -405,7 +412,7 @@
                                             <button type="button" class="node-title sub-toggle">{{ $sub }}</button>
                                             {{-- Fila "personas + botón de agregar" (igual que en el nodo del departamento).
                                                  Se dibuja si hay personas o si el usuario puede agregar --}}
-                                            @if(count($personasSub) || $puedeAgregar)
+                                            @if(count($personasSub) || $puedeAgregarSub)
                                                 <div class="sub-fila-personas">
                                                     {{-- Encargado y Gerente: mandan sobre su subdepartamento --}}
                                                     <div class="node-personas">
@@ -415,15 +422,14 @@
                                                             @endforeach
                                                         @endforeach
                                                     </div>
-                                                    {{-- Mismo botón que el del departamento, pero además deja ELEGIDO este subdepartamento
-                                                         en el campo "Subdepartamento" del modal (se puede cambiar ahí mismo).
-                                                         "Sin subdepartamento" no es un subdepartamento real: en ese cuadro no se preelige nada --}}
-                                                    @if($puedeAgregar)
+                                                    {{-- "+" del subdepartamento: solo Encargado o Gerente, con este subdepartamento FIJO
+                                                         en el modal (no se puede cambiar ahí) --}}
+                                                    @if($puedeAgregarSub)
                                                         <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
-                                                                data-subdepartamento="{{ $sub === 'Sin subdepartamento' ? '' : $sub }}"
-                                                                title="Agregar Jefe / Encargado / Gerente"
-                                                                aria-label="Agregar Jefe / Encargado / Gerente en {{ $sub }}"
-                                                                onclick="abrirModalCrear(this.dataset.departamento, null, this.dataset.subdepartamento)">+</button>
+                                                                data-subdepartamento="{{ $sub }}"
+                                                                title="Agregar Encargado / Gerente"
+                                                                aria-label="Agregar Encargado / Gerente en {{ $sub }}"
+                                                                onclick="abrirModalCrear(this.dataset.departamento, null, this.dataset.subdepartamento, 'subdepartamento')">+</button>
                                                     @endif
                                                 </div>
                                             @endif
@@ -538,29 +544,27 @@
         zoomEn(zoom * factor, lienzo.clientWidth / 2, lienzo.clientHeight / 2);
     }
 
-    // "Ajustar": el zoom que hace caber todo el árbol en el marco, y centrado.
-    // offsetWidth/offsetHeight = tamaño real del árbol SIN el zoom (transform no los cambia)
-    function ajustarMapa() {
-        const margen = 40;
-        const cabe = Math.min((lienzo.clientWidth - margen) / mapa.offsetWidth,
-                              (lienzo.clientHeight - margen) / mapa.offsetHeight, 1);
-        zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, cabe));
-        posX = (lienzo.clientWidth - mapa.offsetWidth * zoom) / 2;
-        posY = (lienzo.clientHeight - mapa.offsetHeight * zoom) / 2;
-        aplicarTransform();
-    }
-
-    // "Centrar": todo el ANCHO del organigrama cabe en el marco y queda centrado, con GRUPO ASCENCIO
-    // arriba. A diferencia de Ajustar, no mete también todo lo alto: lo de abajo se ve moviendo el mapa.
-    // El zoom no pasa de 100% (si el árbol es angosto, no se agranda)
-    function centrarTodo() {
-        const margen = 40;
-        zoom = Math.min(1, Math.max(ZOOM_MIN, (lienzo.clientWidth - margen) / mapa.offsetWidth));
-        posX = (lienzo.clientWidth - mapa.offsetWidth * zoom) / 2;
-        // Arriba: el nodo raíz queda a MARGEN_ARRIBA px del borde, debajo del selector y de los controles.
-        // offsetTop = distancia de la raíz al borde del árbol SIN zoom (transform no lo cambia)
-        posY = MARGEN_ARRIBA - document.querySelector('.node-root').offsetTop * zoom;
-        aplicarTransform();
+    // Botón "Departamento": centra el departamento que estás viendo = el que está en medio del marco.
+    // 1) Qué punto del árbol está en el centro del marco: (centro del marco − posX) / zoom
+    // 2) Busca el departamento cuya columna (su <li>, con todas sus ramas) contiene ese punto;
+    //    si el centro cae en un hueco entre columnas, el que tenga su centro más cerca
+    // 3) Lo lleva arriba al centro al 100% con centrarEn(), igual que el selector
+    function centrarDepartamentoVisto() {
+        const centroX = (lienzo.clientWidth / 2 - posX) / zoom;
+        const cajaMapa = mapa.getBoundingClientRect();
+        let elegido = null;
+        let menorDistancia = Infinity;
+        mapa.querySelectorAll('li.tree-item[data-departamento]').forEach(li => {
+            const c = cajaEnArbol(li, cajaMapa); // coordenadas del árbol (función del minimapa)
+            const distancia = (centroX >= c.x && centroX <= c.x + c.ancho)
+                ? 0                                          // el centro cae dentro de su columna
+                : Math.abs(centroX - (c.x + c.ancho / 2));   // si no, qué tan lejos está su centro
+            if (distancia < menorDistancia) {
+                menorDistancia = distancia;
+                elegido = li;
+            }
+        });
+        if (elegido) centrarEn(elegido.querySelector('.node-dept'));
     }
 
     // Lleva un nodo al centro (a lo ancho) y a MARGEN_ARRIBA px de arriba del marco, con zoom 100%

@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\Usuario;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class UsuarioController extends Controller
@@ -39,20 +40,48 @@ class UsuarioController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        // Tipo de alta del organigrama (el botón "+" donde se dio clic). Misma regla que el modal,
+        // revisada aquí porque el HTML se puede modificar desde el navegador:
+        //   departamento    -> solo Jefe (sin subdepartamento: manda en todo el departamento)
+        //   subdepartamento -> solo Encargado o Gerente, y el subdepartamento es obligatorio
+        // Desde Usuarios no se manda y todo queda libre, como siempre.
+        $alta = $request->input('alta');
+        $reglaRolPorAlta = match ($alta) {
+            'departamento' => [Rule::in(['Jefe'])],
+            'subdepartamento' => [Rule::in(['Encargado', 'Gerente'])],
+            default => [],
+        };
+
         $data = $request->validate([
             'username' => ['required', 'string', 'max:100', 'unique:usuarios,Username'],
             'nombre' => ['required', 'string', 'max:150'],
             'correo' => ['required', 'email', 'max:150'],
             'telefono' => ['nullable', 'string', 'max:30'],
-            'rol' => ['required', 'string', 'exists:roles,name'],
+            // array_merge: las reglas de siempre + la del tipo de alta (si hay)
+            'rol' => array_merge(['required', 'string', 'exists:roles,name'], $reglaRolPorAlta),
             'departamento' => ['nullable', 'string', 'max:150'],
             'responsable' => ['nullable', 'string', 'max:50'],
-            // Subdepartamento directo (texto, como en puestos). Opcional: un Jefe no lo necesita
-            'subdepartamento' => ['nullable', 'string', 'max:255'],
+            // Subdepartamento directo (texto, como en puestos). Opcional, salvo en el "+" de un subdepartamento
+            'subdepartamento' => [$alta === 'subdepartamento' ? 'required' : 'nullable', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:6'],
             // De dónde se abrió el modal: solo se acepta "organigrama" (lista cerrada, no una URL libre)
             'origen' => ['nullable', 'in:organigrama'],
+            // Tipo de alta: lista cerrada y solo tiene sentido viniendo del organigrama
+            'alta' => ['nullable', 'in:departamento,subdepartamento', 'prohibited_unless:origen,organigrama'],
+        ], [
+            'rol.in' => $alta === 'departamento'
+                ? 'Desde el departamento solo se puede agregar un Jefe.'
+                : 'Desde un subdepartamento solo se puede agregar un Encargado o un Gerente.',
+            'subdepartamento.required' => 'Falta el subdepartamento.',
+            // Solo pasan si alguien modifica el formulario: un mensaje genérico basta
+            'alta.in' => 'Tipo de alta no válido.',
+            'alta.prohibited_unless' => 'Tipo de alta no válido.',
         ]);
+
+        // Un Jefe agregado desde el departamento no lleva subdepartamento aunque llegue uno
+        if ($alta === 'departamento') {
+            $data['subdepartamento'] = null;
+        }
 
         Usuario::create([
             'Username' => $data['username'],
