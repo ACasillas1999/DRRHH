@@ -128,7 +128,11 @@ Route::middleware('auth')->group(function () {
         // Organigrama: empleados ACTIVOS de un puesto (JSON). Se pide con fetch al dar clic en el puesto
         Route::get('/organigrama/puestos/{puesto}/empleados', [PuestoController::class, 'empleadosPorPuesto'])
             ->whereNumber('puesto')->name('organigrama.puestos.empleados');
-        Route::resource('responsables', ResponsableController::class);
+        // Submódulo Responsables OCULTO (12-09, pedido del usuario): ya no es visible para nadie, ni en el
+        // menú ni escribiendo /responsables (da 404). La TABLA responsables se sigue usando (campo
+        // "Responsable" del modal de usuarios y el legacy). Para regresarlo: quitar el comentario de abajo
+        // y el del enlace en layouts/app.blade.php. El controlador y la vista se quedan sin tocar.
+        // Route::resource('responsables', ResponsableController::class);
         Route::resource('ubicaciones', UbicacionController::class);
         Route::get('/api/puestos/subdepartamentos', [PuestoController::class, 'apiSubdepartamentos'])->name('api.puestos.subdepartamentos');
         Route::get('/api/puestos/empleados', [PuestoController::class, 'apiEmpleados'])->name('api.puestos.empleados');

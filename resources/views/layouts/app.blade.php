@@ -756,7 +756,7 @@
 
             <!-- 5. Puestos (Desplegable en Acordeón) -->
             <div class="menu-item-group" style="display: flex; flex-direction: column;">
-                <a href="javascript:void(0)" class="menu-item menu-parent-toggle {{ Request::is('puestos*') || Request::is('organigrama*') || Request::is('responsables*') || Request::is('ubicaciones*') ? 'active parent-active' : '' }}" onclick="toggleSidebarMenu(this)" data-perm="modules.puestos">
+                <a href="javascript:void(0)" class="menu-item menu-parent-toggle {{ Request::is('puestos*') || Request::is('organigrama*') || Request::is('ubicaciones*') ? 'active parent-active' : '' }}" onclick="toggleSidebarMenu(this)" data-perm="modules.puestos">
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="menu-icon">
                         <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                         <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
@@ -766,7 +766,7 @@
                         <polyline points="6 9 12 15 18 9"></polyline>
                     </svg>
                 </a>
-                <div class="menu-subitems {{ Request::is('puestos*') || Request::is('organigrama*') || Request::is('responsables*') || Request::is('ubicaciones*') ? '' : 'hidden' }}">
+                <div class="menu-subitems {{ Request::is('puestos*') || Request::is('organigrama*') || Request::is('ubicaciones*') ? '' : 'hidden' }}">
                     <a href="{{ route('puestos.index') }}" class="menu-item menu-subitem {{ Request::is('puestos') || (Request::is('puestos*') && !Request::is('puestos/*/edit') && !Request::is('puestos/crear')) ? 'active' : '' }}" data-perm="modules.puestos">
                         <span class="subitem-bullet"></span>
                         <span>Lista de Puestos</span>
@@ -775,10 +775,9 @@
                         <span class="subitem-bullet"></span>
                         <span>Organigrama</span>
                     </a>
-                    <a href="{{ route('responsables.index') }}" class="menu-item menu-subitem {{ Request::is('responsables*') ? 'active' : '' }}" data-perm="modules.puestos">
-                        <span class="subitem-bullet"></span>
-                        <span>Responsables</span>
-                    </a>
+                    {{-- "Responsables" oculto para todos (12-09, pedido del usuario). Su ruta también está
+                         desactivada en routes/web.php: este enlace NO se puede regresar solo, porque
+                         route('responsables.index') ya no existe y la página daría error --}}
                     <a href="{{ route('ubicaciones.index') }}" class="menu-item menu-subitem {{ Request::is('ubicaciones*') ? 'active' : '' }}" data-perm="modules.puestos">
                         <span class="subitem-bullet"></span>
                         <span>Ubicaciones</span>
