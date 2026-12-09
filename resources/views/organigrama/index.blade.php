@@ -189,23 +189,28 @@
     .node-puesto-item.puesto-abierto { background-color: var(--primary); color: white; border-color: var(--primary); }
     .node-puesto-item.puesto-abierto .puesto-total { background-color: white; color: var(--primary); border-color: white; }
 
-    /* Globo del puesto abierto (cabeza de la rama) */
+    /* Nodo del puesto abierto (cabeza de la rama) */
     .node-puesto-globo { border-color: var(--primary); color: var(--primary); font-weight: 700; font-size: 0.8rem; max-width: none; }
-    /* Zona punteada donde van los globos; la rayita de arriba la une con el globo del puesto */
-    .rama-contenido { position: relative; margin-top: 24px; padding: 0.75rem; border: 2px dashed var(--border-color); border-radius: 14px; font-size: 0.75rem; color: var(--text-muted); }
-    .rama-contenido::before { content: ''; position: absolute; top: -26px; left: 50%; width: 2px; height: 24px; background-color: var(--primary); }
-    /* Rejilla de globos: hasta 4 por fila y crece hacia ABAJO (en una sola fila un puesto grande no cabría) */
-    .globos-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; width: max-content; max-width: 660px; }
-    /* El atributo hidden por sí solo no alcanza: display:flex de arriba le gana */
-    .globos-grid[hidden] { display: none; }
-    .globos-grid + .globos-grid { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-color); }
-    /* Globo de una persona (enlace al detalle si hay permiso) y globo de una sucursal (botón) */
-    .globo-persona, .globo-sucursal { width: 155px; display: flex; flex-direction: column; gap: 0.1rem; padding: 0.4rem 0.5rem; border-radius: 10px; border: 1px solid var(--border-color); background-color: var(--bg-card); color: var(--text-main); font-family: inherit; font-size: 0.72rem; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; }
-    .globo-persona small, .globo-sucursal small { font-size: 0.65rem; font-weight: 500; color: var(--text-muted); }
-    a.globo-persona:hover, .globo-sucursal:hover { border-color: var(--primary); color: var(--primary); }
-    .globo-sucursal { cursor: pointer; }
-    .globo-sucursal.activa { background-color: var(--primary); border-color: var(--primary); color: white; }
-    .globo-sucursal.activa small { color: white; }
+    /* Texto "Cargando…", error o "sin empleados" debajo del nodo del puesto */
+    .rama-estado { margin-top: 0.5rem; font-size: 0.75rem; color: var(--text-muted); }
+
+    /* Sucursales: son nodos NORMALES del árbol (ul.tree-branch > li.tree-item), así las líneas conectoras
+       salen solas con el CSS de arriba. Más chicos que un subdepartamento para que 10+ sucursales quepan */
+    .rama-sucursales > .tree-item { padding-left: 6px; padding-right: 6px; }
+    .tree-node.nodo-sucursal { min-width: 0; padding: 0.45rem 0.75rem; display: flex; flex-direction: column; gap: 0.1rem; font-family: inherit; font-size: 0.75rem; font-weight: 700; color: var(--text-main); cursor: pointer; white-space: nowrap; }
+    .nodo-sucursal small { font-size: 0.65rem; font-weight: 500; color: var(--text-muted); }
+    /* Sucursal desplegada */
+    .tree-node.nodo-sucursal.activa { background-color: var(--primary); border-color: var(--primary); color: white; }
+    .nodo-sucursal.activa small { color: white; }
+
+    /* Personas: columna VERTICAL que cuelga del nodo de arriba (puesto o sucursal). Crece hacia abajo,
+       no a lo ancho. La línea es una sola raya vertical (::before) que pasa por detrás de las tarjetas:
+       las tarjetas tienen fondo y z-index, así la raya solo se ve en los huecos entre una y otra */
+    .lista-personas { position: relative; list-style: none; margin: 0; padding: 24px 0 0; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+    .lista-personas::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background-color: var(--primary); }
+    .nodo-persona { position: relative; z-index: 1; width: 165px; display: flex; flex-direction: column; gap: 0.1rem; padding: 0.4rem 0.5rem; border-radius: 10px; border: 1px solid var(--border-color); background-color: var(--bg-card); color: var(--text-main); font-size: 0.72rem; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; box-shadow: var(--shadow-sm); }
+    .nodo-persona small { font-size: 0.65rem; font-weight: 500; color: var(--text-muted); }
+    a.nodo-persona:hover { border-color: var(--primary); color: var(--primary); }
 
     /* Nodo del departamento: contenedor con dos botones (un <button> no puede ir dentro de otro):
        .dept-toggle muestra/oculta sus personas y .btn-agregar-persona abre el modal de alta.
@@ -368,7 +373,7 @@
                                                 <div class="node-puestos-list">
                                                     @foreach($puestosList as $puesto)
                                                         {{-- Puesto = botón con su contador de empleados ACTIVOS. Clic: cuelga debajo del
-                                                             subdepartamento una rama con un globo por persona (clicPuesto pide la lista
+                                                             subdepartamento una rama del árbol: sucursales y personas (clicPuesto pide la lista
                                                              al servidor en ese momento). Sin gente: no hace nada --}}
                                                         @php $totalPuesto = (int) ($conteoPuestos[$puesto->ID] ?? 0); @endphp
                                                         <button type="button" class="node-puesto-item {{ $totalPuesto === 0 ? 'sin-gente' : '' }}"
@@ -461,7 +466,8 @@
     }
 
     // ================= Empleados por puesto =================
-    // Clic en un puesto: se le cuelga al subdepartamento una rama con los empleados ACTIVOS de ese puesto.
+    // Clic en un puesto: se le cuelga al subdepartamento una rama con los empleados ACTIVOS de ese puesto,
+    // como niveles más del mismo árbol: puesto -> sucursales -> personas (o puesto -> personas si son pocas).
     // La lista NO viene en la página (son cientos): se pide al servidor con fetch en ese momento.
     // Solo una rama abierta a la vez; otro clic en el mismo puesto la cierra.
     const urlEmpleadosPuesto = @json($urlEmpleadosPuesto); // trae el texto __ID__ donde va el ID del puesto
@@ -493,9 +499,9 @@
         // Rama nueva: <ul> con un solo <li> (así el CSS del árbol dibuja la línea que baja del subdepartamento)
         const rama = crearElemento('ul', 'tree-branch rama-puesto');
         const item = crearElemento('li', 'tree-item');
-        const globoPuesto = crearElemento('div', 'tree-node node-puesto-globo', boton.dataset.puestoNombre + ' (' + boton.dataset.total + ')');
-        const contenido = crearElemento('div', 'rama-contenido', 'Cargando…');
-        item.append(globoPuesto, contenido);
+        const nodoPuesto = crearElemento('div', 'tree-node node-puesto-globo', boton.dataset.puestoNombre + ' (' + boton.dataset.total + ')');
+        const estado = crearElemento('div', 'rama-estado', 'Cargando…');
+        item.append(nodoPuesto, estado);
         rama.appendChild(item);
         boton.closest('li.tree-item').appendChild(rama);
 
@@ -509,69 +515,83 @@
             // Si mientras cargaba el usuario cerró esta rama o abrió otra, ya no se pinta nada
             if (!rama.isConnected) return;
 
-            globoPuesto.textContent = datos.puesto + ' (' + datos.empleados.length + ')';
-            pintarEmpleados(contenido, datos.empleados);
+            nodoPuesto.textContent = datos.puesto + ' (' + datos.empleados.length + ')';
+            estado.remove();
+            pintarEmpleados(item, datos.empleados);
         } catch (error) {
-            contenido.textContent = 'No se pudo cargar la lista. Intenta de nuevo.';
+            estado.textContent = 'No se pudo cargar la lista. Intenta de nuevo.';
         }
 
         rama.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     }
 
-    // Globo de una persona: nombre + sucursal. Es enlace al detalle solo si el servidor mandó url
-    // (el usuario tiene permiso del módulo Empleados); si no, es un recuadro sin enlace.
-    function globoPersona(empleado) {
-        const globo = crearElemento(empleado.url ? 'a' : 'div', 'globo-persona');
-        if (empleado.url) globo.href = empleado.url;
-        globo.append(crearElemento('span', '', empleado.nombre), crearElemento('small', '', empleado.sucursal));
-        return globo;
+    // Tarjeta de una persona: nombre (+ sucursal si se pide). Es enlace al detalle solo si el servidor
+    // mandó url (el usuario tiene permiso del módulo Empleados); si no, es un recuadro sin enlace.
+    function nodoPersona(empleado, conSucursal) {
+        const nodo = crearElemento(empleado.url ? 'a' : 'div', 'nodo-persona');
+        if (empleado.url) nodo.href = empleado.url;
+        nodo.appendChild(crearElemento('span', '', empleado.nombre));
+        if (conSucursal) nodo.appendChild(crearElemento('small', '', empleado.sucursal));
+        return nodo;
     }
 
-    function pintarEmpleados(contenido, empleados) {
-        contenido.textContent = '';
+    // Columna vertical de personas que cuelga del nodo de arriba (ver CSS .lista-personas)
+    function listaPersonas(empleados, conSucursal) {
+        const lista = crearElemento('ul', 'lista-personas');
+        empleados.forEach(e => {
+            const li = crearElemento('li');
+            li.appendChild(nodoPersona(e, conSucursal));
+            lista.appendChild(li);
+        });
+        return lista;
+    }
 
+    // Dibuja debajo del nodo del puesto (itemPuesto = su <li>) lo que sigue del mapa
+    function pintarEmpleados(itemPuesto, empleados) {
         if (empleados.length === 0) {
-            contenido.textContent = 'Sin empleados activos en este puesto.';
+            itemPuesto.appendChild(crearElemento('div', 'rama-estado', 'Sin empleados activos en este puesto.'));
             return;
         }
 
-        // Puesto chico: un globo por persona, directo
+        // Puesto chico: las personas cuelgan directo del puesto (con su sucursal, porque no hay nodo de sucursal)
         if (empleados.length <= LIMITE_SIN_AGRUPAR) {
-            const rejilla = crearElemento('div', 'globos-grid');
-            empleados.forEach(e => rejilla.appendChild(globoPersona(e)));
-            contenido.appendChild(rejilla);
+            itemPuesto.appendChild(listaPersonas(empleados, true));
             return;
         }
 
-        // Puesto grande: primero un globo por sucursal con su total; clic en una muestra a su gente debajo
+        // Puesto grande: un nodo por sucursal, como un nivel más del árbol
         const porSucursal = new Map();
         empleados.forEach(e => {
             if (!porSucursal.has(e.sucursal)) porSucursal.set(e.sucursal, []);
             porSucursal.get(e.sucursal).push(e);
         });
 
-        const rejillaSucursales = crearElemento('div', 'globos-grid');
-        const rejillaPersonas = crearElemento('div', 'globos-grid');
-        rejillaPersonas.hidden = true;
-
+        const ramaSucursales = crearElemento('ul', 'tree-branch rama-sucursales');
         porSucursal.forEach((gente, sucursal) => {
-            const globo = crearElemento('button', 'globo-sucursal');
-            globo.type = 'button';
-            globo.append(crearElemento('span', '', sucursal), crearElemento('small', '', gente.length + (gente.length === 1 ? ' persona' : ' personas')));
-            globo.addEventListener('click', () => {
-                const yaActiva = globo.classList.contains('activa');
-                rejillaSucursales.querySelectorAll('.activa').forEach(g => g.classList.remove('activa'));
-                rejillaPersonas.textContent = '';
-                rejillaPersonas.hidden = yaActiva; // segundo clic en la misma sucursal = ocultar
-                if (yaActiva) return;
-                globo.classList.add('activa');
-                gente.forEach(e => rejillaPersonas.appendChild(globoPersona(e)));
-                rejillaPersonas.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+            const li = crearElemento('li', 'tree-item');
+            const nodo = crearElemento('button', 'tree-node nodo-sucursal');
+            nodo.type = 'button';
+            nodo.append(crearElemento('span', '', sucursal), crearElemento('small', '', gente.length + (gente.length === 1 ? ' persona' : ' personas')));
+
+            // Clic: despliega/pliega SU gente. Cada sucursal es independiente (varias abiertas a la vez, como mapa)
+            nodo.addEventListener('click', () => {
+                const abierta = li.querySelector(':scope > .lista-personas');
+                if (abierta) {
+                    abierta.remove();
+                    nodo.classList.remove('activa');
+                    return;
+                }
+                nodo.classList.add('activa');
+                const lista = listaPersonas(gente, false); // la sucursal ya está en el nodo de arriba
+                li.appendChild(lista);
+                lista.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
             });
-            rejillaSucursales.appendChild(globo);
+
+            li.appendChild(nodo);
+            ramaSucursales.appendChild(li);
         });
 
-        contenido.append(rejillaSucursales, rejillaPersonas);
+        itemPuesto.appendChild(ramaSucursales);
     }
 
     // Al regresar de agregar a alguien (?abrir=DEPTO) se deja ese departamento abierto
