@@ -101,6 +101,10 @@
         align-items: center;
     }
 
+    /* GRUPO ASCENCIO va suelto arriba: sin la línea vertical que lo une a la barra de los departamentos.
+       Solo la primera rama (hija directa del árbol); el hueco de 24px (padding-top) se queda como separación */
+    #mapaOrganigrama > .tree-branch::before { display: none; }
+
     /* Horizontal connector lines */
     .tree-item::before, .tree-item::after {
         content: '';
@@ -157,6 +161,9 @@
         font-size: 1.05rem;
         padding: 1rem 2rem;
         border-radius: 16px;
+        /* Centrado sobre TODO el árbol: es un bloque angosto (max-width) y sin esto se queda a la
+           izquierda, lejos de la línea vertical que baja del centro (.tree-branch::before, left: 50%) */
+        margin: 0 auto;
     }
     .node-root:hover { border-color: transparent; }
 
@@ -319,7 +326,7 @@
                 <span id="mapaZoomTexto">100%</span>
                 <button type="button" onclick="zoomBoton(1.2)" title="Acercar" aria-label="Acercar">+</button>
                 <button type="button" onclick="ajustarMapa()" title="Ver todo el organigrama">Ajustar</button>
-                <button type="button" onclick="centrarEn(document.querySelector('.node-root'))" title="Regresar al inicio">Centrar</button>
+                <button type="button" onclick="centrarTodo()" title="Ver todo el ancho del organigrama">Centrar</button>
                 <button type="button" onclick="pantallaCompleta()" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
             </div>
             {{-- Selector "Ir a departamento": mismos departamentos y mismo orden que el árbol ($hierarchy).
@@ -500,6 +507,7 @@
     const textoZoom = document.getElementById('mapaZoomTexto');
     const ZOOM_MIN = 0.05;
     const ZOOM_MAX = 2;
+    const MARGEN_ARRIBA = 90; // px del borde de arriba del marco al nodo que se centra (debajo del selector y los controles)
     const UMBRAL_ARRASTRE = 5; // px que hay que mover el mouse para que cuente como arrastre y no como clic
     let posX = 0;
     let posY = 0;
@@ -542,7 +550,20 @@
         aplicarTransform();
     }
 
-    // Lleva un nodo al centro (a lo ancho) y cerca de arriba del marco, con zoom 100%
+    // "Centrar": todo el ANCHO del organigrama cabe en el marco y queda centrado, con GRUPO ASCENCIO
+    // arriba. A diferencia de Ajustar, no mete también todo lo alto: lo de abajo se ve moviendo el mapa.
+    // El zoom no pasa de 100% (si el árbol es angosto, no se agranda)
+    function centrarTodo() {
+        const margen = 40;
+        zoom = Math.min(1, Math.max(ZOOM_MIN, (lienzo.clientWidth - margen) / mapa.offsetWidth));
+        posX = (lienzo.clientWidth - mapa.offsetWidth * zoom) / 2;
+        // Arriba: el nodo raíz queda a MARGEN_ARRIBA px del borde, debajo del selector y de los controles.
+        // offsetTop = distancia de la raíz al borde del árbol SIN zoom (transform no lo cambia)
+        posY = MARGEN_ARRIBA - document.querySelector('.node-root').offsetTop * zoom;
+        aplicarTransform();
+    }
+
+    // Lleva un nodo al centro (a lo ancho) y a MARGEN_ARRIBA px de arriba del marco, con zoom 100%
     function centrarEn(elemento) {
         zoom = 1;
         posX = 0;
@@ -551,7 +572,7 @@
         const marco = lienzo.getBoundingClientRect();
         const caja = elemento.getBoundingClientRect();
         posX = lienzo.clientWidth / 2 - (caja.left - marco.left + caja.width / 2);
-        posY = 40 - (caja.top - marco.top);
+        posY = MARGEN_ARRIBA - (caja.top - marco.top);
         aplicarTransform();
     }
 
