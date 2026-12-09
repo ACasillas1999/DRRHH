@@ -12,7 +12,7 @@
 
     Tipo de alta (solo organigrama, 4º parámetro de abrirModalCrear):
       'departamento'    -> "+" del departamento: solo rol Jefe, sin subdepartamento (el Jefe manda en todo el depto)
-      'subdepartamento' -> "+" de un subdepartamento: solo Encargado/Gerente, subdepartamento fijo
+      'subdepartamento' -> "+" de un subdepartamento: solo Encargado/Gerente; Subdepartamento = ese o "Sin subdepartamento"
       null              -> Usuarios: todos los roles y todos los campos libres, como siempre
     El servidor (UsuarioController::store) vuelve a revisar la misma regla con el campo "alta".
 
@@ -85,9 +85,9 @@
                 <select name="subdepartamento" id="crearSubdepartamento" disabled>
                     <option value="">Seleccione un departamento primero</option>
                 </select>
-                {{-- Subdepartamento fijo ("+" de un subdepartamento): igual que el departamento fijo,
-                     el select se ve bloqueado y este campo oculto es el que se envía --}}
-                <input type="hidden" name="subdepartamento" id="crearSubdepartamentoFijo" disabled>
+                {{-- Subdepartamento del cuadro donde se dio "+" (organigrama). No se guarda: solo sirve para
+                     volver a armar las 2 opciones si la validación falla y el modal se reabre --}}
+                <input type="hidden" name="sub_cuadro" id="crearSubCuadro" disabled>
             </div>
             {{-- Campo del legacy: guarda el ID de responsables en usuarios.Responsable. Se conserva porque
                  el legacy filtra Incidencias y Vacaciones con él. El Organigrama solo lo usa de respaldo
@@ -231,7 +231,8 @@
     //   departamentoFijo (organigrama): deja el departamento puesto y bloqueado.
     //   subdepartamento: el del cuadro donde se dio "+" (o lo capturado si falló la validación).
     //   tipoAlta (organigrama): 'departamento' | 'subdepartamento' | null (ver comentario de arriba del archivo)
-    function abrirModalCrear(departamentoFijo = null, responsable = null, subdepartamento = null, tipoAlta = null) {
+    //   subCuadroInicial: solo al reabrir tras un error: el subdepartamento del cuadro (old('sub_cuadro'))
+    function abrirModalCrear(departamentoFijo = null, responsable = null, subdepartamento = null, tipoAlta = null, subCuadroInicial = null) {
         const select = document.getElementById('crearDepartamento');
         const fijo = document.getElementById('crearDepartamentoFijo');
 
@@ -260,19 +261,25 @@
 
         const campoSub = document.getElementById('crearCampoSubdepartamento');
         const selectSub = document.getElementById('crearSubdepartamento');
-        const subFijo = document.getElementById('crearSubdepartamentoFijo');
+        const subCuadro = document.getElementById('crearSubCuadro');
         campoSub.style.display = '';
-        subFijo.disabled = true;
-        subFijo.value = '';
+        subCuadro.disabled = true;
+        subCuadro.value = '';
         if (tipoAlta === 'departamento') {
             // Jefe: no lleva subdepartamento. Se esconde y se deshabilita (no se envía -> se guarda NULL)
             campoSub.style.display = 'none';
             selectSub.disabled = true;
         } else if (tipoAlta === 'subdepartamento') {
-            // Encargado/Gerente: el subdepartamento es el del cuadro y no se cambia
-            selectSub.disabled = true;      // se ve, pero no se envía
-            subFijo.value = subdepartamento || '';
-            subFijo.disabled = false;       // este es el que se envía
+            // Encargado/Gerente: solo 2 opciones, el subdepartamento del cuadro (elegido de entrada)
+            // o "Sin subdepartamento" (hay personas que están en el área pero sin subdepartamento).
+            // subCuadro recuerda el del cuadro por si el modal se reabre tras un error con "Sin subdepartamento"
+            const delCuadro = subCuadroInicial || subdepartamento || '';
+            subCuadro.value = delCuadro;
+            subCuadro.disabled = false;
+            selectSub.innerHTML = '';
+            selectSub.add(new Option(delCuadro, delCuadro, false, (subdepartamento || '') !== ''));
+            selectSub.add(new Option('Sin subdepartamento', '', false, (subdepartamento || '') === ''));
+            selectSub.disabled = false;
         }
 
         document.getElementById('modalCrear').style.display = 'flex';
@@ -284,7 +291,7 @@
 
     @if($errors->any() && old('form_crear'))
         // La validación falló al agregar: se reabre el modal con lo capturado (old)
-        abrirModalCrear(@json($origen === 'organigrama' ? old('departamento') : null), @json(old('responsable')), @json(old('subdepartamento')), @json($origen === 'organigrama' ? old('alta') : null));
+        abrirModalCrear(@json($origen === 'organigrama' ? old('departamento') : null), @json(old('responsable')), @json(old('subdepartamento')), @json($origen === 'organigrama' ? old('alta') : null), @json($origen === 'organigrama' ? old('sub_cuadro') : null));
     @endif
 </script>
 @endpush

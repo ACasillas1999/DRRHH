@@ -43,7 +43,7 @@ class UsuarioController extends Controller
         // Tipo de alta del organigrama (el botón "+" donde se dio clic). Misma regla que el modal,
         // revisada aquí porque el HTML se puede modificar desde el navegador:
         //   departamento    -> solo Jefe (sin subdepartamento: manda en todo el departamento)
-        //   subdepartamento -> solo Encargado o Gerente, y el subdepartamento es obligatorio
+        //   subdepartamento -> solo Encargado o Gerente (con su subdepartamento o "Sin subdepartamento")
         // Desde Usuarios no se manda y todo queda libre, como siempre.
         $alta = $request->input('alta');
         $reglaRolPorAlta = match ($alta) {
@@ -61,8 +61,11 @@ class UsuarioController extends Controller
             'rol' => array_merge(['required', 'string', 'exists:roles,name'], $reglaRolPorAlta),
             'departamento' => ['nullable', 'string', 'max:150'],
             'responsable' => ['nullable', 'string', 'max:50'],
-            // Subdepartamento directo (texto, como en puestos). Opcional, salvo en el "+" de un subdepartamento
-            'subdepartamento' => [$alta === 'subdepartamento' ? 'required' : 'nullable', 'string', 'max:255'],
+            // Subdepartamento directo (texto, como en puestos). Opcional: un Jefe no lo necesita y un
+            // Encargado/Gerente puede estar en el área sin subdepartamento
+            'subdepartamento' => ['nullable', 'string', 'max:255'],
+            // Subdepartamento del cuadro del organigrama: no se guarda, solo para reabrir el modal si hay error
+            'sub_cuadro' => ['nullable', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:6'],
             // De dónde se abrió el modal: solo se acepta "organigrama" (lista cerrada, no una URL libre)
             'origen' => ['nullable', 'in:organigrama'],
@@ -72,7 +75,6 @@ class UsuarioController extends Controller
             'rol.in' => $alta === 'departamento'
                 ? 'Desde el departamento solo se puede agregar un Jefe.'
                 : 'Desde un subdepartamento solo se puede agregar un Encargado o un Gerente.',
-            'subdepartamento.required' => 'Falta el subdepartamento.',
             // Solo pasan si alguien modifica el formulario: un mensaje genérico basta
             'alta.in' => 'Tipo de alta no válido.',
             'alta.prohibited_unless' => 'Tipo de alta no válido.',
