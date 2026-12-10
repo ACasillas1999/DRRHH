@@ -13,6 +13,10 @@ class Puesto extends Model
     public $timestamps = false;
     protected $guarded = [];
 
+    // Valores permitidos de puestos.Tipo_Pago (columna solo de DRRHH; NULL = sin definir).
+    // Una sola lista para la validación del controlador y los radio buttons del modal.
+    public const TIPOS_PAGO = ['Semanal', 'Quincenal'];
+
     public function laborales(): HasMany
     {
         return $this->hasMany(LaboralEmpleado::class, 'ID_Puesto', 'ID');
