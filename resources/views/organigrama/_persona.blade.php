@@ -17,7 +17,6 @@
                 'Telefono' => $p->Telefono,
                 'Rol' => $p->Rol,
                 'Departamento' => $p->Departamento,
-                'Responsable' => $p->Responsable,
                 'SubDepartamento' => $p->SubDepartamento,
             ];
         @endphp

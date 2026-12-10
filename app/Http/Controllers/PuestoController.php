@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Puesto;
 use App\Models\HistorialCambio;
-use App\Models\Responsable;
 use App\Models\Role;
 use App\Models\LaboralEmpleado;
 use App\Models\Ubicacion;
@@ -138,7 +137,6 @@ class PuestoController extends Controller
                     ->orderBy('Departamento')->pluck('Departamento'),
                 'rolesCrear' => $rolesACargo,
                 'rolesEditar' => $rolesACargo,
-                'responsablesPorDepartamento' => Responsable::opcionesPorDepartamento(),
                 // Opciones del campo "Subdepartamento" directo del modal (salen de los puestos)
                 'subdepartamentosPorDepartamento' => Puesto::subdepartamentosPorDepartamento(),
             ];

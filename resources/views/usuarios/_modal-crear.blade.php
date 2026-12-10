@@ -7,7 +7,6 @@
       $departamentos                Lista de departamentos para el select
       $rolesCrear                   Roles que se pueden escoger
       $subdepartamentosPorDepartamento  Opciones de "Subdepartamento" (Puesto::subdepartamentosPorDepartamento())
-      $responsablesPorDepartamento      Opciones de "Responsable" (Responsable::opcionesPorDepartamento())
       $origen                           null (Usuarios) | 'organigrama' (regresa al organigrama al guardar)
 
     Tipo de alta (solo organigrama, 4º parámetro de abrirModalCrear):
@@ -16,7 +15,10 @@
       null              -> Usuarios: todos los roles y todos los campos libres, como siempre
     El servidor (UsuarioController::store) vuelve a revisar la misma regla con el campo "alta".
 
-    También trae las funciones JS llenarSubdepartamentos(), llenarResponsables(), alCambiarDepartamento()
+    El campo "Responsable" (usuarios.Responsable, lo usa el legacy) ya NO está en el modal desde el 12-09:
+    el servidor lo calcula solo (Responsable::idAutomatico).
+
+    También trae las funciones JS llenarSubdepartamentos(), alCambiarDepartamento()
     y normalizar(), que el modal Editar reutiliza (están en la misma página).
 --}}
 @php $origen = $origen ?? null; @endphp
@@ -89,15 +91,6 @@
                      volver a armar las 2 opciones si la validación falla y el modal se reabre --}}
                 <input type="hidden" name="sub_cuadro" id="crearSubCuadro" disabled>
             </div>
-            {{-- Campo del legacy: guarda el ID de responsables en usuarios.Responsable. Se conserva porque
-                 el legacy filtra Incidencias y Vacaciones con él. El Organigrama solo lo usa de respaldo
-                 cuando el Subdepartamento de arriba está vacío --}}
-            <div class="campo" style="margin-top:0.75rem;">
-                <label>Responsable</label>
-                <select name="responsable" id="crearResponsable" disabled>
-                    <option value="">Seleccione un departamento primero</option>
-                </select>
-            </div>
             <div class="campo" style="margin-top:0.75rem;"><label>Contraseña</label><input type="password" name="password" required></div>
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Guardar</button>
@@ -109,13 +102,11 @@
 
 @push('scripts')
 <script>
-    // Opciones de los dos selects que dependen del departamento (vienen del controlador, ya con la página).
+    // Opciones del select que depende del departamento (vienen del controlador, ya con la página).
     // La directiva json de Blade escapa el contenido para que sea seguro dentro de <script>.
     // (No escribir la directiva con arroba en comentarios: Blade la ejecuta aunque esté en un comentario JS.)
     //   subdepartamentosPorDepartamento: { DEPTO: ['COMPRAS', 'LOGISTICA', ...] }   -> salen de los puestos
-    //   responsablesPorDepartamento:     { DEPTO: [{ id, texto }, ...] }            -> tabla responsables
     const subdepartamentosPorDepartamento = @json($subdepartamentosPorDepartamento);
-    const responsablesPorDepartamento = @json($responsablesPorDepartamento);
 
     // Misma normalización que los modelos Puesto y Responsable (sin acentos, mayúsculas, sin espacios extra)
     function normalizar(texto) {
@@ -162,44 +153,10 @@
         select.disabled = false;
     }
 
-    // Llena el select "Responsable" según el departamento elegido.
-    // "seleccionado" = ID de responsables que ya tiene el usuario; si no está en la lista se agrega
-    // como "valor actual" para que guardar NUNCA lo borre.
-    function llenarResponsables(prefijo, seleccionado = null) {
-        const departamento = document.getElementById(prefijo + 'Departamento').value;
-        const select = document.getElementById(prefijo + 'Responsable');
-        const opciones = responsablesPorDepartamento[normalizar(departamento)] || [];
-        const actual = seleccionado ? String(seleccionado) : '';
-
-        select.innerHTML = '';
-
-        if (!departamento && !actual) {
-            select.add(new Option('Seleccione un departamento primero', ''));
-            select.disabled = true;
-            return;
-        }
-
-        if (opciones.length === 0 && !actual) {
-            // Igual que el legacy: deshabilitado -> no se envía -> se guarda vacío
-            select.add(new Option('No hay responsables disponibles', ''));
-            select.disabled = true;
-            return;
-        }
-
-        select.add(new Option('Seleccione un responsable', ''));
-        opciones.forEach(o => select.add(new Option(o.texto, o.id, false, o.id === actual)));
-
-        if (actual && !opciones.some(o => o.id === actual)) {
-            select.add(new Option('Valor actual (ID ' + actual + ')', actual, false, true));
-        }
-        select.disabled = false;
-    }
-
-    // Al cambiar de departamento a mano: los dos selects se vuelven a llenar SIN nada elegido,
+    // Al cambiar de departamento a mano: Subdepartamento se vuelve a llenar SIN nada elegido,
     // porque lo que estaba elegido era del departamento anterior.
     function alCambiarDepartamento(prefijo) {
         llenarSubdepartamentos(prefijo);
-        llenarResponsables(prefijo);
     }
 
     // Roles que permite cada tipo de alta del organigrama (null = todos los de la lista)
@@ -232,7 +189,7 @@
     //   subdepartamento: el del cuadro donde se dio "+" (o lo capturado si falló la validación).
     //   tipoAlta (organigrama): 'departamento' | 'subdepartamento' | null (ver comentario de arriba del archivo)
     //   subCuadroInicial: solo al reabrir tras un error: el subdepartamento del cuadro (old('sub_cuadro'))
-    function abrirModalCrear(departamentoFijo = null, responsable = null, subdepartamento = null, tipoAlta = null, subCuadroInicial = null) {
+    function abrirModalCrear(departamentoFijo = null, subdepartamento = null, tipoAlta = null, subCuadroInicial = null) {
         const select = document.getElementById('crearDepartamento');
         const fijo = document.getElementById('crearDepartamentoFijo');
 
@@ -251,7 +208,6 @@
         }
 
         llenarSubdepartamentos('crear', subdepartamento);
-        llenarResponsables('crear', responsable);
 
         // Tipo de alta: qué roles se pueden escoger y qué pasa con el subdepartamento
         const alta = document.getElementById('crearAlta');
@@ -291,7 +247,7 @@
 
     @if($errors->any() && old('form_crear'))
         // La validación falló al agregar: se reabre el modal con lo capturado (old)
-        abrirModalCrear(@json($origen === 'organigrama' ? old('departamento') : null), @json(old('responsable')), @json(old('subdepartamento')), @json($origen === 'organigrama' ? old('alta') : null), @json($origen === 'organigrama' ? old('sub_cuadro') : null));
+        abrirModalCrear(@json($origen === 'organigrama' ? old('departamento') : null), @json(old('subdepartamento')), @json($origen === 'organigrama' ? old('alta') : null), @json($origen === 'organigrama' ? old('sub_cuadro') : null));
     @endif
 </script>
 @endpush

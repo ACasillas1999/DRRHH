@@ -392,7 +392,7 @@
                                         <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
                                                 title="Agregar Jefe"
                                                 aria-label="Agregar Jefe en {{ $dep }}"
-                                                onclick="abrirModalCrear(this.dataset.departamento, null, null, 'departamento')">+</button>
+                                                onclick="abrirModalCrear(this.dataset.departamento, null, 'departamento')">+</button>
                                     @endif
                                 </div>
                             </div>
@@ -429,7 +429,7 @@
                                                                 data-subdepartamento="{{ $sub }}"
                                                                 title="Agregar Encargado / Gerente"
                                                                 aria-label="Agregar Encargado / Gerente en {{ $sub }}"
-                                                                onclick="abrirModalCrear(this.dataset.departamento, null, this.dataset.subdepartamento, 'subdepartamento')">+</button>
+                                                                onclick="abrirModalCrear(this.dataset.departamento, this.dataset.subdepartamento, 'subdepartamento')">+</button>
                                                     @endif
                                                 </div>
                                             @endif

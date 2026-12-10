@@ -26,10 +26,6 @@ class UsuarioController extends Controller
         return view('usuarios.index', [
             'usuarios' => $usuarios,
             'departamentos' => $departamentos,
-            // Opciones del campo "Subdepartamento" (registros de responsables). Se mandan con la
-            // página (son pocos) en vez de pedirlos con fetch: no hay espera y no se borra el dato
-            // si alguien guarda antes de que cargue la lista. Consulta compartida con el Organigrama.
-            'responsablesPorDepartamento' => Responsable::opcionesPorDepartamento(),
             // Opciones del campo "Subdepartamento" directo (usuarios.SubDepartamento): todos los
             // subdepartamentos que existen en los puestos, tengan o no responsable dado de alta
             'subdepartamentosPorDepartamento' => Puesto::subdepartamentosPorDepartamento(),
@@ -60,7 +56,7 @@ class UsuarioController extends Controller
             // array_merge: las reglas de siempre + la del tipo de alta (si hay)
             'rol' => array_merge(['required', 'string', 'exists:roles,name'], $reglaRolPorAlta),
             'departamento' => ['nullable', 'string', 'max:150'],
-            'responsable' => ['nullable', 'string', 'max:50'],
+            // "Responsable" ya no viene del modal (12-09): se calcula solo, ver Responsable::idAutomatico()
             // Subdepartamento directo (texto, como en puestos). Opcional: un Jefe no lo necesita y un
             // Encargado/Gerente puede estar en el área sin subdepartamento
             'subdepartamento' => ['nullable', 'string', 'max:255'],
@@ -93,7 +89,8 @@ class UsuarioController extends Controller
             'Correo' => $data['correo'],
             'Telefono' => $data['telefono'] ?? '',
             'Departamento' => $data['departamento'] ?? '',
-            'Responsable' => $data['responsable'] ?? '',
+            // Calculado: el legacy lo necesita para saber qué empleados ve (vacío si no hay una sola coincidencia)
+            'Responsable' => Responsable::idAutomatico($data['rol'], $data['departamento'] ?? null, $data['subdepartamento'] ?? null) ?? '',
             // Columna nueva solo de DRRHH (el legacy no la manda ni la lee): vacío se guarda como NULL
             'SubDepartamento' => $data['subdepartamento'] ?? null,
         ]);
@@ -119,7 +116,7 @@ class UsuarioController extends Controller
             'telefono' => ['nullable', 'string', 'max:30'],
             'rol' => ['required', 'string', 'exists:roles,name'],
             'departamento' => ['nullable', 'string', 'max:150'],
-            'responsable' => ['nullable', 'string', 'max:50'],
+            // "Responsable" ya no viene del modal (12-09): se calcula solo (abajo)
             'subdepartamento' => ['nullable', 'string', 'max:255'],
             // De dónde se abrió el modal: solo se acepta "organigrama" (lista cerrada, no una URL libre)
             'origen' => ['nullable', 'in:organigrama'],
@@ -132,7 +129,10 @@ class UsuarioController extends Controller
             'Correo' => $data['correo'],
             'Telefono' => $data['telefono'] ?? '',
             'Departamento' => $data['departamento'] ?? '',
-            'Responsable' => $data['responsable'] ?? '',
+            // Calculado con los datos nuevos; si no hay una sola coincidencia se CONSERVA el que ya tenía
+            // (así editar en DRRHH nunca le quita a nadie lo que ve en el legacy)
+            'Responsable' => Responsable::idAutomatico($data['rol'], $data['departamento'] ?? null, $data['subdepartamento'] ?? null)
+                ?? $usuario->Responsable,
             'SubDepartamento' => $data['subdepartamento'] ?? null,
         ]);
 

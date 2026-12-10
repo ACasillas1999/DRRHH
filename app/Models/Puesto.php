@@ -25,8 +25,8 @@ class Puesto extends Model
      *
      * Vive aquí (y no en un controlador) porque lo usan Usuarios y el Organigrama.
      *
-     * Llave = departamento normalizado (sin acentos, mayúsculas, sin espacios extra), igual que
-     * Responsable::opcionesPorDepartamento(), para que el JS del modal busque con la misma regla.
+     * Llave = departamento normalizado (sin acentos, mayúsculas, sin espacios extra), la misma regla
+     * que normalizar() del JS del modal, para que encuentre el departamento aunque cambie la escritura.
      *
      * @return array<string, array<int, string>>
      */

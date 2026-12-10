@@ -4,7 +4,8 @@
       - organigrama/index   -> con origen 'organigrama' (solo roles a cargo; regresa al organigrama)
 
     DEPENDE de usuarios._modal-crear (incluirlo ANTES): de ahí vienen el CSS del modal y las
-    funciones JS llenarSubdepartamentos(), llenarResponsables(), alCambiarDepartamento() y normalizar().
+    funciones JS llenarSubdepartamentos(), alCambiarDepartamento() y normalizar().
+    "Responsable" ya no está en el modal (12-09): el servidor lo calcula y, si no puede, conserva el que tenía.
 
     Variables que recibe:
       $departamentos  Lista de departamentos para el select
@@ -53,14 +54,6 @@
                     <option value="">Seleccione un departamento primero</option>
                 </select>
             </div>
-            {{-- Campo del legacy (usuarios.Responsable = ID de responsables): se conserva para Incidencias y
-                 Vacaciones del legacy. El Organigrama solo lo usa de respaldo si el de arriba está vacío --}}
-            <div class="campo" style="margin-top:0.75rem;">
-                <label>Responsable</label>
-                <select name="responsable" id="editarResponsable">
-                    <option value="">Seleccione un departamento primero</option>
-                </select>
-            </div>
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Guardar</button>
                 <button type="button" class="btn btn-secundario" onclick="cerrarModalEditar()">Cancelar</button>
@@ -72,7 +65,7 @@
 @push('scripts')
 <script>
     // Abre el modal con los datos del usuario
-    // (objeto con ID, Username, Nombre, Correo, Telefono, Rol, Departamento, Responsable, SubDepartamento).
+    // (objeto con ID, Username, Nombre, Correo, Telefono, Rol, Departamento, SubDepartamento).
     function abrirModalEditar(usuario) {
         document.getElementById('formEditar').action = '{{ url('usuarios') }}/' + usuario.ID;
         document.getElementById('editarId').value = usuario.ID;
@@ -93,7 +86,6 @@
 
         // Se pasan los valores actuales para que queden seleccionados (o protegidos si no están en la lista)
         llenarSubdepartamentos('editar', usuario.SubDepartamento);
-        llenarResponsables('editar', usuario.Responsable);
         document.getElementById('modalEditar').style.display = 'flex';
     }
 
@@ -113,7 +105,6 @@
                 'Telefono' => old('telefono'),
                 'Rol' => old('rol'),
                 'Departamento' => old('departamento'),
-                'Responsable' => old('responsable'),
                 'SubDepartamento' => old('subdepartamento'),
             ];
         @endphp
