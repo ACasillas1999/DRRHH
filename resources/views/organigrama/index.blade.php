@@ -359,8 +359,10 @@
                             $personasDep = $aCargo[$dep] ?? ['jefes' => [], 'subs' => [], 'sinAsignar' => []];
                         @endphp
                         @php
-                            // ¿Hay alguien a cargo en este departamento? (para el aviso "Sin personas a cargo")
-                            $hayPersonas = count($personasDep['jefes']) || count($personasDep['subs']) || count($personasDep['sinAsignar']);
+                            // En el cuadro del departamento solo van Jefes: el aviso "Sin personas a cargo" sale si NO tiene
+                            // Jefe, aunque sus subdepartamentos sí tengan Encargados/Gerentes (antes se revisaba todo el
+                            // departamento y el cuadro quedaba en blanco en ese caso)
+                            $hayJefe = count($personasDep['jefes']) > 0;
                             // Alta de persona a cargo: solo con permiso de Usuarios y en departamentos reales
                             $puedeAgregar = $dep !== 'Sin departamento' && auth()->user()?->can('modules.usuarios');
                         @endphp
@@ -380,7 +382,7 @@
                                         @foreach($personasDep['jefes'] as $p)
                                             @include('organigrama._persona', ['etiqueta' => 'Jefe'])
                                         @endforeach
-                                        @unless($hayPersonas)
+                                        @unless($hayJefe)
                                             <span class="node-persona sin-personas">Sin personas a cargo</span>
                                         @endunless
                                     </div>
@@ -411,8 +413,8 @@
                                                  el subdepartamento se pueda abrir también con el teclado (Tab + Enter) --}}
                                             <button type="button" class="node-title sub-toggle">{{ $sub }}</button>
                                             {{-- Fila "personas + botón de agregar" (igual que en el nodo del departamento).
-                                                 Se dibuja si hay personas o si el usuario puede agregar --}}
-                                            @if(count($personasSub) || $puedeAgregarSub)
+                                                 Se dibuja SIEMPRE: si no hay Encargado ni Gerente muestra el aviso
+                                                 (antes, sin personas el cuadro quedaba en blanco) --}}
                                                 <div class="sub-fila-personas">
                                                     {{-- Encargado y Gerente: mandan sobre su subdepartamento --}}
                                                     <div class="node-personas">
@@ -421,6 +423,9 @@
                                                                 @include('organigrama._persona', ['etiqueta' => $rol])
                                                             @endforeach
                                                         @endforeach
+                                                        @if(empty($personasSub['Encargado']) && empty($personasSub['Gerente']))
+                                                            <span class="node-persona sin-personas">Sin personas a cargo</span>
+                                                        @endif
                                                     </div>
                                                     {{-- "+" del subdepartamento: solo Encargado o Gerente, con este subdepartamento FIJO
                                                          en el modal (no se puede cambiar ahí) --}}
@@ -432,7 +437,6 @@
                                                                 onclick="abrirModalCrear(this.dataset.departamento, this.dataset.subdepartamento, 'subdepartamento')">+</button>
                                                     @endif
                                                 </div>
-                                            @endif
                                         </div>
                                         {{-- Puestos: ya NO van dentro del cuadro. Cuelgan debajo de él EN FILA, como nodos
                                              normales del árbol (ul.tree-branch > li.tree-item): las líneas salen solas --}}
