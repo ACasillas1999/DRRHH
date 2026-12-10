@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\HistorialCambio;
 use App\Models\Puesto;
 use App\Models\Responsable;
 use App\Models\Role;
 use App\Models\Usuario;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -81,7 +83,7 @@ class UsuarioController extends Controller
             $data['subdepartamento'] = null;
         }
 
-        Usuario::create([
+        $nuevo = Usuario::create([
             'Username' => $data['username'],
             'Password' => bcrypt($data['password']),
             'Rol' => $data['rol'],
@@ -94,6 +96,13 @@ class UsuarioController extends Controller
             // Columna nueva solo de DRRHH (el legacy no la manda ni la lee): vacío se guarda como NULL
             'SubDepartamento' => $data['subdepartamento'] ?? null,
         ]);
+
+        // Historial (mejora sobre el legacy, que no registra altas de usuarios): quién lo agregó queda en Usuario_ID
+        $ubicacion = trim(($data['departamento'] ?? '') . (!empty($data['subdepartamento']) ? ' / ' . $data['subdepartamento'] : ''));
+        $this->registrarHistorial(
+            "Nuevo usuario agregado: {$nuevo->Username} ({$nuevo->Rol}" . ($ubicacion !== '' ? ", {$ubicacion}" : '') . ')',
+            $data['origen'] ?? null
+        );
 
         // Si se agregó desde el organigrama, regresa ahí con el mismo departamento abierto
         if (($data['origen'] ?? null) === 'organigrama') {
@@ -122,6 +131,15 @@ class UsuarioController extends Controller
             'origen' => ['nullable', 'in:organigrama'],
         ]);
 
+        // Para el historial: columnas que se reportan y cómo estaban ANTES de guardar. Se toma aquí porque
+        // después del update Laravel actualiza getOriginal() con los valores nuevos.
+        // "Responsable" no se lista: lo calcula el sistema.
+        $etiquetas = [
+            'Username' => 'Usuario', 'Nombre' => 'Nombre', 'Correo' => 'Correo', 'Telefono' => 'Teléfono',
+            'Rol' => 'Rol', 'Departamento' => 'Departamento', 'SubDepartamento' => 'Subdepartamento',
+        ];
+        $antes = $usuario->only(array_keys($etiquetas));
+
         $usuario->update([
             'Username' => $data['username'],
             'Rol' => $data['rol'],
@@ -136,6 +154,20 @@ class UsuarioController extends Controller
             'SubDepartamento' => $data['subdepartamento'] ?? null,
         ]);
 
+        // Historial: solo si algo cambió. getChanges() = las columnas que el update de arriba SÍ modificó
+        $detalle = [];
+        foreach (array_intersect_key($usuario->getChanges(), $etiquetas) as $columna => $nuevoValor) {
+            $valorAntes = trim((string) ($antes[$columna] ?? '')) ?: '(vacío)';
+            $valorDespues = trim((string) $nuevoValor) ?: '(vacío)';
+            $detalle[] = "{$etiquetas[$columna]}: {$valorAntes} → {$valorDespues}";
+        }
+        if ($detalle) {
+            $this->registrarHistorial(
+                "Actualización del usuario {$usuario->Username}: " . implode('; ', $detalle),
+                $data['origen'] ?? null
+            );
+        }
+
         // Si se editó desde el organigrama, regresa ahí con su departamento (el nuevo, si se cambió) abierto
         if (($data['origen'] ?? null) === 'organigrama') {
             return redirect()
@@ -144,5 +176,29 @@ class UsuarioController extends Controller
         }
 
         return redirect()->route('usuarios.index')->with('status', 'Usuario actualizado correctamente.');
+    }
+
+    /**
+     * Un renglón en historial_cambios por alta/edición de usuario (12-10, pedido del usuario; el legacy no lo hace).
+     *   - Usuario_ID: quién hizo el cambio (el que inició sesión).
+     *   - N_Empleado = 0: no es un cambio de un empleado (misma convención que Estimados y Razones Sociales).
+     *     Por eso en el historial del LEGACY no se ve (historial.php hace JOIN con personales); en DRRHH sí.
+     *   - Se marca si vino del organigrama, para saber desde dónde se hizo.
+     *   - Str::limit: corta a 255 caracteres por si la columna Cambio es VARCHAR(255) (un texto más largo
+     *     haría fallar el guardado en MySQL estricto).
+     */
+    private function registrarHistorial(string $cambio, ?string $origen): void
+    {
+        if ($origen === 'organigrama') {
+            $cambio .= ' [desde Organigrama]';
+        }
+
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => 0,
+            'Cambio' => Str::limit($cambio, 255, ''),
+            // Hora de México como el resto del historial (la app corre en UTC)
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
     }
 }
