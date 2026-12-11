@@ -940,6 +940,8 @@
                         <div class="detail-row"><span class="detail-label">Comisión:</span><span class="detail-value">{{ is_numeric($laboral->Comision) ? '$' . number_format($laboral->Comision, 2) : ($laboral->Comision ?: '—') }}</span></div>
                         <div class="detail-row"><span class="detail-label">KPI:</span><span class="detail-value">{{ is_numeric($laboral->KPI) ? '$' . number_format($laboral->KPI, 2) : ($laboral->KPI ?: '—') }}</span></div>
                         <div class="detail-row"><span class="detail-label">Horario:</span><span class="detail-value">{{ $laboral->Horario ?: '—' }}</span></div>
+                        {{-- Tipo_Pago: columna de DRRHH; NULL = empleado viejo o dado de alta desde el legacy --}}
+                        <div class="detail-row"><span class="detail-label">Tipo de Pago:</span><span class="detail-value">{{ $laboral->Tipo_Pago ?: 'Sin definir' }}</span></div>
                     </div>
                     <div style="display: flex;">
                         <a href="{{ route('empleados.laborales.edit', $laboral->N_Empleado) }}" class="btn-update-section">
