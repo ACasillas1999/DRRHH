@@ -155,6 +155,6 @@ class AsistenciaHelper
 
         $nombres = [1 => 'Lun', 2 => 'Mar', 3 => 'Mié', 4 => 'Jue', 5 => 'Vie', 6 => 'Sáb', 7 => 'Dom'];
 
-        return implode(', ', array_map(fn ($d) => $nombres[$d] ?? (string) $d, $dias));
+        return implode(', ', array_map(fn($d) => $nombres[$d] ?? (string) $d, $dias));
     }
 }

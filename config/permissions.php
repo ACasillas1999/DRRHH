@@ -32,7 +32,9 @@ return [
         'roles'            => ['label' => 'Roles y Permisos',   'desc' => 'Crear roles y configurar sus permisos'],
     ],
     'actions' => [
-        'incapacidades_subir' => ['label' => 'Subir incapacidades', 'desc' => 'Subir el documento de una incapacidad desde el expediente'],
-        'incidencias_editar'  => ['label' => 'Editar incidencias',  'desc' => 'Justificar o editar una asistencia y desactivar incidencias'],
+        'incapacidades_subir'   => ['label' => 'Subir incapacidades',   'desc' => 'Subir el documento de una incapacidad desde el expediente'],
+        'incidencias_editar'    => ['label' => 'Editar incidencias',    'desc' => 'Sincronizar checadas y desactivar incidencias del historial'],
+        'incidencias_solicitar' => ['label' => 'Solicitar incidencias', 'desc' => 'Enviar solicitudes para justificar o cambiar el estado de una asistencia'],
+        'incidencias_aprobar'   => ['label' => 'Aprobar incidencias',   'desc' => 'Aprobar o rechazar solicitudes de incidencias (RH / Admin)'],
     ],
 ];

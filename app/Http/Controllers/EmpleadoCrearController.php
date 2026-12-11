@@ -17,6 +17,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class EmpleadoCrearController extends Controller
 {
@@ -87,6 +88,8 @@ class EmpleadoCrearController extends Controller
             'Salario_Diario_Neto' => ['nullable', 'numeric'],
             'Sueldo_Neto' => ['required', 'string', 'max:255'],
             'Horario' => ['required', 'string', 'max:100'],
+            // Tipo de pago: obligatorio y solo Semanal/Quincenal (columna de DRRHH, el legacy no lo pide)
+            'Tipo_Pago' => ['required', Rule::in(LaboralEmpleado::TIPOS_PAGO)],
             // KPI y Comisión: texto opcional; hasta 255 porque hay valores largos ("$500 PESOS LOS DIAS 15 A MES VENCIDO...")
             'KPI' => ['nullable', 'string', 'max:255'],
             'Comision' => ['nullable', 'string', 'max:255'],
@@ -96,7 +99,7 @@ class EmpleadoCrearController extends Controller
 
             'fecha_ingreso' => ['required', 'date'],
             'Tipo_de_Contrato' => ['required', 'in:Determinado,Indeterminado'],
-        ]);
+        ], LaboralEmpleado::mensajesTipoPago());
 
         DB::transaction(function () use ($data) {
             $nEmpleado = $data['N_Empleado'];
@@ -137,6 +140,7 @@ class EmpleadoCrearController extends Controller
                 'Salario_Diario_Neto' => $data['Salario_Diario_Neto'] ?? 0,
                 'Sueldo_Neto' => $data['Sueldo_Neto'] ?? 0,
                 'Horario' => $data['Horario'] ?? '',
+                'Tipo_Pago' => $data['Tipo_Pago'],
                 'Estatus' => 'ACTIVO',
                 'KPI' => $data['KPI'] ?? 0,
                 'Comision' => $data['Comision'] ?? 0,

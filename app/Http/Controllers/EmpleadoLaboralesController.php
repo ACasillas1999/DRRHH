@@ -10,6 +10,7 @@ use App\Models\Ubicacion;
 use App\Support\AsistenciaHelper;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class EmpleadoLaboralesController extends Controller
 {
@@ -29,7 +30,12 @@ class EmpleadoLaboralesController extends Controller
             : null;
 
         return view('empleados.editar-laborales', compact(
-            'laboral', 'puestos', 'departamentos', 'ubicaciones', 'diasLaborales', 'horaEntradaSabado'
+            'laboral',
+            'puestos',
+            'departamentos',
+            'ubicaciones',
+            'diasLaborales',
+            'horaEntradaSabado'
         ));
     }
 
@@ -52,13 +58,15 @@ class EmpleadoLaboralesController extends Controller
             'Comision' => ['nullable', 'string', 'max:255'],
             'KPI' => ['nullable', 'string', 'max:255'],
             'Horario' => ['nullable', 'string', 'max:100'],
+            // Tipo de pago: obligatorio y solo Semanal/Quincenal (columna de DRRHH; se guarda con el update de abajo)
+            'Tipo_Pago' => ['required', Rule::in(LaboralEmpleado::TIPOS_PAGO)],
             'Telefono_Empresarial' => ['nullable', 'string', 'max:30'],
             'Extension' => ['nullable', 'string', 'max:30'],
             'Correo_Empresarial' => ['nullable', 'email', 'max:150'],
             'dias_laborales' => ['nullable', 'array'],
             'dias_laborales.*' => ['integer', 'between:1,7'],
             'hora_entrada_sabado' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
-        ]);
+        ], LaboralEmpleado::mensajesTipoPago());
 
         // Extraer campos propios de DRRHH (no existen en laborales_empleado del legacy)
         $diasSeleccionados = $data['dias_laborales'] ?? null;

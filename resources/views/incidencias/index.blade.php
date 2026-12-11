@@ -38,6 +38,16 @@
             </svg>
             Conciliación del Checador
         </button>
+        <button class="tab-btn" onclick="switchTab('solicitudes-tab', this)">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 11l3 3L22 4"></path>
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+            </svg>
+            Solicitudes
+            @if(($pendingSolicitudesCount ?? 0) > 0)
+                <span class="tab-badge-pending" id="tab-pending-count">{{ $pendingSolicitudesCount }}</span>
+            @endif
+        </button>
         <button class="tab-btn" onclick="switchTab('historial-tab', this)">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="8" y1="6" x2="21" y2="6"></line>
@@ -322,14 +332,15 @@
                                 <td style="font-size: 0.8rem; white-space: nowrap;">{{ $row['horario'] }}</td>
                                 @foreach($matrixDates as $dateStr)
                                     @php 
-                                        $dayData = $row['days'][$dateStr] ?? ['code' => '', 'p_checada' => '—', 'u_checada' => '—', 'justificacion' => '', 'id_incidencia' => null];
+                                        $dayData = $row['days'][$dateStr] ?? ['code' => '', 'p_checada' => '—', 'u_checada' => '—', 'justificacion' => '', 'id_incidencia' => null, 'pending_solicitud' => null];
                                         $code = is_array($dayData) ? ($dayData['code'] ?? '') : $dayData;
                                         $pChecada = is_array($dayData) ? ($dayData['p_checada'] ?? '—') : '—';
                                         $uChecada = is_array($dayData) ? ($dayData['u_checada'] ?? '—') : '—';
                                         $justificacion = is_array($dayData) ? ($dayData['justificacion'] ?? '') : '';
                                         $idIncidencia = is_array($dayData) ? ($dayData['id_incidencia'] ?? null) : null;
+                                        $pendingSol = is_array($dayData) ? ($dayData['pending_solicitud'] ?? null) : null;
                                     @endphp
-                                    <td class="text-center matrix-cell-code" 
+                                    <td class="text-center matrix-cell-code {{ $pendingSol ? 'has-pending-solicitud' : '' }}" 
                                         data-emp="{{ $row['n_empleado'] }}"
                                         data-name="{{ addslashes($row['nombre']) }}"
                                         data-sucursal="{{ addslashes($row['sucursal']) }}"
@@ -340,8 +351,9 @@
                                         data-uchecada="{{ $uChecada }}"
                                         data-justificacion="{{ addslashes($justificacion) }}"
                                         data-incidencia-id="{{ $idIncidencia }}"
+                                        data-pending-solicitud="{{ $pendingSol ? e(json_encode($pendingSol)) : '' }}"
                                         onclick="openMatrixCellModal(this)"
-                                        title="Ver detalle de {{ $row['nombre'] }} - {{ \Carbon\Carbon::parse($dateStr)->format('d/m/Y') }}">
+                                        title="Ver detalle de {{ $row['nombre'] }} - {{ \Carbon\Carbon::parse($dateStr)->format('d/m/Y') }}{{ $pendingSol ? ' (Solicitud pendiente: ' . $pendingSol['tipo_solicitado'] . ')' : '' }}">
                                         @if($code === 'A')
                                             <span class="matrix-badge m-asistencia" title="A tiempo / Asistencia">A</span>
                                         @elseif($code === 'R')
@@ -357,6 +369,9 @@
                                         @elseif($code === 'D')
                                             <span class="matrix-badge m-descanso" title="Día de descanso">D</span>
                                         @endif
+                                        @if($pendingSol)
+                                            <span class="pending-dot" title="Solicitud pendiente: {{ $pendingSol['tipo_solicitado'] }}"></span>
+                                        @endif
                                     </td>
                                 @endforeach
                             </tr>
@@ -365,6 +380,126 @@
                                 <td colspan="{{ 6 + count($matrixDates) }}" class="no-records-row">No hay registros que coincidan con los filtros establecidos.</td>
                             </tr>
                         @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- PESTAÑA: SOLICITUDES DE INCIDENCIAS (VISTO BUENO RH/ADMIN) -->
+    <div id="solicitudes-tab" class="tab-content">
+        <div class="table-container-card">
+            <div class="table-header-toolbar flex-between">
+                <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                    <h3 class="table-toolbar-title" style="margin-right: 0.5rem;">Solicitudes de Incidencias</h3>
+                    <button type="button" class="sol-filter-pill active" data-status="PENDIENTE" onclick="filterSolicitudesStatus('PENDIENTE', this)">
+                        Pendientes ({{ $pendingSolicitudesCount ?? 0 }})
+                    </button>
+                    <button type="button" class="sol-filter-pill" data-status="APROBADA" onclick="filterSolicitudesStatus('APROBADA', this)">
+                        Aprobadas
+                    </button>
+                    <button type="button" class="sol-filter-pill" data-status="RECHAZADA" onclick="filterSolicitudesStatus('RECHAZADA', this)">
+                        Rechazadas
+                    </button>
+                    <button type="button" class="sol-filter-pill" data-status="ALL" onclick="filterSolicitudesStatus('ALL', this)">
+                        Todas
+                    </button>
+                </div>
+                <div class="search-input-box compact">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="search-icon">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <input type="text" id="solicitudesSearch" onkeyup="applySolicitudesFilter()" placeholder="Buscar empleado, solicitante, motivo...">
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="premium-table" id="solicitudesTable">
+                    <thead>
+                        <tr>
+                            <th>Empleado</th>
+                            <th>Fecha</th>
+                            <th>Cambio Solicitado</th>
+                            <th>Justificación / Motivo</th>
+                            <th>Solicitado por</th>
+                            <th>Estatus / Revisión</th>
+                            <th>Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($solicitudes ?? [] as $sol)
+                            <tr class="solicitud-row" data-status="{{ $sol->Estatus }}" id="solicitud-row-{{ $sol->id }}">
+                                <td>
+                                    <div class="font-semibold">#{{ $sol->N_Empleado }} — {{ $sol->personal->Nombre_Completo ?? 'Empleado #' . $sol->N_Empleado }}</div>
+                                    <div style="font-size: 0.75rem; color: var(--text-muted);">
+                                        {{ $sol->personal->laboral->puesto->Nombre_Puesto ?? '—' }} · {{ $sol->personal->laboral->Fisica ?? '—' }}
+                                    </div>
+                                </td>
+                                <td style="white-space: nowrap;">{{ \Carbon\Carbon::parse($sol->Fecha)->format('d/m/Y') }}</td>
+                                <td style="white-space: nowrap;">
+                                    <span style="font-size: 0.78rem; color: var(--text-muted);">{{ $sol->Tipo_Anterior ?: 'Sin registro' }}</span>
+                                    <span style="margin: 0 0.25rem; color: var(--text-muted);">→</span>
+                                    <span class="event-type-pill @if($sol->Tipo_Solicitado === 'Retardo') pill-retardo @elseif($sol->Tipo_Solicitado === 'Falta') pill-falta @elseif($sol->Tipo_Solicitado === 'Asistencia') pill-asistencia @else pill-justificado @endif">
+                                        {{ $sol->Tipo_Solicitado }}
+                                    </span>
+                                </td>
+                                <td style="max-width: 280px; font-size: 0.82rem; line-height: 1.35;">{{ $sol->Justificacion }}</td>
+                                <td style="font-size: 0.8rem;">
+                                    <div class="font-semibold">{{ $sol->Solicitado_Nombre ?: 'Usuario' }}</div>
+                                    <div style="font-size: 0.72rem; color: var(--text-muted);">
+                                        {{ $sol->Solicitado_Rol ? $sol->Solicitado_Rol . ' · ' : '' }}{{ $sol->created_at ? $sol->created_at->timezone('America/Mexico_City')->format('d/m/Y H:i') : '—' }}
+                                    </div>
+                                </td>
+                                <td>
+                                    @if($sol->Estatus === 'PENDIENTE')
+                                        <span class="status-badge badge-pending-req">⏳ Pendiente</span>
+                                    @elseif($sol->Estatus === 'APROBADA')
+                                        <span class="status-badge badge-ontime">✓ Aprobada</span>
+                                        <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">
+                                            Por {{ $sol->Revisado_Nombre ?: 'RH/Admin' }}
+                                            @if($sol->Fecha_Revision) · {{ $sol->Fecha_Revision->format('d/m/Y H:i') }} @endif
+                                        </div>
+                                    @else
+                                        <span class="status-badge badge-falta">✕ Rechazada</span>
+                                        <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">
+                                            Por {{ $sol->Revisado_Nombre ?: 'RH/Admin' }}
+                                            @if($sol->Fecha_Revision) · {{ $sol->Fecha_Revision->format('d/m/Y H:i') }} @endif
+                                        </div>
+                                        @if($sol->Comentario_Revision)
+                                            <div style="font-size: 0.74rem; color: var(--baja); margin-top: 0.2rem; font-style: italic;">
+                                                "{{ $sol->Comentario_Revision }}"
+                                            </div>
+                                        @endif
+                                    @endif
+                                </td>
+                                <td style="white-space: nowrap;">
+                                    @if($sol->Estatus === 'PENDIENTE')
+                                        @can('actions.incidencias_aprobar')
+                                            <div style="display: flex; gap: 0.4rem;">
+                                                <button type="button" class="btn-action-approve" onclick="approveSolicitud({{ $sol->id }}, this)">
+                                                    Aprobar
+                                                </button>
+                                                <button type="button" class="btn-action-delete" onclick="openRejectSolicitudModal({{ $sol->id }})">
+                                                    Rechazar
+                                                </button>
+                                            </div>
+                                        @else
+                                            <span style="font-size: 0.75rem; color: var(--text-muted);">En espera de RH/Admin</span>
+                                        @endcan
+                                    @else
+                                        <span style="color: var(--text-muted);">—</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr class="solicitudes-empty-default">
+                                <td colspan="7" class="no-records-row">No hay solicitudes de incidencias registradas.</td>
+                            </tr>
+                        @endforelse
+                        <tr id="solicitudes-empty-filtered" class="hidden">
+                            <td colspan="7" class="no-records-row">No hay solicitudes que coincidan con el filtro seleccionado.</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
@@ -538,13 +673,33 @@
                 <span style="font-size: 0.725rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">Justificación registrada</span>
                 <p id="md-justification-view-text" style="font-size: 0.85rem; color: var(--text-main); margin-top: 0.25rem; font-style: italic; background-color: rgba(0, 0, 0, 0.02); padding: 0.5rem; border-radius: 6px; border: 1px dashed var(--border-color);"></p>
             </div>
+
+            <!-- Solicitud pendiente de visto bueno (visible si existe una para este día) -->
+            <div id="md-pending-section" style="margin-top: 0.75rem; background-color: rgba(217, 119, 6, 0.08); border: 1px solid rgba(217, 119, 6, 0.35); border-radius: 10px; padding: 0.85rem; display: none;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem;">
+                    <span style="font-size: 0.75rem; font-weight: 700; color: #b45309; text-transform: uppercase;">⏳ Solicitud pendiente de visto bueno</span>
+                    <span id="md-pending-tipo" class="event-type-pill pill-retardo">---</span>
+                </div>
+                <p id="md-pending-justificacion" style="font-size: 0.84rem; color: var(--text-main); margin: 0.25rem 0; line-height: 1.4;"></p>
+                <div id="md-pending-meta" style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.35rem;"></div>
+                @can('actions.incidencias_aprobar')
+                    <div style="display: flex; gap: 0.5rem; margin-top: 0.75rem;">
+                        <button type="button" class="btn-action-approve" onclick="approveCurrentModalSolicitud(this)" style="padding: 0.45rem 0.9rem; font-size: 0.8rem;">
+                            ✓ Aprobar y Aplicar
+                        </button>
+                        <button type="button" class="btn-action-delete" onclick="rejectCurrentModalSolicitud()" style="padding: 0.45rem 0.9rem; font-size: 0.8rem;">
+                            ✕ Rechazar
+                        </button>
+                    </div>
+                @endcan
+            </div>
         </div>
         <div class="modal-footer">
             <div style="display: flex; justify-content: space-between; width: 100%; align-items: center; gap: 1rem;">
                 <div>
-                    @can('actions.incidencias_editar')
-                    <button type="button" class="btn-primary-action" onclick="openMatrixEditFromDetail()" style="padding: 0.5rem 1rem; font-size: 0.85rem; height: auto;">
-                        Justificar / Editar
+                    @can('actions.incidencias_solicitar')
+                    <button type="button" id="md-btn-solicitar" class="btn-primary-action" onclick="openMatrixEditFromDetail()" style="padding: 0.5rem 1rem; font-size: 0.85rem; height: auto;">
+                        Solicitar cambio / Justificar
                     </button>
                     @endcan
                 </div>
@@ -554,18 +709,22 @@
     </div>
 </div>
 
-@can('actions.incidencias_editar')
-<!-- MODAL PARA EDITAR/JUSTIFICAR ASISTENCIA DESDE LA MATRIZ -->
+@can('actions.incidencias_solicitar')
+<!-- MODAL PARA SOLICITAR CAMBIO/JUSTIFICACIÓN DE ASISTENCIA -->
 <div id="matrixEditModal" class="modal-overlay hidden">
     <div class="modal-content card animate-fade-in" style="max-width: 480px;">
         <div class="modal-header">
-            <h4>Justificar / Editar Asistencia</h4>
+            <h4>Solicitar Cambio / Justificación</h4>
             <button type="button" class="btn-close-modal" onclick="closeMatrixEditModal()">&times;</button>
         </div>
         <div class="modal-body">
-            <div style="border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem; margin-bottom: 0.75rem;">
+            <div style="border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem; margin-bottom: 0.25rem;">
                 <h5 id="me-emp-name" style="font-size: 0.95rem; font-weight: 700; margin: 0; color: var(--text-main);">---</h5>
                 <p id="me-emp-meta" style="font-size: 0.8rem; color: var(--text-muted); margin: 0.15rem 0 0 0;">Fecha: ---</p>
+            </div>
+
+            <div style="background-color: rgba(217, 119, 6, 0.08); border: 1px solid rgba(217, 119, 6, 0.25); color: #92400e; padding: 0.6rem 0.75rem; border-radius: 8px; font-size: 0.78rem; line-height: 1.35;">
+                Esta solicitud se enviará a revisión y <strong>solo se aplicará cuando RH o Admin le dé el visto bueno</strong>.
             </div>
             
             <input type="hidden" id="me-edit-emp">
@@ -573,7 +732,7 @@
             
             <div style="display: flex; flex-direction: column; gap: 0.75rem;">
                 <div>
-                    <label for="me-edit-tipo" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Cambiar Estado:</label>
+                    <label for="me-edit-tipo" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Estado solicitado:</label>
                     <select id="me-edit-tipo" class="form-control" style="width: 100%; margin-top: 0.25rem; padding: 0.45rem; border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-card); color: var(--text-main);">
                         <option value="Asistencia">Asistencia</option>
                         <option value="Retardo">Retardo</option>
@@ -582,16 +741,42 @@
                     </select>
                 </div>
                 <div>
-                    <label for="me-edit-justificacion-text" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Justificación / Comentario:</label>
+                    <label for="me-edit-justificacion-text" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Justificación / Motivo (obligatorio):</label>
                     <textarea id="me-edit-justificacion-text" class="form-control" rows="3" style="width: 100%; margin-top: 0.25rem; padding: 0.45rem; border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-card); color: var(--text-main); font-family: inherit;" placeholder="Ej. Presentó justificante médico o aviso de retraso..."></textarea>
+                    <span class="error-msg-modal hidden" id="me-justificacion-error">La justificación debe tener al menos 4 caracteres.</span>
                 </div>
             </div>
         </div>
         <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 0.5rem;">
             <button type="button" class="btn-secondary" onclick="closeMatrixEditModal()">Cancelar</button>
             <button type="button" class="btn-primary-action" onclick="saveMatrixJustification(this)" style="height: auto; padding: 0.55rem 1.25rem;">
-                Guardar Cambios
+                Enviar Solicitud
             </button>
+        </div>
+    </div>
+</div>
+@endcan
+
+@can('actions.incidencias_aprobar')
+<!-- MODAL PARA RECHAZAR SOLICITUD DE INCIDENCIA -->
+<div id="rejectSolicitudModal" class="modal-overlay hidden">
+    <div class="modal-content card animate-fade-in">
+        <div class="modal-header">
+            <h4>Rechazar Solicitud de Incidencia</h4>
+            <button type="button" class="btn-close-modal" onclick="closeRejectSolicitudModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p class="modal-desc">Indica el motivo del rechazo. La incidencia original del empleado permanecerá sin cambios.</p>
+            <input type="hidden" id="reject-solicitud-id">
+            <div class="form-group-modal">
+                <label for="reject-solicitud-reason">Motivo de rechazo (obligatorio):</label>
+                <textarea id="reject-solicitud-reason" rows="3" placeholder="Ej. No cuenta con comprobante o el aviso fue fuera de tiempo..." class="form-control-modal"></textarea>
+                <span class="error-msg-modal hidden" id="reject-solicitud-error">El motivo debe tener al menos 4 caracteres.</span>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary" onclick="closeRejectSolicitudModal()">Cancelar</button>
+            <button type="button" class="btn-danger" id="btn-confirm-reject-solicitud" onclick="submitRejectSolicitud(this)">Confirmar Rechazo</button>
         </div>
     </div>
 </div>
@@ -679,9 +864,95 @@
     }
 
     .matrix-cell-code {
+        position: relative;
         padding: 0.35rem 0.25rem !important;
         cursor: pointer;
         transition: background-color var(--transition-speed) ease;
+    }
+
+    .matrix-cell-code.has-pending-solicitud {
+        background-color: rgba(245, 158, 11, 0.12);
+    }
+
+    .pending-dot {
+        position: absolute;
+        top: 3px;
+        right: 3px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background-color: #f59e0b;
+        box-shadow: 0 0 0 2px var(--bg-card);
+    }
+
+    .tab-badge-pending {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 9999px;
+        background-color: #f59e0b;
+        color: #ffffff;
+        font-size: 0.72rem;
+        font-weight: 700;
+        line-height: 1;
+    }
+
+    .sol-filter-pill {
+        background-color: var(--bg-page);
+        border: 1px solid var(--border-color);
+        color: var(--text-muted);
+        border-radius: 9999px;
+        padding: 0.3rem 0.75rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all var(--transition-speed) ease;
+    }
+
+    .sol-filter-pill:hover {
+        border-color: var(--primary);
+        color: var(--primary);
+    }
+
+    .sol-filter-pill.active {
+        background-color: var(--primary);
+        border-color: var(--primary);
+        color: #ffffff;
+    }
+
+    .badge-pending-req {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.25rem 0.65rem;
+        border-radius: 9999px;
+        font-size: 0.725rem;
+        font-weight: 700;
+        background-color: rgba(245, 158, 11, 0.14);
+        color: #b45309;
+        border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+
+    .btn-action-approve {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0.35rem 0.65rem;
+        font-size: 0.725rem;
+        font-weight: 600;
+        border-radius: 6px;
+        cursor: pointer;
+        background-color: rgba(22, 163, 74, 0.1);
+        color: var(--activo);
+        border: 1px solid rgba(22, 163, 74, 0.25);
+        transition: all var(--transition-speed) ease;
+    }
+
+    .btn-action-approve:hover {
+        background-color: var(--activo);
+        color: #ffffff;
     }
 
     .matrix-cell-code:hover {
@@ -1401,8 +1672,10 @@
 @push('scripts')
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
-    // Lo calcula el servidor: si el rol no tiene "Editar incidencias" no se dibujan los botones de guardar/justificar
+    // Lo calcula el servidor según los permisos del rol
     const PUEDE_EDITAR_INCIDENCIAS = @json(auth()->user()->can('actions.incidencias_editar'));
+    const PUEDE_SOLICITAR_INCIDENCIAS = @json(auth()->user()->can('actions.incidencias_solicitar'));
+    const PUEDE_APROBAR_INCIDENCIAS = @json(auth()->user()->can('actions.incidencias_aprobar'));
     const HIKCENTRAL_CONFIGURED = @json(!empty($hikCentralConfigured));
     const HOY_MX = @json(now('America/Mexico_City')->toDateString());
     window.hikMatchedEmpSet = null;
@@ -1815,22 +2088,30 @@
             }
 
             let actionHtml = '—';
+            const safeEmpName = (row.nombre || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
             
-            // Si tiene sugerencia de incidencia y no está guardada previamente
-            if (row.sugiere_incidencia && !row.id_incidencia_guardada && PUEDE_EDITAR_INCIDENCIAS) {
+            // Si ya tiene una solicitud pendiente de visto bueno
+            if (row.solicitud_pendiente) {
+                actionHtml = `<span class="badge-pending-req" title="Solicitado por ${row.solicitud_pendiente.solicitado_nombre}: ${(row.solicitud_pendiente.justificacion || '').replace(/"/g, '&quot;')}">⏳ Pendiente (${row.solicitud_pendiente.tipo_solicitado})</span>`;
+            } else if (row.sugiere_incidencia && !row.id_incidencia_guardada && PUEDE_SOLICITAR_INCIDENCIAS) {
                 const btnClass = row.sugiere_incidencia === 'Retardo' ? 'btn-action-retardo' : 'btn-action-falta';
                 actionHtml = `
                     <div style="display: flex; gap: 0.4rem;" id="action-cell-${row.n_empleado}">
-                        <button type="button" class="${btnClass}" onclick="logIncidence(${row.n_empleado}, '${fecha}', '${row.sugiere_incidencia}', this)">
-                            Guardar ${row.sugiere_incidencia}
+                        <button type="button" class="${btnClass}" onclick="openRequestModalFromConciliation(${row.n_empleado}, '${safeEmpName}', '${fecha}', '${row.sugiere_incidencia}')">
+                            Solicitar ${row.sugiere_incidencia}
                         </button>
-                        <button type="button" class="btn-action-justificado" onclick="logIncidence(${row.n_empleado}, '${fecha}', 'Justificado', this)">
+                        <button type="button" class="btn-action-justificado" onclick="openRequestModalFromConciliation(${row.n_empleado}, '${safeEmpName}', '${fecha}', 'Justificado')">
                             Justificar
                         </button>
                     </div>
                 `;
             } else if (row.id_incidencia_guardada) {
-                actionHtml = `<span class="badge-logged">Registrada (BD)</span>`;
+                const justBtn = PUEDE_SOLICITAR_INCIDENCIAS
+                    ? ` <button type="button" class="btn-action-justificado" onclick="openRequestModalFromConciliation(${row.n_empleado}, '${safeEmpName}', '${fecha}', 'Justificado')">Solicitar cambio</button>`
+                    : '';
+                actionHtml = `<div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;"><span class="badge-logged">Registrada (BD)</span>${justBtn}</div>`;
+            } else if (PUEDE_SOLICITAR_INCIDENCIAS) {
+                actionHtml = `<button type="button" class="btn-action-justificado" onclick="openRequestModalFromConciliation(${row.n_empleado}, '${safeEmpName}', '${fecha}', 'Justificado')">Solicitar cambio</button>`;
             }
 
             const puertaSub = row.puerta_checada
@@ -1859,53 +2140,27 @@
         tbody.innerHTML = html;
     }
 
-    // Registrar incidencia via AJAX
-    function logIncidence(nEmpleado, fecha, tipoIncidencia, btnEl) {
-        btnEl.disabled = true;
-        btnEl.textContent = '...';
+    // Abrir modal de solicitud desde Conciliación (para ingresar motivo obligatorio)
+    function openRequestModalFromConciliation(nEmpleado, empName, fechaStr, tipoSugerido) {
+        const nameEl = document.getElementById('me-emp-name');
+        if (nameEl) nameEl.textContent = empName;
 
-        fetch(`{{ route('incidencias.guardar') }}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': '{{ csrf_token() }}'
-            },
-            body: JSON.stringify({
-                n_empleado: nEmpleado,
-                fecha: fecha,
-                tipo_incidencia: tipoIncidencia
-            })
-        })
-        .then(response => {
-            if (!response.ok) throw new Error('Error al registrar');
-            return response.json();
-        })
-        .then(data => {
-            if (data.success) {
-                // Actualizar interfaz en tiempo real
-                const actionCell = document.getElementById(`action-cell-${nEmpleado}`);
-                if (actionCell) {
-                    actionCell.parentNode.innerHTML = `<span class="badge-logged">Registrada (BD)</span>`;
-                }
+        const metaEl = document.getElementById('me-emp-meta');
+        if (metaEl) {
+            const parts = fechaStr.split('-');
+            const formattedDate = (parts.length === 3) ? `${parts[2]}/${parts[1]}/${parts[0]}` : fechaStr;
+            metaEl.textContent = `Fecha: ${formattedDate} | # EMP: ${nEmpleado}`;
+        }
 
-                // Cambiar el badge de estado
-                const statusBadge = document.getElementById(`status-badge-${nEmpleado}`);
-                if (statusBadge) {
-                    statusBadge.className = `status-badge ${tipoIncidencia === 'Retardo' ? 'badge-retardo' : (tipoIncidencia === 'Falta' ? 'badge-falta' : 'badge-off')}`;
-                    statusBadge.textContent = tipoIncidencia;
-                }
-            } else {
-                alert('No se pudo guardar la incidencia.');
-                btnEl.disabled = false;
-                btnEl.textContent = 'Guardar';
-            }
-        })
-        .catch(error => {
-            console.error(error);
-            alert('Error de conexión al registrar la incidencia.');
-            btnEl.disabled = false;
-            btnEl.textContent = 'Guardar';
-        });
+        document.getElementById('me-edit-emp').value = nEmpleado;
+        document.getElementById('me-edit-fecha').value = fechaStr;
+        document.getElementById('me-edit-tipo').value = tipoSugerido || 'Justificado';
+        document.getElementById('me-edit-justificacion-text').value = '';
+        const errEl = document.getElementById('me-justificacion-error');
+        if (errEl) errEl.classList.add('hidden');
+
+        const editModal = document.getElementById('matrixEditModal');
+        if (editModal) editModal.classList.remove('hidden');
     }
 
     // Filtrar tabla conciliación localmente en tiempo real
@@ -2038,21 +2293,25 @@
     function filterMatrixTable() {
         matrixCurrentPage = 1;
         applyMatrixTableView();
+        applySolicitudesFilter();
     }
 
     function sortMatrixTable(columnIndex, esNumerico) {
         sortTable('matrixGridTable', columnIndex, esNumerico);
         applyMatrixTableView();
+        applySolicitudesFilter();
     }
 
     function matrixChangePageSize() {
         matrixCurrentPage = 1;
         applyMatrixTableView();
+        applySolicitudesFilter();
     }
 
     function matrixChangePage(delta) {
         matrixCurrentPage += delta;
         applyMatrixTableView();
+        applySolicitudesFilter();
     }
 
     function applyMatrixTableView() {
@@ -2242,13 +2501,38 @@
             }
         }
 
-        // Guardar referencia en variable global para la edición
+        // Cargar solicitud pendiente si existe en esta celda
+        let pendingSol = null;
+        const pendingAttr = cellEl.getAttribute('data-pending-solicitud');
+        if (pendingAttr) {
+            try { pendingSol = JSON.parse(pendingAttr); } catch (e) { pendingSol = null; }
+        }
+
+        const pendingSection = document.getElementById('md-pending-section');
+        const btnSolicitar = document.getElementById('md-btn-solicitar');
+        if (pendingSection) {
+            if (pendingSol) {
+                document.getElementById('md-pending-tipo').textContent = `Solicita: ${pendingSol.tipo_solicitado}`;
+                document.getElementById('md-pending-justificacion').textContent = pendingSol.justificacion || '';
+                const rolTxt = pendingSol.solicitado_rol ? ` (${pendingSol.solicitado_rol})` : '';
+                const fechaTxt = pendingSol.created_at ? ` · ${pendingSol.created_at}` : '';
+                document.getElementById('md-pending-meta').textContent = `Solicitado por ${pendingSol.solicitado_nombre}${rolTxt}${fechaTxt}`;
+                pendingSection.style.display = 'block';
+                if (btnSolicitar) btnSolicitar.style.display = 'none';
+            } else {
+                pendingSection.style.display = 'none';
+                if (btnSolicitar) btnSolicitar.style.display = '';
+            }
+        }
+
+        // Guardar referencia en variable global para la edición / aprobación
         window.currentCellData = {
             nEmp: nEmp,
             empName: empName,
             fechaStr: fechaStr,
             code: code,
-            justificacion: justificacion
+            justificacion: justificacion,
+            pendingSol: pendingSol
         };
 
         document.getElementById('matrixDetailModal').classList.remove('hidden');
@@ -2340,15 +2624,23 @@
         const fecha = document.getElementById('me-edit-fecha').value;
         const tipoIncidencia = document.getElementById('me-edit-tipo').value;
         const justificacion = document.getElementById('me-edit-justificacion-text').value.trim();
+        const errEl = document.getElementById('me-justificacion-error');
+
+        if (justificacion.length < 4) {
+            if (errEl) errEl.classList.remove('hidden');
+            return;
+        }
+        if (errEl) errEl.classList.add('hidden');
 
         btnEl.disabled = true;
         const originalText = btnEl.textContent;
-        btnEl.textContent = 'Guardando...';
+        btnEl.textContent = 'Enviando...';
 
         fetch(`{{ route('incidencias.guardar') }}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                'Accept': 'application/json',
                 'X-CSRF-TOKEN': '{{ csrf_token() }}'
             },
             body: JSON.stringify({
@@ -2358,27 +2650,164 @@
                 justificacion: justificacion
             })
         })
-        .then(response => {
-            if (!response.ok) throw new Error('Error al guardar');
-            return response.json();
+        .then(async response => {
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const msg = payload.error
+                    || (payload.errors ? Object.values(payload.errors).flat()[0] : null)
+                    || 'No se pudo enviar la solicitud.';
+                throw new Error(msg);
+            }
+            return payload;
         })
         .then(data => {
             if (data.success) {
                 closeMatrixEditModal();
-                // Recargar la página conservando los filtros actuales de la URL
+                alert(data.message || 'Solicitud enviada. Queda pendiente de visto bueno por RH o Admin.');
                 location.reload();
             } else {
-                alert('No se pudo guardar la justificación.');
+                alert(data.error || 'No se pudo enviar la solicitud.');
                 btnEl.disabled = false;
                 btnEl.textContent = originalText;
             }
         })
         .catch(error => {
             console.error(error);
-            alert('Error de conexión al guardar.');
+            alert(error.message || 'Error de conexión al enviar la solicitud.');
             btnEl.disabled = false;
             btnEl.textContent = originalText;
         });
+    }
+
+    // --- BANDEJA DE SOLICITUDES (FILTRO, APROBACIÓN Y RECHAZO) ---
+    let currentSolicitudesStatusFilter = 'PENDIENTE';
+
+    function filterSolicitudesStatus(status, btnEl) {
+        currentSolicitudesStatusFilter = status;
+        document.querySelectorAll('.sol-filter-pill').forEach(b => b.classList.remove('active'));
+        if (btnEl) btnEl.classList.add('active');
+        applySolicitudesFilter();
+    }
+
+    function applySolicitudesFilter() {
+        const searchInput = (document.getElementById('solicitudesSearch')?.value || '').toLowerCase().trim();
+        const rows = document.querySelectorAll('#solicitudesTable tbody tr.solicitud-row');
+        let visibleCount = 0;
+
+        rows.forEach(row => {
+            const rowStatus = row.getAttribute('data-status') || '';
+            const statusOk = currentSolicitudesStatusFilter === 'ALL' || rowStatus === currentSolicitudesStatusFilter;
+            const textOk = searchInput === '' || (row.textContent || '').toLowerCase().includes(searchInput);
+            const show = statusOk && textOk;
+            row.style.display = show ? '' : 'none';
+            if (show) visibleCount++;
+        });
+
+        const emptyFiltered = document.getElementById('solicitudes-empty-filtered');
+        if (emptyFiltered && rows.length > 0) {
+            emptyFiltered.classList.toggle('hidden', visibleCount > 0);
+        }
+    }
+
+    function approveSolicitud(id, btnEl) {
+        if (!confirm('¿Confirmas aprobar y aplicar esta incidencia?')) return;
+
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = 'Aprobando...';
+        }
+
+        fetch(`/incidencias/solicitudes/${id}/aprobar`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: JSON.stringify({})
+        })
+        .then(async res => {
+            const payload = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(payload.error || 'No se pudo aprobar la solicitud.');
+            return payload;
+        })
+        .then(() => {
+            location.reload();
+        })
+        .catch(err => {
+            alert(err.message || 'Error al aprobar la solicitud.');
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = 'Aprobar';
+            }
+        });
+    }
+
+    function openRejectSolicitudModal(id) {
+        document.getElementById('reject-solicitud-id').value = id;
+        document.getElementById('reject-solicitud-reason').value = '';
+        document.getElementById('reject-solicitud-error').classList.add('hidden');
+        document.getElementById('rejectSolicitudModal').classList.remove('hidden');
+    }
+
+    function closeRejectSolicitudModal() {
+        document.getElementById('rejectSolicitudModal').classList.add('hidden');
+    }
+
+    function submitRejectSolicitud(btnEl) {
+        const id = document.getElementById('reject-solicitud-id').value;
+        const reason = document.getElementById('reject-solicitud-reason').value.trim();
+        const errEl = document.getElementById('reject-solicitud-error');
+
+        if (reason.length < 4) {
+            errEl.classList.remove('hidden');
+            return;
+        }
+        errEl.classList.add('hidden');
+
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = 'Rechazando...';
+        }
+
+        fetch(`/incidencias/solicitudes/${id}/rechazar`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: JSON.stringify({ comentario_revision: reason })
+        })
+        .then(async res => {
+            const payload = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(payload.error || 'No se pudo rechazar la solicitud.');
+            return payload;
+        })
+        .then(() => {
+            closeRejectSolicitudModal();
+            location.reload();
+        })
+        .catch(err => {
+            alert(err.message || 'Error al rechazar la solicitud.');
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = 'Confirmar Rechazo';
+            }
+        });
+    }
+
+    function approveCurrentModalSolicitud(btnEl) {
+        const sol = window.currentCellData?.pendingSol;
+        if (!sol || !sol.id) return;
+        approveSolicitud(sol.id, btnEl);
+    }
+
+    function rejectCurrentModalSolicitud() {
+        const sol = window.currentCellData?.pendingSol;
+        if (!sol || !sol.id) return;
+        closeMatrixDetailModal();
+        openRejectSolicitudModal(sol.id);
     }
 
     // --- SINCRONIZACIÓN DINÁMICA DE LA MATRIZ CON HIKCENTRAL ---
@@ -2463,12 +2892,14 @@
                         if (info.justificacion) {
                             td.setAttribute('data-justificacion', info.justificacion);
                         }
-                        td.innerHTML = renderMatrixBadgeHtml(info.code || '');
+                        const hasPendingDot = td.classList.contains('has-pending-solicitud');
+                        td.innerHTML = renderMatrixBadgeHtml(info.code || '') + (hasPendingDot ? '<span class="pending-dot" title="Solicitud pendiente de visto bueno"></span>' : '');
                     }
                 });
             }
 
             applyMatrixTableView();
+        applySolicitudesFilter();
 
             if (pill) {
                 const matched = data.matched_count ?? 0;
@@ -2497,6 +2928,7 @@
             btn.click();
         }
         applyMatrixTableView();
+        applySolicitudesFilter();
 
         // Sincronizar Matriz dinámicamente con HikCentral al abrir la pantalla
         if (HIKCENTRAL_CONFIGURED) {

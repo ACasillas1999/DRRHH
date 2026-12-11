@@ -88,6 +88,8 @@
                         </select>
                     </div>
                     <div class="campo"><label>Horario</label><input type="text" name="Horario" value="{{ old('Horario', $laboral->Horario) }}"></div>
+                    {{-- Tipo de pago por empleado (columna solo de DRRHH). Vacío en empleados viejos: obliga a elegir al guardar --}}
+                    @include('empleados._tipo-pago', ['valorTipoPago' => $laboral->Tipo_Pago])
                     <div class="campo"><label>Salario Diario Bruto</label><input type="number" step="0.01" id="Salario_Diario" name="Salario_Diario" value="{{ old('Salario_Diario', $laboral->Salario_Diario) }}"></div>
                     {{-- type="text" en Sueldo, Sueldo Neto, Comisión y KPI como en el legacy: guardan texto ("N/A", "9000 LIBRES");
                          con type="number" el navegador los vaciaba y se guardaban como 0 --}}

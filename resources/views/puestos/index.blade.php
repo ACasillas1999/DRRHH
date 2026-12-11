@@ -595,34 +595,6 @@
         font-family: inherit;
         font-size: 0.85rem;
     }
-    /* Tipo de pago: radios en una fila; .campo label es block/mayúsculas, aquí se regresa a normal */
-    .opciones-pago { display: flex; gap: 1.25rem; }
-    .campo .opcion-pago {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4rem;
-        margin: 0;
-        font-size: 0.85rem;
-        font-weight: 500;
-        text-transform: none;
-        letter-spacing: normal;
-        color: var(--text-main);
-        cursor: pointer;
-    }
-    .opcion-pago input { margin: 0; cursor: pointer; }
-
-    /* Etiqueta del tipo de pago bajo el nombre del puesto */
-    .etiqueta-pago {
-        align-self: flex-start;
-        font-size: 0.7rem;
-        font-weight: 700;
-        padding: 0.15rem 0.5rem;
-        border-radius: 6px;
-        background-color: var(--primary-light);
-        color: var(--primary);
-    }
-    .etiqueta-pago.sin-definir { background-color: var(--border-color); color: var(--text-muted); }
-
     button.ver-link { background: none; border: none; padding: 0; font-family: inherit; }
 
     .errores { background-color: rgba(220, 38, 38, 0.1); border: 1px solid var(--baja); color: var(--baja); border-radius: 12px; padding: 1rem 1.25rem; font-size: 0.85rem; }
@@ -704,8 +676,6 @@
                             @foreach($puestosList as $p)
                                 <div class="item-puesto hidden" data-sub="{{ $s }}">
                                     <span class="item-puesto-nombre">{{ $p->Nombre_Puesto }}</span>
-                                    {{-- Tipo_Pago NULL = puesto viejo o creado desde el legacy, aún sin definir --}}
-                                    <span class="etiqueta-pago {{ $p->Tipo_Pago ? '' : 'sin-definir' }}">{{ $p->Tipo_Pago ? 'Pago ' . $p->Tipo_Pago : 'Pago sin definir' }}</span>
                                     @php
                                         // Cada renglón no vacío de la descripción es una función (igual que el legacy)
                                         $funciones = array_values(array_filter(
@@ -733,8 +703,7 @@
                                         <button type="button" class="ver-link" onclick="abrirModalPuesto(this)"
                                             data-url="{{ route('puestos.update', $p->ID) }}" data-id="{{ $p->ID }}"
                                             data-nombre="{{ $p->Nombre_Puesto }}" data-departamento="{{ $p->Departamento }}"
-                                            data-subdepartamento="{{ $p->SubDepartamento }}" data-descripcion="{{ $p->Descripcion }}"
-                                            data-tipo-pago="{{ $p->Tipo_Pago }}">Editar</button>
+                                            data-subdepartamento="{{ $p->SubDepartamento }}" data-descripcion="{{ $p->Descripcion }}">Editar</button>
                                         <form method="POST" action="{{ route('puestos.destroy', $p->ID) }}" data-confirm="¿Estás seguro de que deseas eliminar este puesto de trabajo?" data-confirm-ok="Eliminar" data-confirm-peligro style="display:inline;">
                                             @csrf
                                             @method('DELETE')
@@ -786,18 +755,6 @@
                 <div class="campo">
                     <label for="Descripcion">Descripción / Perfil del Puesto</label>
                     <textarea id="Descripcion" name="Descripcion" maxlength="2000" placeholder="Describe las funciones del puesto...">{{ old('Descripcion') }}</textarea>
-                </div>
-                {{-- Radio buttons: mismo name = solo se puede marcar uno. required en el primero basta para todo el grupo --}}
-                <div class="campo">
-                    <label>Tipo de Pago *</label>
-                    <div class="opciones-pago">
-                        @foreach (\App\Models\Puesto::TIPOS_PAGO as $tipo)
-                            <label class="opcion-pago">
-                                <input type="radio" name="Tipo_Pago" value="{{ $tipo }}" @checked(old('Tipo_Pago') === $tipo) @required($loop->first)>
-                                {{ $tipo }}
-                            </label>
-                        @endforeach
-                    </div>
                 </div>
 
                 <div class="form-actions">
@@ -867,10 +824,6 @@
         campos['Departamento'].value = d.departamento || '';
         campos['SubDepartamento'].value = d.subdepartamento || '';
         campos['Descripcion'].value = d.descripcion || '';
-        // Marca el radio del tipo de pago guardado (data-tipo-pago -> d.tipoPago); vacío = ninguno marcado
-        document.querySelectorAll('#formPuesto input[name="Tipo_Pago"]').forEach(radio => {
-            radio.checked = radio.value === (d.tipoPago || '');
-        });
         document.getElementById('erroresPuesto')?.remove();
         prepararModalPuesto(d.url || null, d.id || '');
     }

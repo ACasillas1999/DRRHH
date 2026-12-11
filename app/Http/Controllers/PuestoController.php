@@ -13,7 +13,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class PuestoController extends Controller
@@ -166,8 +165,7 @@ class PuestoController extends Controller
             'Departamento' => ['required', 'string', 'max:255'],
             'SubDepartamento' => ['nullable', 'string', 'max:255'],
             'Descripcion' => ['nullable', 'string'],
-            'Tipo_Pago' => $this->reglaTipoPago(),
-        ], $this->mensajesTipoPago());
+        ]);
 
         $data['SubDepartamento'] = $data['SubDepartamento'] ?? '';
         $data['Descripcion'] = $data['Descripcion'] ?? '';
@@ -197,8 +195,7 @@ class PuestoController extends Controller
             'Departamento' => ['required', 'string', 'max:255'],
             'SubDepartamento' => ['nullable', 'string', 'max:255'],
             'Descripcion' => ['nullable', 'string'],
-            'Tipo_Pago' => $this->reglaTipoPago(),
-        ], $this->mensajesTipoPago());
+        ]);
 
         $data['SubDepartamento'] = $data['SubDepartamento'] ?? '';
         $data['Descripcion'] = $data['Descripcion'] ?? '';
@@ -215,20 +212,6 @@ class PuestoController extends Controller
 
         return redirect()->route('puestos.index')
             ->with('status', 'Puesto de trabajo actualizado correctamente.');
-    }
-
-    // Tipo de pago obligatorio y solo con los valores de Puesto::TIPOS_PAGO (aunque alguien edite el HTML)
-    private function reglaTipoPago(): array
-    {
-        return ['required', Rule::in(Puesto::TIPOS_PAGO)];
-    }
-
-    private function mensajesTipoPago(): array
-    {
-        return [
-            'Tipo_Pago.required' => 'Selecciona el tipo de pago del puesto (Semanal o Quincenal).',
-            'Tipo_Pago.in' => 'El tipo de pago debe ser Semanal o Quincenal.',
-        ];
     }
 
     // Un puesto no se puede repetir: mismo nombre en el mismo departamento y subdepartamento.

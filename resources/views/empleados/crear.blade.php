@@ -140,6 +140,8 @@
                             @endforeach
                         </select>
                     </div>
+                    {{-- Tipo de pago por empleado (columna solo de DRRHH; el legacy no la pide) --}}
+                    @include('empleados._tipo-pago')
                     <div class="campo"><label>Salario Diario Bruto *</label><input type="number" step="0.01" id="Salario_Diario" name="Salario_Diario" value="{{ old('Salario_Diario') }}" required></div>
                     {{-- Sueldo Bruto de solo lectura: Salario Diario × 30, igual que el legacy --}}
                     <div class="campo"><label>Sueldo Bruto</label><input type="text" id="Sueldo" name="Sueldo" value="{{ old('Sueldo') }}" readonly></div>

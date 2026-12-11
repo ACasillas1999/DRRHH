@@ -7,6 +7,7 @@ use App\Models\LaboralEmpleado;
 use App\Models\Vacacion;
 use App\Models\Incapacidad;
 use App\Models\Incidencia;
+use App\Models\SolicitudIncidencia;
 use App\Models\Checador;
 use App\Services\HikCentralService;
 use App\Support\AsistenciaHelper;
@@ -20,7 +21,8 @@ class IncidenciaController extends Controller
 {
     public function __construct(
         private readonly HikCentralService $hikCentral
-    ) {}
+    ) {
+    }
     /**
      * Vista principal de incidencias (Tablero, Matriz de Asistencias e Historial)
      */
@@ -31,7 +33,7 @@ class IncidenciaController extends Controller
         // 1. Filtrado para el historial de incidencias guardadas (Pestaña 3)
         $start_date = $request->input('start_date', $hoyMx->copy()->startOfMonth()->toDateString());
         $end_date = $request->input('end_date', $hoyMx->copy()->endOfMonth()->toDateString());
-        
+
         $savedIncidents = Incidencia::with('personal.laboral.puesto')
             ->where('Incidencia_Activa', 1)
             ->whereBetween('Fecha', [$start_date, $end_date])
@@ -59,14 +61,14 @@ class IncidenciaController extends Controller
                         ];
                     }
                 }
-                usort($hikDoors, fn ($a, $b) => strcasecmp($a['name'], $b['name']));
+                usort($hikDoors, fn($a, $b) => strcasecmp($a['name'], $b['name']));
             }
         }
 
         // 2. Parámetros para la Matriz de Asistencia (Pestaña 2)
         $matrix_start_date = $request->input('matrix_start_date', $hoyMx->copy()->startOfMonth()->toDateString());
         $matrix_end_date = $request->input('matrix_end_date', $hoyMx->copy()->endOfMonth()->toDateString());
-        
+
         $sel_sucursal = $request->input('matrix_sucursal');
         $sel_puesto = $request->input('matrix_puesto');
         $sel_departamento = $request->input('matrix_departamento');
@@ -109,11 +111,15 @@ class IncidenciaController extends Controller
         }
 
         $matrixEmployees = $matrixEmployeesQuery->select([
-                'personales.N_Empleado', 'personales.Nombre_Completo',
-                'laborales_empleado.Horario', 'laborales_empleado.Fisica', 
-                'laborales_empleado.Nomeclatura', 'laborales_empleado.KPI',
-                'puestos.Nombre_Puesto', 'puestos.Departamento'
-            ])
+            'personales.N_Empleado',
+            'personales.Nombre_Completo',
+            'laborales_empleado.Horario',
+            'laborales_empleado.Fisica',
+            'laborales_empleado.Nomeclatura',
+            'laborales_empleado.KPI',
+            'puestos.Nombre_Puesto',
+            'puestos.Departamento'
+        ])
             ->orderBy('personales.N_Empleado', 'asc')
             ->get();
 
@@ -129,7 +135,7 @@ class IncidenciaController extends Controller
 
         $vacationsMap = [];
         foreach ($vacations as $vac) {
-            $vacationsMap[(int)$vac->N_Empleado][] = [
+            $vacationsMap[(int) $vac->N_Empleado][] = [
                 'start' => $vac->Fecha_Inicial,
                 'end' => $vac->Fecha_Final
             ];
@@ -140,7 +146,7 @@ class IncidenciaController extends Controller
 
         $incapacitiesMap = [];
         foreach ($incapacities as $incap) {
-            $incapacitiesMap[(int)$incap->N_Empleado][] = [
+            $incapacitiesMap[(int) $incap->N_Empleado][] = [
                 'start' => $incap->Fecha_Inicio,
                 'end' => $incap->Fecha_Fin
             ];
@@ -157,10 +163,47 @@ class IncidenciaController extends Controller
         // Cargar excepciones de días laborales en 1 consulta (por defecto: Lunes a Sábado; Domingo descanso)
         $diasLaboralesMap = AsistenciaHelper::cargarMapaDiasLaborales();
 
+        // Solicitudes pendientes dentro del rango de la matriz (para mostrar indicador visual en las celdas)
+        $pendingMatrixSolicitudes = SolicitudIncidencia::where('Estatus', SolicitudIncidencia::ESTATUS_PENDIENTE)
+            ->whereBetween('Fecha', [$matrix_start_date, $matrix_end_date])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        $pendingMatrixMap = [];
+        foreach ($pendingMatrixSolicitudes as $sol) {
+            $eId = (int) $sol->N_Empleado;
+            if (!isset($pendingMatrixMap[$eId][$sol->Fecha])) {
+                $pendingMatrixMap[$eId][$sol->Fecha] = [
+                    'id'                => $sol->id,
+                    'tipo_solicitado'   => $sol->Tipo_Solicitado,
+                    'justificacion'     => $sol->Justificacion,
+                    'solicitado_nombre' => $sol->Solicitado_Nombre ?: 'Usuario',
+                    'solicitado_rol'    => $sol->Solicitado_Rol ?: '',
+                    'created_at'        => $sol->created_at ? $sol->created_at->timezone('America/Mexico_City')->format('d/m/Y H:i') : '',
+                ];
+            }
+        }
+
+        // Bandeja de solicitudes (todas las pendientes + las últimas 250 resueltas)
+        $solicitudesPendientes = SolicitudIncidencia::with('personal.laboral.puesto')
+            ->where('Estatus', SolicitudIncidencia::ESTATUS_PENDIENTE)
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        $solicitudesResueltas = SolicitudIncidencia::with('personal.laboral.puesto')
+            ->where('Estatus', '!=', SolicitudIncidencia::ESTATUS_PENDIENTE)
+            ->orderByDesc('Fecha_Revision')
+            ->orderByDesc('id')
+            ->limit(250)
+            ->get();
+
+        $solicitudes = $solicitudesPendientes->concat($solicitudesResueltas);
+        $pendingSolicitudesCount = $solicitudesPendientes->count();
+
         // Armar el grid estructurado
         $matrixGrid = [];
         foreach ($matrixEmployees as $emp) {
-            $empId = (int)$emp->N_Empleado;
+            $empId = (int) $emp->N_Empleado;
             $row = [
                 'n_empleado' => $emp->N_Empleado,
                 'nombre' => $emp->Nombre_Completo,
@@ -184,9 +227,11 @@ class IncidenciaController extends Controller
                 // A. Buscar incidencia guardada
                 if (isset($incidentsMap[$empId][$dateStr])) {
                     $incModel = $incidentsMap[$empId][$dateStr][0];
-                    $type = (string)$incModel->Tipo_Incidencia;
-                    if (!empty($incModel->Primera_Checada)) $pChecada = $incModel->Primera_Checada;
-                    if (!empty($incModel->Ultima_Checada)) $uChecada = $incModel->Ultima_Checada;
+                    $type = (string) $incModel->Tipo_Incidencia;
+                    if (!empty($incModel->Primera_Checada))
+                        $pChecada = $incModel->Primera_Checada;
+                    if (!empty($incModel->Ultima_Checada))
+                        $uChecada = $incModel->Ultima_Checada;
                     $justificacion = $incModel->justificacion ?: '';
                     $idIncidencia = $incModel->id;
 
@@ -233,7 +278,8 @@ class IncidenciaController extends Controller
                     'p_checada' => $pChecada,
                     'u_checada' => $uChecada,
                     'justificacion' => $justificacion,
-                    'id_incidencia' => $idIncidencia
+                    'id_incidencia' => $idIncidencia,
+                    'pending_solicitud' => $pendingMatrixMap[$empId][$dateStr] ?? null,
                 ];
             }
 
@@ -241,9 +287,24 @@ class IncidenciaController extends Controller
         }
 
         return view('incidencias.index', compact(
-            'savedIncidents', 'devices', 'hikCentralConfigured', 'hikDoors', 'start_date', 'end_date',
-            'matrix_start_date', 'matrix_end_date', 'sel_sucursal', 'sel_puesto', 'sel_departamento',
-            'sucursalesList', 'puestosList', 'departamentosList', 'matrixDates', 'matrixGrid'
+            'savedIncidents',
+            'devices',
+            'hikCentralConfigured',
+            'hikDoors',
+            'start_date',
+            'end_date',
+            'matrix_start_date',
+            'matrix_end_date',
+            'sel_sucursal',
+            'sel_puesto',
+            'sel_departamento',
+            'sucursalesList',
+            'puestosList',
+            'departamentosList',
+            'matrixDates',
+            'matrixGrid',
+            'solicitudes',
+            'pendingSolicitudesCount'
         ));
     }
 
@@ -322,7 +383,8 @@ class IncidenciaController extends Controller
                 // El dispositivo puede ignorar maxResults y devolver menos registros
                 // por página; avanzar según lo realmente recibido evita saltarse eventos.
                 $received = count($infoList);
-                if ($received === 0) break;
+                if ($received === 0)
+                    break;
                 $pos += $received;
             } while ($pos < $total);
         } catch (\Exception $e) {
@@ -335,10 +397,12 @@ class IncidenciaController extends Controller
         $checadasPorEmpleado = [];
         foreach ($events as $event) {
             $nEmp = $event['employeeNoString'] ?? null;
-            if (!$nEmp) continue;
+            if (!$nEmp)
+                continue;
 
             $timeStr = $event['time'] ?? null; // ISO 8601 string
-            if (!$timeStr) continue;
+            if (!$timeStr)
+                continue;
 
             $timeParsed = Carbon::parse($timeStr);
             $canon = HikCentralService::canonicalCode((string) $nEmp);
@@ -431,7 +495,7 @@ class IncidenciaController extends Controller
     ): array {
         // Ordenar checadas cronológicamente por empleado
         foreach ($checadasPorEmpleado as &$arr) {
-            usort($arr, fn ($a, $b) => $a['timestamp'] <=> $b['timestamp']);
+            usort($arr, fn($a, $b) => $a['timestamp'] <=> $b['timestamp']);
         }
         unset($arr);
 
@@ -445,9 +509,12 @@ class IncidenciaController extends Controller
         }
 
         $employees = $employeesQuery->select([
-                'personales.N_Empleado', 'personales.Nombre_Completo',
-                'laborales_empleado.Horario', 'laborales_empleado.Fisica', 'puestos.Nombre_Puesto',
-            ])
+            'personales.N_Empleado',
+            'personales.Nombre_Completo',
+            'laborales_empleado.Horario',
+            'laborales_empleado.Fisica',
+            'puestos.Nombre_Puesto',
+        ])
             ->orderBy('personales.N_Empleado', 'asc')
             ->get();
 
@@ -455,18 +522,23 @@ class IncidenciaController extends Controller
         $savedIncidentsMap = Incidencia::where('Fecha', $fecha)
             ->where('Incidencia_Activa', 1)
             ->get()
-            ->keyBy(fn ($i) => HikCentralService::canonicalCode((string) $i->N_Empleado));
+            ->keyBy(fn($i) => HikCentralService::canonicalCode((string) $i->N_Empleado));
 
         $vacationsSet = Vacacion::where('Estatus', 'APROBADO')
             ->whereRaw('? BETWEEN Fecha_Inicial AND Fecha_Final', [$fecha])
             ->pluck('N_Empleado')
-            ->map(fn ($n) => HikCentralService::canonicalCode((string) $n))
+            ->map(fn($n) => HikCentralService::canonicalCode((string) $n))
             ->flip();
 
         $incapacitiesSet = Incapacidad::whereRaw('? BETWEEN Fecha_Inicio AND Fecha_Fin', [$fecha])
             ->pluck('N_Empleado')
-            ->map(fn ($n) => HikCentralService::canonicalCode((string) $n))
+            ->map(fn($n) => HikCentralService::canonicalCode((string) $n))
             ->flip();
+
+        $pendingSolicitudesMap = SolicitudIncidencia::where('Fecha', $fecha)
+            ->where('Estatus', SolicitudIncidencia::ESTATUS_PENDIENTE)
+            ->get()
+            ->keyBy(fn($s) => HikCentralService::canonicalCode((string) $s->N_Empleado));
 
         $soloEncontrados = $request->boolean('solo_encontrados', false);
         $carbonFecha = Carbon::parse($fecha);
@@ -483,6 +555,7 @@ class IncidenciaController extends Controller
             }
 
             $savedIncident = $savedIncidentsMap->get($canon);
+            $pendingSolicitud = $pendingSolicitudesMap->get($canon);
             $onVacation = isset($vacationsSet[$canon]);
             $onIncapacity = isset($incapacitiesSet[$canon]);
 
@@ -555,6 +628,12 @@ class IncidenciaController extends Controller
                 'sugiere_incidencia' => $sugiereIncidencia,
                 'comentarios' => $comentarios,
                 'id_incidencia_guardada' => $savedIncident ? $savedIncident->id : null,
+                'solicitud_pendiente' => $pendingSolicitud ? [
+                    'id'                => $pendingSolicitud->id,
+                    'tipo_solicitado'   => $pendingSolicitud->Tipo_Solicitado,
+                    'justificacion'     => $pendingSolicitud->Justificacion,
+                    'solicitado_nombre' => $pendingSolicitud->Solicitado_Nombre ?: 'Usuario',
+                ] : null,
                 'encontrado_en_hikcentral' => $encontradoEnHik,
                 'fuente' => $hikCodesCanonical !== null ? 'hikcentral' : 'isapi',
             ];
@@ -789,7 +868,7 @@ class IncidenciaController extends Controller
 
                 $logs = $eventsByEmpDate[$canon][$dateStr] ?? [];
                 if (!empty($logs)) {
-                    usort($logs, fn ($a, $b) => $a['ts'] <=> $b['ts']);
+                    usort($logs, fn($a, $b) => $a['ts'] <=> $b['ts']);
                 }
 
                 $firstCheckIn = !empty($logs) ? $logs[0]['hora'] : null;
@@ -907,7 +986,8 @@ class IncidenciaController extends Controller
             $pChecada = (!empty($item['primera_checada']) && $item['primera_checada'] !== '—') ? $item['primera_checada'] : null;
             $uChecada = (!empty($item['ultima_checada']) && $item['ultima_checada'] !== '—' && $item['ultima_checada'] !== 'Sin salida') ? $item['ultima_checada'] : null;
 
-            if (!$nEmp) continue;
+            if (!$nEmp)
+                continue;
 
             // Nunca auto-guardar incidencias para empleados que no están registrados en HikCentral
             if (array_key_exists('encontrado_en_hikcentral', $item) && $item['encontrado_en_hikcentral'] === false) {
@@ -983,32 +1063,155 @@ class IncidenciaController extends Controller
     }
 
     /**
-     * Guarda una nueva incidencia para un empleado
+     * Registra una solicitud de cambio/justificación de incidencia.
+     * Todas las solicitudes siguen el mismo flujo sin importar el rol:
+     * quedan en estatus PENDIENTE hasta que un usuario de RH/Admin les dé visto bueno.
      */
     public function guardarIncidencia(Request $request)
     {
-        $request->validate([
-            'n_empleado' => 'required|integer',
-            'fecha' => 'required|date',
-            'tipo_incidencia' => 'required|string|max:50',
-            'justificacion' => 'nullable|string',
+        $validated = $request->validate([
+            'n_empleado'      => ['required', 'integer'],
+            'fecha'           => ['required', 'date'],
+            'tipo_incidencia' => ['required', 'string', 'in:Asistencia,Retardo,Falta,Justificado'],
+            'justificacion'   => ['required', 'string', 'min:4', 'max:1000'],
+        ], [
+            'justificacion.required' => 'Debes ingresar un motivo o justificación para enviar la solicitud.',
+            'justificacion.min'      => 'La justificación debe tener al menos 4 caracteres.',
+            'tipo_incidencia.in'     => 'El tipo de incidencia seleccionado no es válido.',
         ]);
 
-        // Registrar o actualizar incidencia activa
-        $incidencia = Incidencia::updateOrCreate(
-            [
-                'N_Empleado' => $request->input('n_empleado'),
-                'Fecha' => $request->input('fecha'),
-            ],
-            [
-                'Tipo_Incidencia' => $request->input('tipo_incidencia'),
-                'Incidencia_Activa' => 1,
-                'Justificacion_Eliminacion' => null, // Limpiar si se vuelve a crear
-                'justificacion' => $request->input('justificacion')
-            ]
-        );
+        $nEmpleado = (int) $validated['n_empleado'];
+        $fecha     = $validated['fecha'];
 
-        return response()->json(['success' => true, 'incidencia' => $incidencia]);
+        // Evitar duplicar solicitudes pendientes para el mismo empleado y fecha
+        $yaPendiente = SolicitudIncidencia::where('N_Empleado', $nEmpleado)
+            ->where('Fecha', $fecha)
+            ->where('Estatus', SolicitudIncidencia::ESTATUS_PENDIENTE)
+            ->exists();
+
+        if ($yaPendiente) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'Ya existe una solicitud pendiente para este empleado en esta fecha. Espera a que RH o Admin la revise.',
+            ], 422);
+        }
+
+        $actual = Incidencia::where('N_Empleado', $nEmpleado)
+            ->where('Fecha', $fecha)
+            ->where('Incidencia_Activa', 1)
+            ->first();
+
+        $user = auth()->user();
+
+        $solicitud = SolicitudIncidencia::create([
+            'N_Empleado'        => $nEmpleado,
+            'Fecha'             => $fecha,
+            'Tipo_Anterior'     => $actual?->Tipo_Incidencia ?: 'Sin registro',
+            'Tipo_Solicitado'   => $validated['tipo_incidencia'],
+            'Justificacion'     => trim($validated['justificacion']),
+            'Estatus'           => SolicitudIncidencia::ESTATUS_PENDIENTE,
+            'Solicitado_Por'    => $user?->ID,
+            'Solicitado_Nombre' => $user?->Nombre ?: ($user?->Username ?: 'Usuario'),
+            'Solicitado_Rol'    => $user?->Rol ?: null,
+        ]);
+
+        return response()->json([
+            'success'   => true,
+            'pendiente' => true,
+            'message'   => 'Solicitud enviada. Queda pendiente de visto bueno por RH o Admin para aplicarse.',
+            'solicitud' => $solicitud,
+        ]);
+    }
+
+    /**
+     * Aprueba una solicitud pendiente y aplica el cambio en la tabla incidencias (solo RH / Admin).
+     */
+    public function aprobarSolicitud(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'comentario_revision' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $solicitud = SolicitudIncidencia::find($id);
+        if (!$solicitud) {
+            return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
+        }
+
+        if ($solicitud->Estatus !== SolicitudIncidencia::ESTATUS_PENDIENTE) {
+            return response()->json(['success' => false, 'error' => 'Esta solicitud ya fue revisada anteriormente.'], 422);
+        }
+
+        $user = auth()->user();
+        $ahoraMx = now('America/Mexico_City');
+
+        DB::transaction(function () use ($solicitud, $user, $ahoraMx, $validated) {
+            Incidencia::updateOrCreate(
+                [
+                    'N_Empleado' => $solicitud->N_Empleado,
+                    'Fecha'      => $solicitud->Fecha,
+                ],
+                [
+                    'Tipo_Incidencia'           => $solicitud->Tipo_Solicitado,
+                    'Incidencia_Activa'         => 1,
+                    'Justificacion_Eliminacion' => null,
+                    'justificacion'             => $solicitud->Justificacion,
+                ]
+            );
+
+            $solicitud->update([
+                'Estatus'             => SolicitudIncidencia::ESTATUS_APROBADA,
+                'Revisado_Por'        => $user?->ID,
+                'Revisado_Nombre'     => $user?->Nombre ?: ($user?->Username ?: 'Usuario'),
+                'Comentario_Revision' => isset($validated['comentario_revision']) && trim($validated['comentario_revision']) !== ''
+                    ? trim($validated['comentario_revision'])
+                    : null,
+                'Fecha_Revision'      => $ahoraMx,
+            ]);
+        });
+
+        return response()->json([
+            'success'   => true,
+            'message'   => 'Solicitud aprobada y aplicada correctamente.',
+            'solicitud' => $solicitud->fresh(),
+        ]);
+    }
+
+    /**
+     * Rechaza una solicitud pendiente sin modificar la incidencia real (solo RH / Admin).
+     */
+    public function rechazarSolicitud(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'comentario_revision' => ['required', 'string', 'min:4', 'max:1000'],
+        ], [
+            'comentario_revision.required' => 'Ingresa el motivo del rechazo.',
+            'comentario_revision.min'      => 'El motivo del rechazo debe tener al menos 4 caracteres.',
+        ]);
+
+        $solicitud = SolicitudIncidencia::find($id);
+        if (!$solicitud) {
+            return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
+        }
+
+        if ($solicitud->Estatus !== SolicitudIncidencia::ESTATUS_PENDIENTE) {
+            return response()->json(['success' => false, 'error' => 'Esta solicitud ya fue revisada anteriormente.'], 422);
+        }
+
+        $user = auth()->user();
+
+        $solicitud->update([
+            'Estatus'             => SolicitudIncidencia::ESTATUS_RECHAZADA,
+            'Revisado_Por'        => $user?->ID,
+            'Revisado_Nombre'     => $user?->Nombre ?: ($user?->Username ?: 'Usuario'),
+            'Comentario_Revision' => trim($validated['comentario_revision']),
+            'Fecha_Revision'      => now('America/Mexico_City'),
+        ]);
+
+        return response()->json([
+            'success'   => true,
+            'message'   => 'Solicitud rechazada. La incidencia original no fue modificada.',
+            'solicitud' => $solicitud->fresh(),
+        ]);
     }
 
     /**
@@ -1047,12 +1250,15 @@ class IncidenciaController extends Controller
         $empleados = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
             ->join('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
             ->where('laborales_empleado.Estatus', 'ACTIVO')
-            ->when($departamento, fn ($q) => $q->where('puestos.Departamento', $departamento))
-            ->when($sucursal, fn ($q) => $q->where('laborales_empleado.Fisica', $sucursal))
-            ->when($puesto, fn ($q) => $q->where('puestos.Nombre_Puesto', $puesto))
+            ->when($departamento, fn($q) => $q->where('puestos.Departamento', $departamento))
+            ->when($sucursal, fn($q) => $q->where('laborales_empleado.Fisica', $sucursal))
+            ->when($puesto, fn($q) => $q->where('puestos.Nombre_Puesto', $puesto))
             ->select([
-                'personales.N_Empleado', 'personales.Nombre_Completo',
-                'laborales_empleado.Fisica', 'puestos.Nombre_Puesto', 'puestos.Departamento',
+                'personales.N_Empleado',
+                'personales.Nombre_Completo',
+                'laborales_empleado.Fisica',
+                'puestos.Nombre_Puesto',
+                'puestos.Departamento',
             ])
             ->orderBy('personales.N_Empleado')
             ->get();
@@ -1113,10 +1319,12 @@ class IncidenciaController extends Controller
         $empleados = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
             ->join('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
             ->where('laborales_empleado.Estatus', 'ACTIVO')
-            ->when($departamento, fn ($q) => $q->where('puestos.Departamento', $departamento))
+            ->when($departamento, fn($q) => $q->where('puestos.Departamento', $departamento))
             ->select([
-                'personales.N_Empleado', 'personales.Nombre_Completo',
-                'puestos.Departamento', 'laborales_empleado.Horario',
+                'personales.N_Empleado',
+                'personales.Nombre_Completo',
+                'puestos.Departamento',
+                'laborales_empleado.Horario',
             ])
             ->orderBy('personales.N_Empleado')
             ->get();
@@ -1190,7 +1398,7 @@ class IncidenciaController extends Controller
             ];
         }
 
-        usort($porDepartamento, fn ($a, $b) => ($b['porcentaje_puntualidad'] ?? -1) <=> ($a['porcentaje_puntualidad'] ?? -1));
+        usort($porDepartamento, fn($a, $b) => ($b['porcentaje_puntualidad'] ?? -1) <=> ($a['porcentaje_puntualidad'] ?? -1));
 
         return response()->json([
             'ranking' => $ranking,

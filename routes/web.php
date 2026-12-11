@@ -163,10 +163,19 @@ Route::middleware('auth')->group(function () {
         Route::get('/incidencias/reporte-puntualidad', [IncidenciaController::class, 'reportePuntualidad'])->name('incidencias.reportePuntualidad');
     });
 
-    Route::middleware('can:actions.incidencias_editar')->group(function () {
-        // Justificar/editar una asistencia, auto-guardado de la Conciliación y desactivar una incidencia (en la vista solo se muestran a quien tiene este permiso)
+    Route::middleware('can:actions.incidencias_solicitar')->group(function () {
+        // Enviar una solicitud de cambio/justificación de incidencia (siempre queda PENDIENTE hasta visto bueno de RH/Admin)
         Route::post('/incidencias/guardar', [IncidenciaController::class, 'guardarIncidencia'])->name('incidencias.guardar');
-        // Lo dispara la Conciliación al consultar el checador: guarda solas las faltas/retardos detectados
+    });
+
+    Route::middleware('can:actions.incidencias_aprobar')->group(function () {
+        // Solo RH / Admin (permiso actions.incidencias_aprobar) pueden aprobar o rechazar solicitudes de incidencias
+        Route::post('/incidencias/solicitudes/{id}/aprobar', [IncidenciaController::class, 'aprobarSolicitud'])->name('incidencias.solicitudes.aprobar');
+        Route::post('/incidencias/solicitudes/{id}/rechazar', [IncidenciaController::class, 'rechazarSolicitud'])->name('incidencias.solicitudes.rechazar');
+    });
+
+    Route::middleware('can:actions.incidencias_editar')->group(function () {
+        // Auto-guardado del checador y desactivar una incidencia del historial
         Route::post('/incidencias/auto-guardar-lote', [IncidenciaController::class, 'autoGuardarLote'])->name('incidencias.autoGuardarLote');
         Route::post('/incidencias/{id}/desactivar', [IncidenciaController::class, 'desactivarIncidencia'])->name('incidencias.desactivar');
     });

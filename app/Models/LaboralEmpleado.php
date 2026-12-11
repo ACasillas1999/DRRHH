@@ -19,6 +19,19 @@ class LaboralEmpleado extends Model
     // Permitir asignación masiva de campos
     protected $guarded = [];
 
+    // Valores permitidos de laborales_empleado.Tipo_Pago (columna solo de DRRHH; NULL = sin definir).
+    // Una sola lista para la validación (Agregar empleado / Editar laborales) y los radio buttons.
+    public const TIPOS_PAGO = ['Semanal', 'Quincenal'];
+
+    // Mensajes en español para la regla de Tipo_Pago (los usan EmpleadoCrearController y EmpleadoLaboralesController)
+    public static function mensajesTipoPago(): array
+    {
+        return [
+            'Tipo_Pago.required' => 'Selecciona el tipo de pago del empleado (Semanal o Quincenal).',
+            'Tipo_Pago.in' => 'El tipo de pago debe ser Semanal o Quincenal.',
+        ];
+    }
+
     /**
      * Relación inversa con los datos personales
      */
