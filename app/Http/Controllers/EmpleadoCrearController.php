@@ -47,7 +47,10 @@ class EmpleadoCrearController extends Controller
         $ubicaciones = Ubicacion::query()->pluck('Ubicacion');
         // La razón social ya no sale de la tabla razones_sociales: la vista usa la lista fija de Agregar_empleado.php
 
-        return view('empleados.crear', compact('puestos', 'reclutadores', 'departamentos', 'ubicaciones'));
+        // Opciones del campo "Jefe Directo" (usuarios menos BAJA)
+        $opcionesJefe = LaboralEmpleado::opcionesJefeDirecto();
+
+        return view('empleados.crear', compact('puestos', 'reclutadores', 'departamentos', 'ubicaciones', 'opcionesJefe'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -90,6 +93,8 @@ class EmpleadoCrearController extends Controller
             'Horario' => ['required', 'string', 'max:100'],
             // Tipo de pago: obligatorio y solo Semanal/Quincenal (columna de DRRHH, el legacy no lo pide)
             'Tipo_Pago' => ['required', Rule::in(LaboralEmpleado::TIPOS_PAGO)],
+            // Jefe directo opcional; exists revisa antes que la FK de la BD para mostrar un mensaje claro
+            'Jefe_Directo_ID' => ['nullable', 'integer', 'exists:usuarios,ID'],
             // KPI y Comisión: texto opcional; hasta 255 porque hay valores largos ("$500 PESOS LOS DIAS 15 A MES VENCIDO...")
             'KPI' => ['nullable', 'string', 'max:255'],
             'Comision' => ['nullable', 'string', 'max:255'],
@@ -99,7 +104,7 @@ class EmpleadoCrearController extends Controller
 
             'fecha_ingreso' => ['required', 'date'],
             'Tipo_de_Contrato' => ['required', 'in:Determinado,Indeterminado'],
-        ], LaboralEmpleado::mensajesTipoPago());
+        ], array_merge(LaboralEmpleado::mensajesTipoPago(), LaboralEmpleado::mensajesJefeDirecto()));
 
         DB::transaction(function () use ($data) {
             $nEmpleado = $data['N_Empleado'];
@@ -141,6 +146,7 @@ class EmpleadoCrearController extends Controller
                 'Sueldo_Neto' => $data['Sueldo_Neto'] ?? 0,
                 'Horario' => $data['Horario'] ?? '',
                 'Tipo_Pago' => $data['Tipo_Pago'],
+                'Jefe_Directo_ID' => $data['Jefe_Directo_ID'] ?? null,
                 'Estatus' => 'ACTIVO',
                 'KPI' => $data['KPI'] ?? 0,
                 'Comision' => $data['Comision'] ?? 0,

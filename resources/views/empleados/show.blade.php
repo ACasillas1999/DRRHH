@@ -942,6 +942,8 @@
                         <div class="detail-row"><span class="detail-label">Horario:</span><span class="detail-value">{{ $laboral->Horario ?: '—' }}</span></div>
                         {{-- Tipo_Pago: columna de DRRHH; NULL = empleado viejo o dado de alta desde el legacy --}}
                         <div class="detail-row"><span class="detail-label">Tipo de Pago:</span><span class="detail-value">{{ $laboral->Tipo_Pago ?: 'Sin definir' }}</span></div>
+                        {{-- Jefe_Directo_ID → usuarios (relación jefeDirecto); NULL = sin jefe directo --}}
+                        <div class="detail-row"><span class="detail-label">Jefe Directo:</span><span class="detail-value">{{ $laboral->jefeDirecto ? $laboral->jefeDirecto->Nombre . ' (' . ($laboral->jefeDirecto->Rol ?: 'Sin rol') . ')' : 'Sin jefe directo' }}</span></div>
                     </div>
                     <div style="display: flex;">
                         <a href="{{ route('empleados.laborales.edit', $laboral->N_Empleado) }}" class="btn-update-section">
