@@ -41,29 +41,8 @@ class IncidenciaController extends Controller
             ->orderBy('N_Empleado', 'asc')
             ->get();
 
-        // Cargar los checadores activos directamente desde la base de datos (respaldo ISAPI)
-        $devices = Checador::where('activo', 1)->orderBy('nombre')->pluck('ip', 'nombre')->toArray();
-
-        // Puertas de HikCentral (fuente centralizada preferida)
+        // Puertas de HikCentral (solo verificamos si está configurado para la sincronización de la Matriz)
         $hikCentralConfigured = $this->hikCentral->isConfigured();
-        $hikDoors = [];
-        if ($hikCentralConfigured) {
-            $doorsRes = $this->hikCentral->listDoors();
-            if ($doorsRes['ok']) {
-                foreach (($doorsRes['data']['list'] ?? []) as $door) {
-                    $code = (string) ($door['doorIndexCode'] ?? '');
-                    $name = trim((string) ($door['doorName'] ?? ''));
-                    if ($code !== '') {
-                        $hikDoors[] = [
-                            'code' => $code,
-                            'name' => preg_replace('/_Door_1$/i', '', $name) ?: $name,
-                            'raw_name' => $name,
-                        ];
-                    }
-                }
-                usort($hikDoors, fn($a, $b) => strcasecmp($a['name'], $b['name']));
-            }
-        }
 
         // 2. Parámetros para la Matriz de Asistencia (Pestaña 2)
         $matrix_start_date = $request->input('matrix_start_date', $hoyMx->copy()->startOfMonth()->toDateString());
@@ -211,6 +190,7 @@ class IncidenciaController extends Controller
                 'sucursal' => $emp->Fisica ?: '—',
                 'horario' => $emp->Horario ?: '—',
                 'kpi' => $emp->KPI ?: 'NO',
+                'total_minutos_tarde' => 0,
                 'days' => []
             ];
 
@@ -273,10 +253,18 @@ class IncidenciaController extends Controller
                     $code = 'D'; // Día de descanso
                 }
 
+                $minutosTardeDia = 0;
+                if ($code === 'R' && $pChecada !== '—') {
+                    $horaEntDia = AsistenciaHelper::horaEntradaParaFecha($emp->Horario, $empId, $carbonDate, $diasLaboralesMap);
+                    $minutosTardeDia = AsistenciaHelper::minutosTarde($pChecada, $emp->Horario, $horaEntDia);
+                    $row['total_minutos_tarde'] += $minutosTardeDia;
+                }
+
                 $row['days'][$dateStr] = [
                     'code' => $code,
                     'p_checada' => $pChecada,
                     'u_checada' => $uChecada,
+                    'minutos_tarde' => $minutosTardeDia,
                     'justificacion' => $justificacion,
                     'id_incidencia' => $idIncidencia,
                     'pending_solicitud' => $pendingMatrixMap[$empId][$dateStr] ?? null,
@@ -288,9 +276,7 @@ class IncidenciaController extends Controller
 
         return view('incidencias.index', compact(
             'savedIncidents',
-            'devices',
             'hikCentralConfigured',
-            'hikDoors',
             'start_date',
             'end_date',
             'matrix_start_date',
@@ -560,12 +546,12 @@ class IncidenciaController extends Controller
             $onIncapacity = isset($incapacitiesSet[$canon]);
 
             $logs = $checadasPorEmpleado[$canon] ?? [];
-            $firstCheckIn = !empty($logs) ? $logs[0]['hora'] : ($savedIncident ? $savedIncident->Primera_Checada : null);
-            $lastLogHora = (!empty($logs) && count($logs) > 1) ? end($logs)['hora'] : null;
-            if ($lastLogHora === $firstCheckIn) {
-                $lastLogHora = null;
-            }
-            $lastCheckOut = $lastLogHora ?: ($savedIncident ? $savedIncident->Ultima_Checada : null);
+            $clasif = AsistenciaHelper::clasificarChecadasDelDia(array_map(
+                fn($l) => ['hora' => $l['hora'], 'ts' => $l['timestamp']],
+                $logs
+            ));
+            $firstCheckIn = $clasif['entrada'] ?: ($savedIncident ? $savedIncident->Primera_Checada : null);
+            $lastCheckOut = $clasif['salida'] ?: ($savedIncident ? $savedIncident->Ultima_Checada : null);
 
             $puertasUsadas = array_values(array_unique(array_filter(array_column($logs, 'puerta'))));
             $puertaTexto = !empty($puertasUsadas) ? implode(', ', $puertasUsadas) : null;
@@ -623,6 +609,9 @@ class IncidenciaController extends Controller
                 'puerta_checada' => $puertaTexto,
                 'horario' => $horario ?: '—',
                 'primera_checada' => $firstCheckIn ?: '—',
+                'salida_comida' => $clasif['salida_comida'] ?: '—',
+                'regreso_comida' => $clasif['regreso_comida'] ?: '—',
+                'tiempo_comida' => $clasif['tiempo_comida_texto'] ?: '',
                 'ultima_checada' => $lastCheckOut ?: ($firstCheckIn ? 'Sin salida' : '—'),
                 'estado' => $estado,
                 'sugiere_incidencia' => $sugiereIncidencia,
@@ -867,14 +856,9 @@ class IncidenciaController extends Controller
                 }
 
                 $logs = $eventsByEmpDate[$canon][$dateStr] ?? [];
-                if (!empty($logs)) {
-                    usort($logs, fn($a, $b) => $a['ts'] <=> $b['ts']);
-                }
-
-                $firstCheckIn = !empty($logs) ? $logs[0]['hora'] : null;
-                $lastCheckOut = (!empty($logs) && count($logs) > 1 && end($logs)['hora'] !== $firstCheckIn)
-                    ? end($logs)['hora']
-                    : null;
+                $clasif = AsistenciaHelper::clasificarChecadasDelDia($logs);
+                $firstCheckIn = $clasif['entrada'];
+                $lastCheckOut = $clasif['salida'];
 
                 $esDescanso = AsistenciaHelper::esDiaDescanso($nEmp, $dateStr, $diasLaboralesMap);
                 $targetType = null;
@@ -934,10 +918,19 @@ class IncidenciaController extends Controller
                     }
                 }
 
+                $pChecFinal = $firstCheckIn ?: ($existing?->Primera_Checada ?: '—');
+                $minTardeLive = ($code === 'R' && $pChecFinal !== '—')
+                    ? AsistenciaHelper::minutosTarde($pChecFinal, $emp->Horario, $horaEntrada)
+                    : 0;
+
                 $cells["{$nEmp}_{$dateStr}"] = [
                     'code' => $code,
-                    'p_checada' => $firstCheckIn ?: ($existing?->Primera_Checada ?: '—'),
+                    'p_checada' => $pChecFinal,
+                    'salida_comida' => $clasif['salida_comida'] ?: '—',
+                    'regreso_comida' => $clasif['regreso_comida'] ?: '—',
+                    'tiempo_comida' => $clasif['tiempo_comida_texto'] ?: '',
                     'u_checada' => $lastCheckOut ?: ($existing?->Ultima_Checada ?: ($firstCheckIn ? 'Sin salida' : '—')),
+                    'minutos_tarde' => $minTardeLive,
                     'justificacion' => $existing?->justificacion ?: '',
                 ];
             }

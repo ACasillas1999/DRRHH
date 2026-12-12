@@ -31,13 +31,6 @@
             </svg>
             Matriz de Asistencia
         </button>
-        <button class="tab-btn" onclick="switchTab('conciliacion-tab', this)">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polyline points="12 6 12 12 14 14"></polyline>
-            </svg>
-            Conciliación del Checador
-        </button>
         <button class="tab-btn" onclick="switchTab('solicitudes-tab', this)">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M9 11l3 3L22 4"></path>
@@ -61,137 +54,7 @@
         </button>
     </div>
 
-    <!-- PESTAÑA 1: CONCILIACIÓN DEL CHECADOR -->
-    <div id="conciliacion-tab" class="tab-content">
-        <!-- Tarjeta de Controles de Consulta -->
-        <div class="control-filters-card">
-            <div class="filters-grid">
-                <div class="filter-group">
-                    <label for="search-date">Fecha de Consulta:</label>
-                    <input type="date" id="search-date" value="{{ now('America/Mexico_City')->toDateString() }}" class="form-control">
-                </div>
-
-                <div class="filter-group">
-                    <label for="sucursal-select">Seleccionar Sucursal:</label>
-                    <select id="sucursal-select" class="form-control">
-                        <option value="" selected>-- Todas las Sucursales --</option>
-                        @foreach($sucursalesList as $suc)
-                            <option value="{{ $suc }}">{{ $suc }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="filter-group">
-                    <label for="biometric-select">Fuente / Checador:</label>
-                    <select id="biometric-select" class="form-control">
-                        @if(!empty($hikCentralConfigured))
-                            <optgroup label="HikCentral (Centralizado)">
-                                <option value="hikcentral" selected>★ Todos los Checadores (HikCentral)</option>
-                                @foreach($hikDoors as $door)
-                                    <option value="hikdoor:{{ $door['code'] }}">
-                                        {{ $door['name'] }} (HikCentral)
-                                    </option>
-                                @endforeach
-                            </optgroup>
-                            <optgroup label="Respaldo Directo (ISAPI)">
-                                <option value="all_isapi">-- Todos los Checadores (ISAPI paralelo) --</option>
-                                @foreach($devices as $name => $ip)
-                                    <option value="{{ $ip }}" data-isapi="1">
-                                        {{ $name }} ({{ $ip }})
-                                    </option>
-                                @endforeach
-                            </optgroup>
-                        @else
-                            <option value="all_isapi" selected>-- Todos los Checadores (Consolidar) --</option>
-                            @foreach($devices as $name => $ip)
-                                <option value="{{ $ip }}" data-isapi="1">
-                                    {{ $name }} ({{ $ip }})
-                                </option>
-                            @endforeach
-                        @endif
-                    </select>
-                </div>
-
-                <button type="button" class="btn-primary-action" onclick="fetchBiometricData()">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path>
-                    </svg>
-                    Consultar Checador
-                </button>
-            </div>
-        </div>
-
-        <!-- Alerta de Error de Conexión (Oculta por defecto) -->
-        <div id="connection-error-alert" class="alert-box-error hidden">
-            <div class="alert-icon">⚠️</div>
-            <div class="alert-message">
-                <strong>Error de Conexión:</strong>
-                <span id="error-message-text"></span>
-            </div>
-        </div>
-
-        <!-- Tabla de Resultados de la Conciliación -->
-        <div class="table-container-card">
-            <div class="table-header-toolbar flex-between">
-                <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
-                    <h3 class="table-toolbar-title">Asistencias del Día</h3>
-                    <span id="hik-match-summary" class="hidden" style="font-size: 0.78rem; color: var(--text-muted); background: var(--bg-page); border: 1px solid var(--border-color); padding: 0.25rem 0.65rem; border-radius: 9999px;"></span>
-                </div>
-                <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
-                    <label id="hik-only-matched-wrap" class="hidden" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--text-main); font-weight: 600; cursor: pointer; user-select: none;">
-                        <input type="checkbox" id="onlyHikMatchedToggle" checked onchange="rerenderConciliationFromCache()">
-                        <span>Solo encontrados en HikCentral</span>
-                    </label>
-                    <div class="search-input-box compact">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="search-icon">
-                            <circle cx="11" cy="11" r="8"></circle>
-                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                        </svg>
-                        <input type="text" id="conciliatorSearch" onkeyup="filterConciliatorTable()" placeholder="Buscar empleado o sucursal...">
-                    </div>
-                </div>
-            </div>
-
-            <!-- Loader de Checadas -->
-            <div id="biometric-loader" class="loader-container hidden">
-                <div class="spinner"></div>
-                <p>Conectando al biométrico y conciliando asistencias...</p>
-                <span class="subtext">Esto puede tomar hasta 4 segundos según el estado de la red.</span>
-                <div id="biometric-loader-progress" class="loader-progress-list"></div>
-            </div>
-
-            <!-- Estado Inicial Vacío -->
-            <div id="biometric-empty-state" class="empty-state-card">
-                <div class="empty-state-icon">🕒</div>
-                <h4>Consulta de Asistencias</h4>
-                <p>Selecciona la fecha y el checador biométrico arriba y haz clic en "Consultar Checador" para procesar el día.</p>
-            </div>
-
-            <!-- Tabla de datos -->
-            <div class="table-responsive hidden" id="biometric-table-box">
-                <table class="premium-table" id="conciliatorTable">
-                    <thead>
-                        <tr>
-                            <th onclick="sortTable('conciliatorTable', 0, true)" style="cursor: pointer; user-select: none;" title="Ordenar por número de empleado">N_Emp <span class="sort-icon">⇅</span></th>
-                            <th onclick="sortTable('conciliatorTable', 1, false)" style="cursor: pointer; user-select: none;" title="Ordenar por empleado">Empleado <span class="sort-icon">⇅</span></th>
-                            <th onclick="sortTable('conciliatorTable', 2, false)" style="cursor: pointer; user-select: none;" title="Ordenar por puesto">Puesto <span class="sort-icon">⇅</span></th>
-                            <th onclick="sortTable('conciliatorTable', 3, false)" style="cursor: pointer; user-select: none;" title="Ordenar por sucursal">Sucursal <span class="sort-icon">⇅</span></th>
-                            <th onclick="sortTable('conciliatorTable', 4, false)" style="cursor: pointer; user-select: none;" title="Ordenar por horario">Horario <span class="sort-icon">⇅</span></th>
-                            <th onclick="sortTable('conciliatorTable', 5, false)" style="cursor: pointer; user-select: none;" title="Ordenar por primera checada">1ª Checada <span class="sort-icon">⇅</span></th>
-                            <th onclick="sortTable('conciliatorTable', 6, false)" style="cursor: pointer; user-select: none;" title="Ordenar por última checada">Última Checada <span class="sort-icon">⇅</span></th>
-                            <th onclick="sortTable('conciliatorTable', 7, false)" style="cursor: pointer; user-select: none;" title="Ordenar por estado">Estado <span class="sort-icon">⇅</span></th>
-                            <th>Acciones Rápidas</th>
-                        </tr>
-                    </thead>
-                    <tbody id="biometric-tbody">
-                        <!-- Carga dinámica vía AJAX -->
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    <!-- PESTAÑA 2: MATRIZ DE ASISTENCIA -->
+    <!-- PESTAÑA 1: MATRIZ DE ASISTENCIA -->
     <div id="matriz-tab" class="tab-content active">
         <div class="control-filters-card">
             <form method="GET" action="{{ route('incidencias.index') }}" class="filters-form" id="matrixFilterForm">
@@ -312,8 +175,9 @@
                             <th onclick="sortMatrixTable(2, false)" style="cursor: pointer; user-select: none;" title="Ordenar por razón social">Razón Social <span class="sort-icon">⇅</span></th>
                             <th onclick="sortMatrixTable(3, false)" style="cursor: pointer; user-select: none;" title="Ordenar por sucursal física">Física <span class="sort-icon">⇅</span></th>
                             <th onclick="sortMatrixTable(4, false)" style="cursor: pointer; user-select: none;" title="Ordenar por horario">Horario <span class="sort-icon">⇅</span></th>
+                            <th onclick="sortMatrixTable(5, true)" style="cursor: pointer; user-select: none; text-align: center; white-space: nowrap;" title="Ordenar por total de minutos tarde en el rango">Min. Tarde <span class="sort-icon">⇅</span></th>
                             @foreach($matrixDates as $index => $dateStr)
-                                <th class="date-header-cell" title="Ordenar por la asistencia del día {{ \Carbon\Carbon::parse($dateStr)->format('d/m/Y') }}" onclick="sortMatrixTable({{ 5 + $index }}, false)" style="cursor: pointer; user-select: none; text-align: center; vertical-align: middle; padding: 0.4rem 0.25rem;">
+                                <th class="date-header-cell" title="Ordenar por la asistencia del día {{ \Carbon\Carbon::parse($dateStr)->format('d/m/Y') }}" onclick="sortMatrixTable({{ 6 + $index }}, false)" style="cursor: pointer; user-select: none; text-align: center; vertical-align: middle; padding: 0.4rem 0.25rem;">
                                     <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 24px;">
                                         <span style="font-size: 0.8rem; font-weight: 700;">{{ \Carbon\Carbon::parse($dateStr)->format('d') }}</span>
                                         <span class="sort-icon" style="font-size: 0.65rem; opacity: 0.5;">⇅</span>
@@ -330,12 +194,22 @@
                                 <td>{{ $row['razon_social'] }}</td>
                                 <td>{{ $row['sucursal'] }}</td>
                                 <td style="font-size: 0.8rem; white-space: nowrap;">{{ $row['horario'] }}</td>
+                                <td class="text-center matrix-total-tarde-cell" data-emp="{{ $row['n_empleado'] }}" style="white-space: nowrap;">
+                                    @php $totMinTarde = (int) ($row['total_minutos_tarde'] ?? 0); @endphp
+                                    @if($totMinTarde > 0)
+                                        <span class="badge-min-tarde">{{ $totMinTarde }} min</span>
+                                    @else
+                                        <span class="badge-min-tarde-zero">0 min</span>
+                                    @endif
+                                </td>
                                 @foreach($matrixDates as $dateStr)
                                     @php 
-                                        $dayData = $row['days'][$dateStr] ?? ['code' => '', 'p_checada' => '—', 'u_checada' => '—', 'justificacion' => '', 'id_incidencia' => null, 'pending_solicitud' => null];
+                                        $dayData = $row['days'][$dateStr] ?? ['code' => '', 'p_checada' => '—', 'u_checada' => '—', 'minutos_tarde' => 0, 'justificacion' => '', 'id_incidencia' => null, 'pending_solicitud' => null];
                                         $code = is_array($dayData) ? ($dayData['code'] ?? '') : $dayData;
                                         $pChecada = is_array($dayData) ? ($dayData['p_checada'] ?? '—') : '—';
                                         $uChecada = is_array($dayData) ? ($dayData['u_checada'] ?? '—') : '—';
+                                        $minTarde = is_array($dayData) ? (int) ($dayData['minutos_tarde'] ?? 0) : 0;
+                                        $horaCorta = ($pChecada && $pChecada !== '—' && strlen($pChecada) >= 5) ? substr($pChecada, 0, 5) : '';
                                         $justificacion = is_array($dayData) ? ($dayData['justificacion'] ?? '') : '';
                                         $idIncidencia = is_array($dayData) ? ($dayData['id_incidencia'] ?? null) : null;
                                         $pendingSol = is_array($dayData) ? ($dayData['pending_solicitud'] ?? null) : null;
@@ -349,15 +223,21 @@
                                         data-code="{{ $code }}"
                                         data-pchecada="{{ $pChecada }}"
                                         data-uchecada="{{ $uChecada }}"
+                                        data-minutos-tarde="{{ $minTarde }}"
                                         data-justificacion="{{ addslashes($justificacion) }}"
                                         data-incidencia-id="{{ $idIncidencia }}"
                                         data-pending-solicitud="{{ $pendingSol ? e(json_encode($pendingSol)) : '' }}"
                                         onclick="openMatrixCellModal(this)"
-                                        title="Ver detalle de {{ $row['nombre'] }} - {{ \Carbon\Carbon::parse($dateStr)->format('d/m/Y') }}{{ $pendingSol ? ' (Solicitud pendiente: ' . $pendingSol['tipo_solicitado'] . ')' : '' }}">
+                                        title="Ver detalle de {{ $row['nombre'] }} - {{ \Carbon\Carbon::parse($dateStr)->format('d/m/Y') }}{{ $code === 'R' && $pChecada !== '—' ? ' (Checó: ' . $pChecada . ')' : '' }}{{ $pendingSol ? ' (Solicitud pendiente: ' . $pendingSol['tipo_solicitado'] . ')' : '' }}">
                                         @if($code === 'A')
                                             <span class="matrix-badge m-asistencia" title="A tiempo / Asistencia">A</span>
                                         @elseif($code === 'R')
-                                            <span class="matrix-badge m-retardo" title="Retardo">R</span>
+                                            <div class="matrix-retardo-wrap">
+                                                <span class="matrix-badge m-retardo" title="Retardo{{ $pChecada !== '—' ? ' - Checó: ' . $pChecada : '' }}{{ $minTarde > 0 ? ' (' . $minTarde . ' min tarde)' : '' }}">R</span>
+                                                @if($minTarde > 0)
+                                                    <span class="matrix-retardo-hora">+{{ $minTarde }}m</span>
+                                                @endif
+                                            </div>
                                         @elseif($code === 'F')
                                             <span class="matrix-badge m-falta" title="Falta">F</span>
                                         @elseif($code === 'J')
@@ -377,7 +257,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="{{ 6 + count($matrixDates) }}" class="no-records-row">No hay registros que coincidan con los filtros establecidos.</td>
+                                <td colspan="{{ 7 + count($matrixDates) }}" class="no-records-row">No hay registros que coincidan con los filtros establecidos.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -663,6 +543,20 @@
                 </div>
             </div>
 
+            <div id="md-comida-section" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin-top: 0.5rem;">
+                <div style="background-color: rgba(245, 158, 11, 0.07); padding: 0.7rem; border-radius: 8px; border: 1px solid rgba(245, 158, 11, 0.25);">
+                    <span style="font-size: 0.72rem; font-weight: 600; color: #b45309; text-transform: uppercase;">Salida a comer</span>
+                    <div id="md-salida-comida" style="font-size: 0.98rem; font-weight: 800; color: var(--text-main); margin-top: 0.2rem;">—</div>
+                </div>
+                <div style="background-color: rgba(14, 165, 233, 0.07); padding: 0.7rem; border-radius: 8px; border: 1px solid rgba(14, 165, 233, 0.25);">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.35rem;">
+                        <span style="font-size: 0.72rem; font-weight: 600; color: #0369a1; text-transform: uppercase;">Regreso de comer</span>
+                        <span id="md-tiempo-comida" style="font-size: 0.7rem; font-weight: 700; color: #0369a1;"></span>
+                    </div>
+                    <div id="md-regreso-comida" style="font-size: 0.98rem; font-weight: 800; color: var(--text-main); margin-top: 0.2rem;">—</div>
+                </div>
+            </div>
+
             <div style="background-color: var(--bg-page); padding: 0.85rem; border-radius: 8px; border: 1px solid var(--border-color); margin-top: 0.5rem;">
                 <span style="font-size: 0.725rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">Estado y Observaciones</span>
                 <p id="md-obs" style="font-size: 0.85rem; color: var(--text-main); margin-top: 0.35rem; line-height: 1.4;">---</p>
@@ -855,6 +749,42 @@
     .m-vacacion { background-color: #dbeafe; color: #2563eb; border: 1px solid rgba(37, 99, 235, 0.2); }
     .m-incapacity { background-color: #f3e8ff; color: #9333ea; border: 1px solid rgba(147, 51, 234, 0.2); }
     .m-descanso { background-color: var(--bg-page); color: var(--text-muted); border: 1px solid var(--border-color); opacity: 0.6; }
+
+    .matrix-retardo-wrap {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        line-height: 1;
+    }
+
+    .matrix-retardo-hora {
+        font-size: 0.62rem;
+        font-weight: 700;
+        color: #a16207;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+    }
+
+    .badge-min-tarde {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0.2rem 0.55rem;
+        border-radius: 9999px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        background-color: #fef3c7;
+        color: #b45309;
+        border: 1px solid rgba(217, 119, 6, 0.28);
+    }
+
+    .badge-min-tarde-zero {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--text-muted);
+        opacity: 0.75;
+    }
 
     .date-header-cell {
         text-align: center;
@@ -1699,495 +1629,7 @@
         }
     }
 
-    // --- PESTAÑA 1: CONCILIADOR DE CHECADOR BIOMÉTRICO ---
-
-    function fetchBiometricData() {
-        const fecha = document.getElementById('search-date').value;
-        const ip = document.getElementById('biometric-select').value;
-        const sucursal = document.getElementById('sucursal-select').value;
-        
-        const loader = document.getElementById('biometric-loader');
-        const emptyState = document.getElementById('biometric-empty-state');
-        const tableBox = document.getElementById('biometric-table-box');
-        const errorAlert = document.getElementById('connection-error-alert');
-        const tbody = document.getElementById('biometric-tbody');
-
-        // Resetear UI
-        errorAlert.classList.add('hidden');
-        tableBox.classList.add('hidden');
-        emptyState.classList.add('hidden');
-        loader.classList.remove('hidden');
-        tbody.innerHTML = '';
-
-        const sucursalParam = sucursal ? `&sucursal=${encodeURIComponent(sucursal)}` : '';
-
-        if (ip === 'all_isapi' || ip === 'all') {
-            const select = document.getElementById('biometric-select');
-            const devices = [];
-            Array.from(select.options).forEach(opt => {
-                if (opt.dataset && opt.dataset.isapi === '1') {
-                    const name = opt.text.split(' ')[0];
-                    devices.push({ name: name, ip: opt.value });
-                }
-            });
-            
-            const loaderText = loader.querySelector('p');
-            const loaderSubtext = loader.querySelector('.subtext');
-            const progressEl = document.getElementById('biometric-loader-progress');
-            loaderText.textContent = `Consultando y consolidando los ${devices.length} checadores...`;
-            loaderSubtext.textContent = 'Esto se realiza en paralelo. Espere unos segundos...';
-
-            progressEl.innerHTML = devices.map((dev, i) => `
-                <div class="loader-progress-item" id="loader-progress-${i}">
-                    <span class="loader-progress-icon">⏳</span> ${dev.name}
-                </div>
-            `).join('');
-
-            const promises = devices.map((dev, i) => {
-                return fetch(`{{ route('incidencias.biometrico') }}?fecha=${fecha}&ip=${dev.ip}${sucursalParam}`)
-                    .then(response => {
-                        if (!response.ok) {
-                            return response.json().then(err => { throw new Error(err.error || 'Offline') });
-                        }
-                        return response.json();
-                    })
-                    .then(data => {
-                        const item = document.getElementById(`loader-progress-${i}`);
-                        if (item) item.innerHTML = `<span class="loader-progress-icon">✅</span> ${dev.name}`;
-                        return { name: dev.name, ip: dev.ip, status: 'ok', data };
-                    })
-                    .catch(err => {
-                        const item = document.getElementById(`loader-progress-${i}`);
-                        if (item) item.innerHTML = `<span class="loader-progress-icon">❌</span> ${dev.name} <span class="loader-progress-error">(${err.message})</span>`;
-                        return { name: dev.name, ip: dev.ip, status: 'error', error: err.message };
-                    });
-            });
-            
-            Promise.all(promises)
-                .then(results => {
-                    loader.classList.add('hidden');
-                    loaderText.textContent = 'Conectando al biométrico y conciliando asistencias...';
-                    loaderSubtext.textContent = 'Esto puede tomar hasta 4 segundos según el estado de la red.';
-                    progressEl.innerHTML = '';
-                    
-                    const success = results.filter(r => r.status === 'ok');
-                    const failed = results.filter(r => r.status === 'error');
-                    
-                    if (success.length === 0) {
-                        const errMsgs = failed.map(f => `${f.name}: ${f.error}`).join(' | ');
-                        throw new Error('Todos los checadores están fuera de línea o fallaron: ' + errMsgs);
-                    }
-                    
-                    const consolidatedData = consolidateDevicesData(success);
-                    
-                    if (failed.length > 0) {
-                        const failedNames = failed.map(f => `${f.name} (${f.ip})`).join(', ');
-                        errorAlert.className = 'alert-box-warning';
-                        document.getElementById('error-message-text').innerHTML = `<strong>Conexión parcial:</strong> Se procesó la asistencia de ${success.length} de los ${devices.length} checadores. <br>Dispositivos fuera de línea: <span style="font-size: 0.8rem; color: #b45309;">${failedNames}</span>`;
-                        errorAlert.classList.remove('hidden');
-                    } else {
-                        errorAlert.classList.add('hidden');
-                    }
-
-                    handleConciliationPayload(consolidatedData, fecha, false);
-                    tableBox.classList.remove('hidden');
-                })
-                .catch(error => {
-                    loader.classList.add('hidden');
-                    loaderText.textContent = 'Conectando al biométrico y conciliando asistencias...';
-                    loaderSubtext.textContent = 'Esto puede tomar hasta 4 segundos según el estado de la red.';
-                    progressEl.innerHTML = '';
-                    
-                    document.getElementById('error-message-text').textContent = error.message;
-                    errorAlert.className = 'alert-box-error';
-                    errorAlert.classList.remove('hidden');
-                    emptyState.classList.remove('hidden');
-                });
-            return;
-        }
-
-        const esHikCentral = (ip === 'hikcentral' || ip.startsWith('hikdoor:'));
-        const loaderText = loader.querySelector('p');
-        const loaderSubtext = loader.querySelector('.subtext');
-        loaderText.textContent = esHikCentral
-            ? 'Consultando HikCentral y conciliando asistencias...'
-            : 'Conectando al biométrico y conciliando asistencias...';
-        loaderSubtext.textContent = esHikCentral
-            ? 'Obteniendo checadas centralizadas de los empleados coincidentes.'
-            : 'Esto puede tomar hasta 4 segundos según el estado de la red.';
-
-        document.getElementById('biometric-loader-progress').innerHTML = '';
-        fetch(`{{ route('incidencias.biometrico') }}?fecha=${fecha}&ip=${encodeURIComponent(ip)}${sucursalParam}`)
-            .then(response => {
-                if (!response.ok) {
-                    return response.json().then(err => { throw new Error(err.error || 'Fallo del servidor') });
-                }
-                return response.json();
-            })
-            .then(data => {
-                loader.classList.add('hidden');
-                handleConciliationPayload(data, fecha, esHikCentral);
-                tableBox.classList.remove('hidden');
-            })
-            .catch(error => {
-                loader.classList.add('hidden');
-                document.getElementById('error-message-text').textContent = error.message;
-                errorAlert.className = 'alert-box-error';
-                errorAlert.classList.remove('hidden');
-                emptyState.classList.remove('hidden');
-            });
-    }
-
-    window.lastConciliationData = [];
-    window.lastConciliationFecha = '';
-    window.lastConciliationEsHik = false;
-
-    function handleConciliationPayload(data, fecha, esHikCentral) {
-        window.lastConciliationData = Array.isArray(data) ? data : [];
-        window.lastConciliationFecha = fecha;
-        window.lastConciliationEsHik = Boolean(esHikCentral);
-
-        const summaryEl = document.getElementById('hik-match-summary');
-        const toggleWrap = document.getElementById('hik-only-matched-wrap');
-
-        if (esHikCentral && window.lastConciliationData.length > 0) {
-            const matched = window.lastConciliationData.filter(r => r.encontrado_en_hikcentral !== false);
-            const unmatchedCount = window.lastConciliationData.length - matched.length;
-            const conChecada = matched.filter(r => r.primera_checada && r.primera_checada !== '—').length;
-
-            summaryEl.innerHTML = `<strong>${matched.length}</strong> en HikCentral (${conChecada} con checada)` +
-                (unmatchedCount > 0 ? ` · <strong>${unmatchedCount}</strong> sin registro` : '');
-            summaryEl.classList.remove('hidden');
-            toggleWrap.classList.remove('hidden');
-
-            rerenderConciliationFromCache();
-            // Solo auto-guardar empleados que sí existen en HikCentral
-            autoSaveIncidenciasBatch(matched, fecha);
-        } else {
-            summaryEl.classList.add('hidden');
-            toggleWrap.classList.add('hidden');
-            rerenderConciliationFromCache();
-            autoSaveIncidenciasBatch(window.lastConciliationData, fecha);
-        }
-    }
-
-    function rerenderConciliationFromCache() {
-        const tbody = document.getElementById('biometric-tbody');
-        const onlyMatched = window.lastConciliationEsHik && document.getElementById('onlyHikMatchedToggle')?.checked;
-        const visibleRows = onlyMatched
-            ? window.lastConciliationData.filter(r => r.encontrado_en_hikcentral !== false)
-            : window.lastConciliationData;
-
-        if (!visibleRows || visibleRows.length === 0) {
-            tbody.innerHTML = `
-                <tr>
-                    <td colspan="9" class="no-records-row">No hay empleados coincidentes para mostrar con los filtros actuales.</td>
-                </tr>
-            `;
-            return;
-        }
-
-        renderConciliationRows(visibleRows, window.lastConciliationFecha);
-        filterConciliatorTable();
-    }
-
     window.liveChecadas = window.liveChecadas || {};
-
-    function autoSaveIncidenciasBatch(data, fecha) {
-        if (!data || data.length === 0) return;
-
-        // Guardar en cache JS y actualizar atributos data-* en tiempo real
-        data.forEach(row => {
-            const key = `${row.n_empleado}_${fecha}`;
-            window.liveChecadas[key] = {
-                primera: row.primera_checada,
-                ultima: row.ultima_checada
-            };
-
-            const cells = document.querySelectorAll(`.matrix-cell-code[data-emp="${row.n_empleado}"][data-fecha="${fecha}"]`);
-            cells.forEach(cell => {
-                if (row.primera_checada && row.primera_checada !== '—') {
-                    cell.setAttribute('data-pchecada', row.primera_checada);
-                }
-                if (row.ultima_checada && row.ultima_checada !== '—') {
-                    cell.setAttribute('data-uchecada', row.ultima_checada);
-                }
-            });
-        });
-
-        // Quien solo puede ver incidencias no guarda nada en la BD (la ruta también lo bloquea)
-        if (!PUEDE_EDITAR_INCIDENCIAS) return;
-
-        fetch(`{{ route('incidencias.autoGuardarLote') }}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': '{{ csrf_token() }}'
-            },
-            body: JSON.stringify({
-                fecha: fecha,
-                registros: data
-            })
-        })
-        .then(response => response.json())
-        .then(res => {
-            if (res.success && res.guardados > 0) {
-                console.log(`Se sincronizaron y guardaron ${res.guardados} incidencias en la BD.`);
-                data.forEach(row => {
-                    if (row.sugiere_incidencia) {
-                        const actionCell = document.getElementById(`action-cell-${row.n_empleado}`);
-                        if (actionCell) {
-                            actionCell.parentNode.innerHTML = `<span class="badge-logged">Registrada (BD)</span>`;
-                        }
-                    }
-                });
-            }
-        })
-        .catch(err => console.error('Error al guardar incidencias por lote:', err));
-    }
-
-    function consolidateDevicesData(successResults) {
-        const employeesMap = {};
-        
-        successResults.forEach(result => {
-            result.data.forEach(emp => {
-                const nEmp = emp.n_empleado;
-                if (!employeesMap[nEmp]) {
-                    employeesMap[nEmp] = [];
-                }
-                employeesMap[nEmp].push(emp);
-            });
-        });
-        
-        function timeToSeconds(timeStr) {
-            if (!timeStr || timeStr === '—' || timeStr === 'Sin salida') return null;
-            const parts = timeStr.trim().split(':');
-            if (parts.length < 2) return null;
-            const hours = parseInt(parts[0], 10);
-            const minutes = parseInt(parts[1], 10);
-            const seconds = parts.length > 2 ? parseInt(parts[2], 10) : 0;
-            return hours * 3600 + minutes * 60 + seconds;
-        }
-        
-        function formatTime(secs) {
-            const h = Math.floor(secs / 3600);
-            const m = Math.floor((secs % 3600) / 60);
-            const pad = (num) => String(num).padStart(2, '0');
-            return `${pad(h)}:${pad(m)}`;
-        }
-        
-        const consolidatedList = [];
-        
-        Object.keys(employeesMap).forEach(nEmp => {
-            const records = employeesMap[nEmp];
-            const firstRec = records[0];
-            
-            const consolidated = {
-                n_empleado: firstRec.n_empleado,
-                nombre: firstRec.nombre,
-                puesto: firstRec.puesto,
-                sucursal: 'Consolidado',
-                horario: firstRec.horario,
-                primera_checada: '—',
-                ultima_checada: '—',
-                estado: 'Falta',
-                sugiere_incidencia: null,
-                comentarios: 'No se registran marcas del empleado.',
-                id_incidencia_guardada: firstRec.id_incidencia_guardada
-            };
-            
-            let minEntrySecs = null;
-            let maxExitSecs = null;
-            let minEntryTimeStr = null;
-            let maxExitTimeStr = null;
-            const sucursalesSet = new Set();
-            
-            records.forEach(rec => {
-                if (rec.primera_checada !== '—') {
-                    sucursalesSet.add(rec.sucursal);
-                }
-                
-                const pSecs = timeToSeconds(rec.primera_checada);
-                if (pSecs !== null) {
-                    if (minEntrySecs === null || pSecs < minEntrySecs) {
-                        minEntrySecs = pSecs;
-                        minEntryTimeStr = rec.primera_checada;
-                    }
-                }
-                
-                const uSecs = timeToSeconds(rec.ultima_checada);
-                if (uSecs !== null) {
-                    if (maxExitSecs === null || uSecs > maxExitSecs) {
-                        maxExitSecs = uSecs;
-                        maxExitTimeStr = rec.ultima_checada;
-                    }
-                }
-            });
-            
-            if (sucursalesSet.size > 0) {
-                consolidated.sucursal = Array.from(sucursalesSet).join(', ');
-            } else {
-                consolidated.sucursal = firstRec.sucursal;
-            }
-            
-            if (minEntryTimeStr !== null) {
-                consolidated.primera_checada = minEntryTimeStr;
-                if (maxExitTimeStr !== null && maxExitTimeStr !== minEntryTimeStr) {
-                    consolidated.ultima_checada = maxExitTimeStr;
-                } else {
-                    consolidated.ultima_checada = 'Sin salida';
-                }
-                
-                let shiftStartSecs = null;
-                const match = firstRec.horario.match(/^(\d{2}):(\d{2})/);
-                if (match) {
-                    shiftStartSecs = parseInt(match[1], 10) * 3600 + parseInt(match[2], 10) * 60;
-                }
-                
-                if (shiftStartSecs !== null) {
-                    const entryLimitSecs = shiftStartSecs + 10 * 60;
-                    if (minEntrySecs > entryLimitSecs) {
-                        consolidated.estado = 'Retardo';
-                        consolidated.sugiere_incidencia = 'Retardo';
-                        consolidated.comentarios = `Entró a las ${minEntryTimeStr} (Horario límite de entrada: ${formatTime(entryLimitSecs)}).`;
-                    } else {
-                        consolidated.estado = 'A tiempo';
-                        consolidated.sugiere_incidencia = null;
-                        consolidated.comentarios = `Entró a las ${minEntryTimeStr} (Horario entrada: ${formatTime(shiftStartSecs)}).`;
-                    }
-                } else {
-                    consolidated.estado = 'A tiempo';
-                    consolidated.sugiere_incidencia = null;
-                    consolidated.comentarios = `Entró a las ${minEntryTimeStr}.`;
-                }
-            } else {
-                consolidated.estado = firstRec.estado;
-                consolidated.sugiere_incidencia = firstRec.sugiere_incidencia;
-                consolidated.comentarios = firstRec.comentarios;
-            }
-            
-            consolidatedList.push(consolidated);
-        });
-        
-        return consolidatedList;
-    }
-
-    function renderConciliationRows(data, fecha) {
-        const tbody = document.getElementById('biometric-tbody');
-        let html = '';
-
-        data.forEach(row => {
-            let badgeClass = 'badge-off';
-            switch (row.estado) {
-                case 'A tiempo': badgeClass = 'badge-ontime'; break;
-                case 'Retardo': badgeClass = 'badge-retardo'; break;
-                case 'Falta': badgeClass = 'badge-falta'; break;
-                case 'Vacaciones': badgeClass = 'badge-vacation'; break;
-                case 'Incapacidad': badgeClass = 'badge-incapacity'; break;
-                case 'Día de descanso': badgeClass = 'badge-off'; break;
-            }
-
-            let actionHtml = '—';
-            const safeEmpName = (row.nombre || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-            
-            // Si ya tiene una solicitud pendiente de visto bueno
-            if (row.solicitud_pendiente) {
-                actionHtml = `<span class="badge-pending-req" title="Solicitado por ${row.solicitud_pendiente.solicitado_nombre}: ${(row.solicitud_pendiente.justificacion || '').replace(/"/g, '&quot;')}">⏳ Pendiente (${row.solicitud_pendiente.tipo_solicitado})</span>`;
-            } else if (row.sugiere_incidencia && !row.id_incidencia_guardada && PUEDE_SOLICITAR_INCIDENCIAS) {
-                const btnClass = row.sugiere_incidencia === 'Retardo' ? 'btn-action-retardo' : 'btn-action-falta';
-                actionHtml = `
-                    <div style="display: flex; gap: 0.4rem;" id="action-cell-${row.n_empleado}">
-                        <button type="button" class="${btnClass}" onclick="openRequestModalFromConciliation(${row.n_empleado}, '${safeEmpName}', '${fecha}', '${row.sugiere_incidencia}')">
-                            Solicitar ${row.sugiere_incidencia}
-                        </button>
-                        <button type="button" class="btn-action-justificado" onclick="openRequestModalFromConciliation(${row.n_empleado}, '${safeEmpName}', '${fecha}', 'Justificado')">
-                            Justificar
-                        </button>
-                    </div>
-                `;
-            } else if (row.id_incidencia_guardada) {
-                const justBtn = PUEDE_SOLICITAR_INCIDENCIAS
-                    ? ` <button type="button" class="btn-action-justificado" onclick="openRequestModalFromConciliation(${row.n_empleado}, '${safeEmpName}', '${fecha}', 'Justificado')">Solicitar cambio</button>`
-                    : '';
-                actionHtml = `<div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;"><span class="badge-logged">Registrada (BD)</span>${justBtn}</div>`;
-            } else if (PUEDE_SOLICITAR_INCIDENCIAS) {
-                actionHtml = `<button type="button" class="btn-action-justificado" onclick="openRequestModalFromConciliation(${row.n_empleado}, '${safeEmpName}', '${fecha}', 'Justificado')">Solicitar cambio</button>`;
-            }
-
-            const puertaSub = row.puerta_checada
-                ? `<div style="font-size: 0.72rem; color: var(--text-muted);">Checó en: ${row.puerta_checada}</div>`
-                : '';
-
-            html += `
-                <tr id="conciliator-row-${row.n_empleado}">
-                    <td>${row.n_empleado}</td>
-                    <td class="font-semibold">${row.nombre}</td>
-                    <td>${row.puesto}</td>
-                    <td>${row.sucursal}${puertaSub}</td>
-                    <td style="font-size: 0.8rem; color: var(--text-muted);">${row.horario}</td>
-                    <td>${row.primera_checada}</td>
-                    <td>${row.ultima_checada}</td>
-                    <td>
-                        <span class="status-badge ${badgeClass}" id="status-badge-${row.n_empleado}" title="${(row.comentarios || '').replace(/"/g, '&quot;')}">
-                            ${row.estado}
-                        </span>
-                    </td>
-                    <td>${actionHtml}</td>
-                </tr>
-            `;
-        });
-
-        tbody.innerHTML = html;
-    }
-
-    // Abrir modal de solicitud desde Conciliación (para ingresar motivo obligatorio)
-    function openRequestModalFromConciliation(nEmpleado, empName, fechaStr, tipoSugerido) {
-        const nameEl = document.getElementById('me-emp-name');
-        if (nameEl) nameEl.textContent = empName;
-
-        const metaEl = document.getElementById('me-emp-meta');
-        if (metaEl) {
-            const parts = fechaStr.split('-');
-            const formattedDate = (parts.length === 3) ? `${parts[2]}/${parts[1]}/${parts[0]}` : fechaStr;
-            metaEl.textContent = `Fecha: ${formattedDate} | # EMP: ${nEmpleado}`;
-        }
-
-        document.getElementById('me-edit-emp').value = nEmpleado;
-        document.getElementById('me-edit-fecha').value = fechaStr;
-        document.getElementById('me-edit-tipo').value = tipoSugerido || 'Justificado';
-        document.getElementById('me-edit-justificacion-text').value = '';
-        const errEl = document.getElementById('me-justificacion-error');
-        if (errEl) errEl.classList.add('hidden');
-
-        const editModal = document.getElementById('matrixEditModal');
-        if (editModal) editModal.classList.remove('hidden');
-    }
-
-    // Filtrar tabla conciliación localmente en tiempo real
-    function filterConciliatorTable() {
-        const input = document.getElementById("conciliatorSearch").value.toLowerCase();
-        const table = document.getElementById("conciliatorTable");
-        const rows = table.getElementsByTagName("tbody")[0].getElementsByTagName("tr");
-
-        for (let i = 0; i < rows.length; i++) {
-            let cells = rows[i].getElementsByTagName("td");
-            let rowContainsFilter = false;
-
-            // Buscador en columnas (ID, Nombre, Puesto, Sucursal)
-            for (let j = 0; j < 4; j++) {
-                if (cells[j]) {
-                    let cellText = cells[j].textContent || cells[j].innerText;
-                    if (cellText.toLowerCase().includes(input)) {
-                        rowContainsFilter = true;
-                        break;
-                    }
-                }
-            }
-
-            if (rows[i].cells[0].classList.contains('no-records-row')) continue;
-            rows[i].style.display = rowContainsFilter ? "" : "none";
-        }
-    }
 
     // --- PESTAÑA 2: HISTORIAL DE INCIDENCIAS ---
 
@@ -2277,13 +1719,30 @@
                         }
                     }, 300);
                 }
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Incidencia eliminada',
+                    text: 'La incidencia fue anulada correctamente.',
+                    timer: 1800,
+                    showConfirmButton: false
+                });
             } else {
-                alert('No se pudo eliminar la incidencia.');
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Error',
+                    text: 'No se pudo eliminar la incidencia.',
+                    confirmButtonText: 'Entendido'
+                });
             }
         })
         .catch(error => {
             console.error(error);
-            alert('Error de conexión al eliminar la incidencia.');
+            Swal.fire({
+                icon: 'error',
+                title: 'Error de conexión',
+                text: 'No se pudo eliminar la incidencia.',
+                confirmButtonText: 'Entendido'
+            });
         });
     }
 
@@ -2420,6 +1879,10 @@
         let uChecada = cellEl.getAttribute('data-uchecada');
 
         const key = `${nEmp}_${fechaStr}`;
+        let salidaComida = cellEl.getAttribute('data-salidacomida') || '—';
+        let regresoComida = cellEl.getAttribute('data-regresocomida') || '—';
+        let tiempoComida = cellEl.getAttribute('data-tiempocomida') || '';
+
         if (window.liveChecadas && window.liveChecadas[key]) {
             if (window.liveChecadas[key].primera && window.liveChecadas[key].primera !== '—') {
                 pChecada = window.liveChecadas[key].primera;
@@ -2427,6 +1890,26 @@
             if (window.liveChecadas[key].ultima && window.liveChecadas[key].ultima !== '—') {
                 uChecada = window.liveChecadas[key].ultima;
             }
+            if (window.liveChecadas[key].salida_comida && window.liveChecadas[key].salida_comida !== '—') {
+                salidaComida = window.liveChecadas[key].salida_comida;
+            }
+            if (window.liveChecadas[key].regreso_comida && window.liveChecadas[key].regreso_comida !== '—') {
+                regresoComida = window.liveChecadas[key].regreso_comida;
+            }
+            if (window.liveChecadas[key].tiempo_comida) {
+                tiempoComida = window.liveChecadas[key].tiempo_comida;
+            }
+        }
+
+        const comidaSection = document.getElementById('md-comida-section');
+        const salidaComidaEl = document.getElementById('md-salida-comida');
+        const regresoComidaEl = document.getElementById('md-regreso-comida');
+        const tiempoComidaEl = document.getElementById('md-tiempo-comida');
+        if (comidaSection) {
+            comidaSection.style.display = 'grid';
+            salidaComidaEl.textContent = salidaComida || '—';
+            regresoComidaEl.textContent = regresoComida || '—';
+            tiempoComidaEl.textContent = tiempoComida ? `(${tiempoComida})` : '';
         }
 
         document.getElementById('md-emp-id').textContent = `# EMP: ${nEmp}`;
@@ -2537,33 +2020,78 @@
 
         document.getElementById('matrixDetailModal').classList.remove('hidden');
 
-        // Búsqueda de respaldo en tiempo real si falta la marca de entrada
-        if ((!pChecada || pChecada === '—') && (code === 'A' || code === 'R')) {
-            pChecadaEl.textContent = 'Buscando...';
-            fetch(`{{ route('incidencias.biometrico') }}?fecha=${fechaStr}&ip=all`)
-                .then(res => res.json())
-                .then(list => {
-                    if (Array.isArray(list)) {
-                        const found = list.find(item => String(item.n_empleado) === String(nEmp));
-                        if (found && found.primera_checada && found.primera_checada !== '—') {
-                            pChecadaEl.textContent = found.primera_checada;
-                            uChecadaEl.textContent = found.ultima_checada || 'Sin salida';
-                            cellEl.setAttribute('data-pchecada', found.primera_checada);
-                            cellEl.setAttribute('data-uchecada', found.ultima_checada || 'Sin salida');
-                            
-                            window.liveChecadas[key] = {
-                                primera: found.primera_checada,
-                                ultima: found.ultima_checada || 'Sin salida'
-                            };
-                        } else {
-                            if (pChecadaEl.textContent === 'Buscando...') pChecadaEl.textContent = '—';
+        // Búsqueda de respaldo en tiempo real para completar marcas de entrada/salida y horario de comida
+        const yaCargadoComida = Boolean(window.liveChecadas && window.liveChecadas[key] && window.liveChecadas[key].loadedComida);
+        const necesitaConsultaHik = HIKCENTRAL_CONFIGURED && !yaCargadoComida && (code === 'A' || code === 'R' || code === 'J');
+
+        if (necesitaConsultaHik || ((!pChecada || pChecada === '—') && (code === 'A' || code === 'R'))) {
+            if (!pChecada || pChecada === '—') pChecadaEl.textContent = 'Buscando...';
+            if (salidaComidaEl && (!salidaComida || salidaComida === '—')) salidaComidaEl.textContent = 'Buscando...';
+            if (regresoComidaEl && (!regresoComida || regresoComida === '—')) regresoComidaEl.textContent = 'Buscando...';
+
+            window.hikDayFetchPromises = window.hikDayFetchPromises || {};
+            if (!window.hikDayFetchPromises[fechaStr]) {
+                const fuente = HIKCENTRAL_CONFIGURED ? 'hikcentral' : 'all';
+                window.hikDayFetchPromises[fechaStr] = fetch(`{{ route('incidencias.biometrico') }}?fecha=${fechaStr}&ip=${fuente}`)
+                    .then(res => res.json())
+                    .then(list => {
+                        if (Array.isArray(list)) {
+                            list.forEach(item => {
+                                const kItem = `${item.n_empleado}_${fechaStr}`;
+                                window.liveChecadas[kItem] = {
+                                    primera: item.primera_checada || '—',
+                                    ultima: item.ultima_checada || '—',
+                                    salida_comida: item.salida_comida || '—',
+                                    regreso_comida: item.regreso_comida || '—',
+                                    tiempo_comida: item.tiempo_comida || '',
+                                    loadedComida: true
+                                };
+                            });
                         }
-                    } else {
+                        return list;
+                    })
+                    .catch(err => {
+                        delete window.hikDayFetchPromises[fechaStr];
+                        throw err;
+                    });
+            }
+
+            window.hikDayFetchPromises[fechaStr]
+                .then(list => {
+                    const cached = window.liveChecadas[key];
+                    const modalSigueEnEstaCelda = window.currentCellData
+                        && String(window.currentCellData.nEmp) === String(nEmp)
+                        && window.currentCellData.fechaStr === fechaStr;
+
+                    if (cached) {
+                        if (cached.primera && cached.primera !== '—') {
+                            cellEl.setAttribute('data-pchecada', cached.primera);
+                            if (modalSigueEnEstaCelda) pChecadaEl.textContent = cached.primera;
+                        } else if (modalSigueEnEstaCelda && pChecadaEl.textContent === 'Buscando...') {
+                            pChecadaEl.textContent = '—';
+                        }
+                        if (cached.ultima && cached.ultima !== '—') {
+                            cellEl.setAttribute('data-uchecada', cached.ultima);
+                            if (modalSigueEnEstaCelda) uChecadaEl.textContent = cached.ultima;
+                        }
+                        cellEl.setAttribute('data-salidacomida', cached.salida_comida || '—');
+                        cellEl.setAttribute('data-regresocomida', cached.regreso_comida || '—');
+                        cellEl.setAttribute('data-tiempocomida', cached.tiempo_comida || '');
+                        if (modalSigueEnEstaCelda && salidaComidaEl && regresoComidaEl) {
+                            salidaComidaEl.textContent = cached.salida_comida || '—';
+                            regresoComidaEl.textContent = cached.regreso_comida || '—';
+                            if (tiempoComidaEl) tiempoComidaEl.textContent = cached.tiempo_comida ? `(${cached.tiempo_comida})` : '';
+                        }
+                    } else if (modalSigueEnEstaCelda) {
                         if (pChecadaEl.textContent === 'Buscando...') pChecadaEl.textContent = '—';
+                        if (salidaComidaEl && salidaComidaEl.textContent === 'Buscando...') salidaComidaEl.textContent = '—';
+                        if (regresoComidaEl && regresoComidaEl.textContent === 'Buscando...') regresoComidaEl.textContent = '—';
                     }
                 })
                 .catch(() => {
                     if (pChecadaEl.textContent === 'Buscando...') pChecadaEl.textContent = '—';
+                    if (salidaComidaEl && salidaComidaEl.textContent === 'Buscando...') salidaComidaEl.textContent = '—';
+                    if (regresoComidaEl && regresoComidaEl.textContent === 'Buscando...') regresoComidaEl.textContent = '—';
                 });
         }
     }
@@ -2663,17 +2191,34 @@
         .then(data => {
             if (data.success) {
                 closeMatrixEditModal();
-                alert(data.message || 'Solicitud enviada. Queda pendiente de visto bueno por RH o Admin.');
-                location.reload();
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Solicitud enviada',
+                    text: data.message || 'Queda pendiente de visto bueno por RH o Admin para aplicarse.',
+                    confirmButtonText: 'Aceptar',
+                    confirmButtonColor: '#2563eb'
+                }).then(() => {
+                    location.reload();
+                });
             } else {
-                alert(data.error || 'No se pudo enviar la solicitud.');
+                Swal.fire({
+                    icon: 'error',
+                    title: 'No se pudo enviar',
+                    text: data.error || 'No se pudo enviar la solicitud.',
+                    confirmButtonText: 'Entendido'
+                });
                 btnEl.disabled = false;
                 btnEl.textContent = originalText;
             }
         })
         .catch(error => {
             console.error(error);
-            alert(error.message || 'Error de conexión al enviar la solicitud.');
+            Swal.fire({
+                icon: 'warning',
+                title: 'Atención',
+                text: error.message || 'Error de conexión al enviar la solicitud.',
+                confirmButtonText: 'Entendido'
+            });
             btnEl.disabled = false;
             btnEl.textContent = originalText;
         });
@@ -2709,8 +2254,18 @@
         }
     }
 
-    function approveSolicitud(id, btnEl) {
-        if (!confirm('¿Confirmas aprobar y aplicar esta incidencia?')) return;
+    async function approveSolicitud(id, btnEl) {
+        const result = await Swal.fire({
+            icon: 'question',
+            title: '¿Aprobar solicitud?',
+            text: 'Se aplicará el cambio de incidencia en la asistencia del empleado.',
+            showCancelButton: true,
+            confirmButtonText: 'Sí, aprobar',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#16a34a',
+            cancelButtonColor: '#64748b'
+        });
+        if (!result.isConfirmed) return;
 
         if (btnEl) {
             btnEl.disabled = true;
@@ -2731,11 +2286,24 @@
             if (!res.ok) throw new Error(payload.error || 'No se pudo aprobar la solicitud.');
             return payload;
         })
-        .then(() => {
-            location.reload();
+        .then(data => {
+            Swal.fire({
+                icon: 'success',
+                title: 'Solicitud aprobada',
+                text: data.message || 'La incidencia se aplicó correctamente.',
+                confirmButtonText: 'Aceptar',
+                confirmButtonColor: '#16a34a'
+            }).then(() => {
+                location.reload();
+            });
         })
         .catch(err => {
-            alert(err.message || 'Error al aprobar la solicitud.');
+            Swal.fire({
+                icon: 'error',
+                title: 'Error',
+                text: err.message || 'Error al aprobar la solicitud.',
+                confirmButtonText: 'Entendido'
+            });
             if (btnEl) {
                 btnEl.disabled = false;
                 btnEl.textContent = 'Aprobar';
@@ -2784,12 +2352,25 @@
             if (!res.ok) throw new Error(payload.error || 'No se pudo rechazar la solicitud.');
             return payload;
         })
-        .then(() => {
+        .then(data => {
             closeRejectSolicitudModal();
-            location.reload();
+            Swal.fire({
+                icon: 'info',
+                title: 'Solicitud rechazada',
+                text: data.message || 'La incidencia original no fue modificada.',
+                confirmButtonText: 'Aceptar',
+                confirmButtonColor: '#2563eb'
+            }).then(() => {
+                location.reload();
+            });
         })
         .catch(err => {
-            alert(err.message || 'Error al rechazar la solicitud.');
+            Swal.fire({
+                icon: 'error',
+                title: 'Error',
+                text: err.message || 'Error al rechazar la solicitud.',
+                confirmButtonText: 'Entendido'
+            });
             if (btnEl) {
                 btnEl.disabled = false;
                 btnEl.textContent = 'Confirmar Rechazo';
@@ -2811,16 +2392,38 @@
     }
 
     // --- SINCRONIZACIÓN DINÁMICA DE LA MATRIZ CON HIKCENTRAL ---
-    function renderMatrixBadgeHtml(code) {
+    function renderMatrixBadgeHtml(code, pChecada = '—', minutosTarde = 0) {
         switch (code) {
             case 'A': return '<span class="matrix-badge m-asistencia" title="A tiempo / Asistencia">A</span>';
-            case 'R': return '<span class="matrix-badge m-retardo" title="Retardo">R</span>';
+            case 'R': {
+                const mins = parseInt(minutosTarde || 0, 10);
+                const minHtml = mins > 0 ? `<span class="matrix-retardo-hora">+${mins}m</span>` : '';
+                const titleAttr = (pChecada && pChecada !== '—' ? `Retardo - Checó: ${pChecada}` : 'Retardo') + (mins > 0 ? ` (${mins} min tarde)` : '');
+                return `<div class="matrix-retardo-wrap"><span class="matrix-badge m-retardo" title="${titleAttr}">R</span>${minHtml}</div>`;
+            }
             case 'F': return '<span class="matrix-badge m-falta" title="Falta">F</span>';
             case 'J': return '<span class="matrix-badge m-justificado" title="Justificado">J</span>';
             case 'V': return '<span class="matrix-badge m-vacacion" title="Vacaciones">V</span>';
             case 'I': return '<span class="matrix-badge m-incapacity" title="Incapacidad">I</span>';
             case 'D': return '<span class="matrix-badge m-descanso" title="Día de descanso">D</span>';
             default: return '';
+        }
+    }
+
+    function recalcRowMinutosTarde(rowEl) {
+        if (!rowEl) return;
+        let total = 0;
+        rowEl.querySelectorAll('.matrix-cell-code').forEach(td => {
+            if (td.getAttribute('data-code') === 'R') {
+                const mins = parseInt(td.getAttribute('data-minutos-tarde') || '0', 10);
+                if (!isNaN(mins) && mins > 0) total += mins;
+            }
+        });
+        const totalCell = rowEl.querySelector('.matrix-total-tarde-cell');
+        if (totalCell) {
+            totalCell.innerHTML = total > 0
+                ? `<span class="badge-min-tarde">${total} min</span>`
+                : `<span class="badge-min-tarde-zero">0 min</span>`;
         }
     }
 
@@ -2876,26 +2479,38 @@
                     domIndex[k] = td;
                 });
 
+                const touchedRows = new Set();
                 keys.forEach(k => {
                     const info = cellsMap[k];
                     const td = domIndex[k];
                     if (info) {
                         window.liveChecadas[k] = {
                             primera: info.p_checada || '—',
-                            ultima: info.u_checada || '—'
+                            ultima: info.u_checada || '—',
+                            salida_comida: info.salida_comida || '—',
+                            regreso_comida: info.regreso_comida || '—',
+                            tiempo_comida: info.tiempo_comida || '',
+                            loadedComida: true
                         };
                     }
                     if (td && info) {
                         td.setAttribute('data-code', info.code || '');
                         td.setAttribute('data-pchecada', info.p_checada || '—');
                         td.setAttribute('data-uchecada', info.u_checada || '—');
+                        td.setAttribute('data-salidacomida', info.salida_comida || '—');
+                        td.setAttribute('data-regresocomida', info.regreso_comida || '—');
+                        td.setAttribute('data-tiempocomida', info.tiempo_comida || '');
+                        td.setAttribute('data-minutos-tarde', String(info.minutos_tarde ?? 0));
                         if (info.justificacion) {
                             td.setAttribute('data-justificacion', info.justificacion);
                         }
                         const hasPendingDot = td.classList.contains('has-pending-solicitud');
-                        td.innerHTML = renderMatrixBadgeHtml(info.code || '') + (hasPendingDot ? '<span class="pending-dot" title="Solicitud pendiente de visto bueno"></span>' : '');
+                        td.innerHTML = renderMatrixBadgeHtml(info.code || '', info.p_checada || '—', info.minutos_tarde ?? 0) + (hasPendingDot ? '<span class="pending-dot" title="Solicitud pendiente de visto bueno"></span>' : '');
+                        const tr = td.closest('tr');
+                        if (tr) touchedRows.add(tr);
                     }
                 });
+                touchedRows.forEach(tr => recalcRowMinutosTarde(tr));
             }
 
             applyMatrixTableView();

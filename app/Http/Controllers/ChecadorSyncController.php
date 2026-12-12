@@ -553,9 +553,13 @@ class ChecadorSyncController extends Controller
 
             if (!$faceRes['ok']) {
                 $prefix = !empty($acciones) ? implode(', ', $acciones) . '; pero ' : '';
+                $extra = ((string) ($faceRes['code'] ?? '') === '8')
+                    ? ' Tu servidor HikCentral Professional V3.0.0 tiene deshabilitado/no soportado el endpoint OpenAPI de subida de rostros (/person/face/update). Sube la foto directamente desde el portal web de HikCentral o revisa el paquete/licencia de OpenAPI.'
+                    : '';
+
                 return response()->json([
                     'ok' => false,
-                    'error' => $prefix . 'HikCentral rechazó la foto facial: ' . ($faceRes['msg'] ?? 'Error desconocido') . ($faceRes['code'] ? " (code: {$faceRes['code']})" : ''),
+                    'error' => $prefix . 'HikCentral rechazó la foto facial: ' . ($faceRes['msg'] ?? 'Error desconocido') . ($faceRes['code'] ? " (code: {$faceRes['code']})" : '') . '.' . $extra,
                 ], 502);
             }
 

@@ -709,40 +709,6 @@ class DiarioController extends Controller
             ];
         }
 
-        // Obtener incidencias activas en el rango (Retardo, Falta, Asistencia, etc.)
-        $incidenciasQuery = \App\Models\Incidencia::join('personales', 'incidencias.N_Empleado', '=', 'personales.N_Empleado')
-            ->join('laborales_empleado', 'incidencias.N_Empleado', '=', 'laborales_empleado.N_Empleado')
-            ->join('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
-            ->leftJoin('fechas_laborales', 'incidencias.N_Empleado', '=', 'fechas_laborales.N_Empleado')
-            ->where('incidencias.Incidencia_Activa', 1)
-            ->whereBetween('incidencias.Fecha', [$startDate, $endDate]);
-
-        if ($nEmpleado) {
-            $incidenciasQuery->where('incidencias.N_Empleado', $nEmpleado);
-        }
-
-        $incidencias = $incidenciasQuery->select([
-                'incidencias.*', 'personales.Nombre_Completo', 'laborales_empleado.Fisica', 
-                'puestos.Nombre_Puesto', 'fechas_laborales.Fecha_Ingreso'
-            ])
-            ->get();
-
-        foreach ($incidencias as $inc) {
-            $events[] = [
-                'tipo' => $inc->Tipo_Incidencia,
-                'nombre' => $inc->Nombre_Completo,
-                'n_empleado' => $inc->N_Empleado,
-                'fecha_evento' => $inc->Fecha,
-                'fecha_ingreso' => $inc->Fecha_Ingreso,
-                'fisica' => $inc->Fisica,
-                'puesto' => $inc->Nombre_Puesto,
-                'detalles' => "Incidencia: " . $inc->Tipo_Incidencia . 
-                              " | Primera Checada: " . ($inc->Primera_Checada ?: '—') . 
-                              " | Última Checada: " . ($inc->Ultima_Checada ?: '—') . 
-                              ($inc->justificacion ? " | Justificación: " . $inc->justificacion : "")
-            ];
-        }
-
         // Ordenar los eventos resultantes por la fecha en la que ocurren (o la fecha del rango)
         usort($events, function ($a, $b) {
             $dateA = explode(' al ', $a['fecha_evento'])[0];

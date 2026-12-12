@@ -3,12 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Models\Checador;
+use App\Models\Personal;
+use App\Services\HikCentralService;
+use App\Support\AsistenciaHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Carbon\Carbon;
 
 class ChecadorController extends Controller
 {
+    public function __construct(
+        private readonly HikCentralService $hikCentral
+    ) {}
+
     // Códigos de evento "acceso concedido" (0x1), "tarjeta exitosa" (0x5), "rostro reconocido" (0x4b)
     private const CODIGOS_CHECADA_EXITOSA = '0x1,0x5,0x4b';
 
@@ -84,60 +91,186 @@ class ChecadorController extends Controller
     }
 
     /**
-     * LECTOR: Vista principal del lector de eventos en vivo
+     * CONSULTAS HIKCENTRAL: Vista principal para consultas específicas de eventos en HikCentral OpenAPI
      */
     public function lector()
     {
-        $checadores = Checador::where('activo', 1)->orderBy('nombre')->get();
-        return view('checadores.lector', compact('checadores'));
+        $hikCentralConfigured = $this->hikCentral->isConfigured();
+        $hikDoors = [];
+        $hikError = null;
+
+        if ($hikCentralConfigured) {
+            $doorsRes = $this->hikCentral->listDoors();
+            if ($doorsRes['ok']) {
+                foreach (($doorsRes['data']['list'] ?? []) as $door) {
+                    $code = (string) ($door['doorIndexCode'] ?? '');
+                    $name = trim((string) ($door['doorName'] ?? ''));
+                    if ($code !== '') {
+                        $hikDoors[] = [
+                            'code'     => $code,
+                            'name'     => preg_replace('/_Door_1$/i', '', $name) ?: $name,
+                            'raw_name' => $name,
+                        ];
+                    }
+                }
+                usort($hikDoors, fn ($a, $b) => strcasecmp($a['name'], $b['name']));
+            } else {
+                $hikError = $doorsRes['msg'] ?? 'No se pudieron cargar las puertas de HikCentral.';
+            }
+        }
+
+        return view('checadores.lector', compact('hikCentralConfigured', 'hikDoors', 'hikError'));
     }
 
     /**
-     * LECTOR: Petición AJAX para leer eventos RAW del biométrico
+     * CONSULTAS HIKCENTRAL: Petición AJAX para consultar eventos específicos en HikCentral OpenAPI
      */
     public function leerEventosRaw(Request $request)
     {
-        $checadorId = $request->input('checador_id');
-        $fecha = $request->input('fecha', Carbon::today()->toDateString());
-        
-        $major = (int)$request->input('major', 0);
-        $minor = (int)$request->input('minor', 0);
-        $maxResults = (int)$request->input('max_results', 50);
-        $position = (int)$request->input('position', 0);
+        if (!$this->hikCentral->isConfigured()) {
+            return response()->json([
+                'error' => 'HikCentral no está configurado en el servidor (.env).',
+            ], 400);
+        }
 
-        $checador = Checador::findOrFail($checadorId);
+        $hoyMx = now('America/Mexico_City')->toDateString();
+        $fechaInicio = $request->input('fecha_inicio', $hoyMx);
+        $fechaFin = $request->input('fecha_fin', $fechaInicio);
+        $doorCode = trim((string) $request->input('door_code', 'all'));
+        $eventTypeParam = trim((string) $request->input('event_type', 'all'));
+        $empleadoFiltro = mb_strtolower(trim((string) $request->input('empleado', '')), 'UTF-8');
 
-        try {
-            $url = "http://{$checador->ip}:{$checador->puerto}/ISAPI/AccessControl/AcsEvent?format=json";
-            
-            $payload = [
-                "AcsEventCond" => [
-                    "searchID" => "lector_" . time(),
-                    "searchResultPosition" => $position,
-                    "maxResults" => $maxResults,
-                    "major" => $major,
-                    "minor" => $minor,
-                    "startTime" => $fecha . "T00:00:00-06:00",
-                    "endTime" => $fecha . "T23:59:59-06:00"
-                ]
+        $startCarbon = Carbon::parse($fechaInicio)->startOfDay();
+        $endCarbon = Carbon::parse($fechaFin)->startOfDay();
+        if ($endCarbon->lt($startCarbon)) {
+            [$startCarbon, $endCarbon] = [$endCarbon, $startCarbon];
+        }
+        if ($startCarbon->diffInDays($endCarbon) > 31) {
+            return response()->json([
+                'error' => 'El rango máximo permitido por consulta es de 31 días.',
+            ], 422);
+        }
+
+        $doorCodes = ($doorCode !== '' && $doorCode !== 'all') ? [$doorCode] : [];
+
+        $eventTypes = match ($eventTypeParam) {
+            (string) HikCentralService::EVENT_TYPE_FACE_OK        => [HikCentralService::EVENT_TYPE_FACE_OK],
+            (string) HikCentralService::EVENT_TYPE_FINGERPRINT_OK => [HikCentralService::EVENT_TYPE_FINGERPRINT_OK],
+            (string) HikCentralService::EVENT_TYPE_CARD_OK        => [HikCentralService::EVENT_TYPE_CARD_OK],
+            default                                               => HikCentralService::ACCEPTED_EVENT_TYPES,
+        };
+
+        $mapsRes = $this->hikCentral->getPersonIndexMaps($request->boolean('refresh'));
+        if (!$mapsRes['ok']) {
+            return response()->json([
+                'error' => 'No se pudo obtener el padrón de personas de HikCentral: ' . ($mapsRes['msg'] ?? 'Error de conexión'),
+            ], 502);
+        }
+
+        $eventsRes = $this->hikCentral->listDoorEventsForRange(
+            $startCarbon->toDateString(),
+            $endCarbon->toDateString(),
+            $doorCodes,
+            $eventTypes
+        );
+
+        if (!$eventsRes['ok']) {
+            return response()->json([
+                'error' => 'No se pudieron consultar los eventos en HikCentral: ' . ($eventsRes['msg'] ?? 'Error de conexión'),
+            ], 502);
+        }
+
+        $byPersonId = $mapsRes['data']['by_person_id'] ?? [];
+
+        // Precargar nombres locales para enriquecer resultados
+        $localNames = Personal::pluck('Nombre_Completo', 'N_Empleado')->mapWithKeys(function ($nombre, $nEmp) {
+            return [HikCentralService::canonicalCode((string) $nEmp) => $nombre];
+        })->all();
+
+        $rows = [];
+        $uniqueEmps = [];
+        $groupsByEmpDate = [];
+
+        foreach (($eventsRes['data']['events'] ?? []) as $idx => $ev) {
+            $personId = (string) ($ev['personId'] ?? '');
+            $personInfo = $personId !== '' ? ($byPersonId[$personId] ?? null) : null;
+            $personCode = $personInfo['person_code'] ?? '';
+            $canon = $personInfo['code_canonical'] ?? '';
+            $nombreLocal = ($canon !== '' && isset($localNames[$canon])) ? $localNames[$canon] : '';
+            $nombreMostrar = $nombreLocal ?: ($personInfo['person_name'] ?? ($ev['personName'] ?? 'Sin identificar'));
+
+            if ($empleadoFiltro !== '') {
+                $haystack = mb_strtolower("{$personCode} {$canon} {$nombreMostrar}", 'UTF-8');
+                if (!str_contains($haystack, $empleadoFiltro)) {
+                    continue;
+                }
+            }
+
+            $timeStr = $ev['eventTime'] ?? $ev['deviceTime'] ?? null;
+            $parsed = $timeStr ? Carbon::parse($timeStr) : null;
+
+            $doorRaw = trim((string) ($ev['doorName'] ?? ''));
+            $doorClean = preg_replace('/_Door_1$/i', '', $doorRaw) ?: ($doorRaw ?: '—');
+
+            $evType = (int) ($ev['eventType'] ?? 0);
+            $verificacion = match ($evType) {
+                HikCentralService::EVENT_TYPE_FACE_OK        => 'Rostro',
+                HikCentralService::EVENT_TYPE_FINGERPRINT_OK => 'Huella',
+                HikCentralService::EVENT_TYPE_CARD_OK        => 'Tarjeta',
+                default                                      => 'Acceso (' . $evType . ')',
+            };
+
+            if ($canon !== '') {
+                $uniqueEmps[$canon] = true;
+            }
+
+            $rowIndex = count($rows);
+            $rows[] = [
+                'fecha_hora'     => $parsed ? $parsed->format('d/m/Y H:i:s') : '—',
+                'fecha'          => $parsed ? $parsed->toDateString() : '',
+                'timestamp'      => $parsed ? $parsed->timestamp : 0,
+                'n_empleado'     => $personCode !== '' ? $personCode : '—',
+                'nombre'         => $nombreMostrar,
+                'puerta'         => $doorClean,
+                'verificacion'   => $verificacion,
+                'tipo_marca'     => '—',
+                'tiempo_comida'  => null,
+                'event_type'     => $evType,
+                'person_id'      => $personId !== '' ? $personId : '—',
             ];
 
-            $response = Http::withDigestAuth($checador->usuario, $checador->password)
-                ->timeout(4)
-                ->post($url, $payload);
-
-            if ($response->successful()) {
-                return response()->json($response->json());
-            } else {
-                return response()->json([
-                    'error' => "El checador respondió con código HTTP: " . $response->status() . ". Valida las credenciales de conexión en la configuración."
-                ], 500);
+            $groupEmpKey = $canon !== '' ? $canon : ($personId !== '' ? "pid_{$personId}" : '');
+            if ($groupEmpKey !== '' && $parsed) {
+                $groupsByEmpDate["{$groupEmpKey}|{$parsed->toDateString()}"][] = [
+                    'key'  => $rowIndex,
+                    'hora' => $parsed->format('H:i:s'),
+                    'ts'   => $parsed->timestamp,
+                ];
             }
-        } catch (\Exception $e) {
-            return response()->json([
-                'error' => "No se pudo conectar al checador en la IP {$checador->ip}. Verifique que el dispositivo esté encendido y conectado a la red local."
-            ], 500);
         }
+
+        // Clasificar Entrada / Salida a comer / Regreso de comer / Salida por empleado y día
+        foreach ($groupsByEmpDate as $marcasDia) {
+            $clasif = AsistenciaHelper::clasificarChecadasDelDia($marcasDia);
+            foreach ($clasif['etiquetas'] as $rIdx => $etiqueta) {
+                if (isset($rows[$rIdx])) {
+                    $rows[$rIdx]['tipo_marca'] = $etiqueta;
+                    if ($etiqueta === 'Regreso de comer' && $clasif['tiempo_comida_texto']) {
+                        $rows[$rIdx]['tiempo_comida'] = $clasif['tiempo_comida_texto'];
+                    }
+                }
+            }
+        }
+
+        usort($rows, fn ($a, $b) => $b['timestamp'] <=> $a['timestamp']);
+
+        return response()->json([
+            'ok'               => true,
+            'events'           => $rows,
+            'total'            => count($rows),
+            'empleados_unicos' => count($uniqueEmps),
+            'doors_count'      => $eventsRes['data']['doors_count'] ?? count($doorCodes),
+        ]);
     }
 
     /**

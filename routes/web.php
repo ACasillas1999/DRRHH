@@ -181,15 +181,16 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware('can:modules.checadores')->group(function () {
-        // Checadores CRUD & Lector
-        Route::resource('checadores', ChecadorController::class)->except(['create', 'show', 'edit']);
+        // Configurar Checadores (ISAPI/Push) deshabilitado: ahora se administra desde HikCentral.
+        // Route::resource('checadores', ChecadorController::class)->except(['create', 'show', 'edit']);
+        // Route::post('/checadores/{id}/push/activar', [ChecadorController::class, 'activarPush'])->name('checadores.push.activar');
+        // Route::post('/checadores/{id}/push/desactivar', [ChecadorController::class, 'desactivarPush'])->name('checadores.push.desactivar');
+        // Route::post('/checadores-push/activar-todos', [ChecadorController::class, 'activarPushTodos'])->name('checadores.push.activarTodos');
+        // Route::post('/checadores-push/desactivar-todos', [ChecadorController::class, 'desactivarPushTodos'])->name('checadores.push.desactivarTodos');
+        // Route::get('/checadores-push/actividad', [ChecadorWebhookController::class, 'actividadReciente'])->name('checadores.push.actividad');
+
         Route::get('/checadores-lector', [ChecadorController::class, 'lector'])->name('checadores.lector');
         Route::get('/checadores-lector/datos', [ChecadorController::class, 'leerEventosRaw'])->name('checadores.lector.datos');
-        Route::post('/checadores/{id}/push/activar', [ChecadorController::class, 'activarPush'])->name('checadores.push.activar');
-        Route::post('/checadores/{id}/push/desactivar', [ChecadorController::class, 'desactivarPush'])->name('checadores.push.desactivar');
-        Route::post('/checadores-push/activar-todos', [ChecadorController::class, 'activarPushTodos'])->name('checadores.push.activarTodos');
-        Route::post('/checadores-push/desactivar-todos', [ChecadorController::class, 'desactivarPushTodos'])->name('checadores.push.desactivarTodos');
-        Route::get('/checadores-push/actividad', [ChecadorWebhookController::class, 'actividadReciente'])->name('checadores.push.actividad');
 
         // Comparador y conciliador de empleados BD Local vs HikCentral
         Route::get('/checadores-hikcentral', [ChecadorSyncController::class, 'index'])->name('checadores.hikcentral.index');

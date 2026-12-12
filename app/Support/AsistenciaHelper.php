@@ -138,6 +138,32 @@ class AsistenciaHelper
     }
 
     /**
+     * Calcula los minutos de retraso respecto a la hora de entrada establecida (ej. 09:00).
+     * Devuelve 0 si entró a tiempo o si no hay marca válida.
+     */
+    public static function minutosTarde(?string $horaChecada, ?string $horario, ?string $horaEntradaOverride = null): int
+    {
+        if (!$horaChecada || $horaChecada === '—') {
+            return 0;
+        }
+
+        $horaChecada = trim($horaChecada);
+        if (!preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $horaChecada)) {
+            return 0;
+        }
+
+        $horaEntrada = $horaEntradaOverride ?: self::horaEntradaEstablecida($horario);
+        $entradaCarbon = Carbon::createFromFormat('H:i', $horaEntrada);
+        $checadaCarbon = Carbon::createFromFormat(strlen($horaChecada) === 5 ? 'H:i' : 'H:i:s', $horaChecada);
+
+        if ($checadaCarbon->lte($entradaCarbon)) {
+            return 0;
+        }
+
+        return (int) floor($entradaCarbon->diffInSeconds($checadaCarbon) / 60);
+    }
+
+    /**
      * Formatea el arreglo de días ISO en texto corto legible (ej. "Lun–Sáb", "Lun–Vie").
      */
     public static function etiquetaDias(array $dias): string
@@ -156,5 +182,130 @@ class AsistenciaHelper
         $nombres = [1 => 'Lun', 2 => 'Mar', 3 => 'Mié', 4 => 'Jue', 5 => 'Vie', 6 => 'Sáb', 7 => 'Dom'];
 
         return implode(', ', array_map(fn($d) => $nombres[$d] ?? (string) $d, $dias));
+    }
+
+    /**
+     * Clasifica cronológicamente las checadas de un empleado en un mismo día en:
+     * Entrada, Salida a comer, Regreso de comer y Salida laboral.
+     *
+     * Descarta rebotes accidentales (marcas consecutivas con menos de $debounceSeconds de diferencia).
+     *
+     * @param  array<int, array{hora:string, ts:int, key?:mixed}>  $marcas
+     * @return array{
+     *   entrada: ?string,
+     *   salida_comida: ?string,
+     *   regreso_comida: ?string,
+     *   salida: ?string,
+     *   minutos_comida: ?int,
+     *   tiempo_comida_texto: ?string,
+     *   etiquetas: array<int|string, string>
+     * }
+     */
+    public static function clasificarChecadasDelDia(array $marcas, int $debounceSeconds = 180): array
+    {
+        if (empty($marcas)) {
+            return [
+                'entrada'             => null,
+                'salida_comida'       => null,
+                'regreso_comida'      => null,
+                'salida'              => null,
+                'minutos_comida'      => null,
+                'tiempo_comida_texto' => null,
+                'etiquetas'           => [],
+            ];
+        }
+
+        // Ordenar cronológicamente preservando el índice/clave original
+        $indexed = [];
+        foreach ($marcas as $idx => $m) {
+            $indexed[] = [
+                'key'  => $m['key'] ?? $idx,
+                'hora' => (string) ($m['hora'] ?? ''),
+                'ts'   => (int) ($m['ts'] ?? 0),
+            ];
+        }
+        usort($indexed, fn ($a, $b) => $a['ts'] <=> $b['ts']);
+
+        $valid = [];
+        $etiquetas = [];
+        $lastTs = null;
+
+        foreach ($indexed as $item) {
+            if ($lastTs !== null && ($item['ts'] - $lastTs) < $debounceSeconds) {
+                $etiquetas[$item['key']] = 'Rebote';
+                continue;
+            }
+            $valid[] = $item;
+            $lastTs = $item['ts'];
+        }
+
+        $count = count($valid);
+        $entrada = null;
+        $salidaComida = null;
+        $regresoComida = null;
+        $salida = null;
+        $minutosComida = null;
+
+        if ($count === 1) {
+            $entrada = $valid[0]['hora'];
+            $etiquetas[$valid[0]['key']] = 'Entrada';
+        } elseif ($count === 2) {
+            $entrada = $valid[0]['hora'];
+            $salida = $valid[1]['hora'];
+            $etiquetas[$valid[0]['key']] = 'Entrada';
+            $etiquetas[$valid[1]['key']] = 'Salida';
+        } elseif ($count === 3) {
+            $entrada = $valid[0]['hora'];
+            $etiquetas[$valid[0]['key']] = 'Entrada';
+
+            $gapMin = (int) round(($valid[2]['ts'] - $valid[1]['ts']) / 60);
+            if ($gapMin <= 150) {
+                // 2ª y 3ª marca dentro de ventana de comida (<= 2.5 h): aún no checa salida final
+                $salidaComida = $valid[1]['hora'];
+                $regresoComida = $valid[2]['hora'];
+                $minutosComida = max(0, $gapMin);
+                $etiquetas[$valid[1]['key']] = 'Salida a comer';
+                $etiquetas[$valid[2]['key']] = 'Regreso de comer';
+            } else {
+                // Brecha grande: probablemente olvidó una marca de comida y la 3ª es su salida
+                $salidaComida = $valid[1]['hora'];
+                $salida = $valid[2]['hora'];
+                $etiquetas[$valid[1]['key']] = 'Salida a comer';
+                $etiquetas[$valid[2]['key']] = 'Salida';
+            }
+        } elseif ($count >= 4) {
+            $entrada = $valid[0]['hora'];
+            $salidaComida = $valid[1]['hora'];
+            $regresoComida = $valid[2]['hora'];
+            $salida = $valid[$count - 1]['hora'];
+            $minutosComida = max(0, (int) round(($valid[2]['ts'] - $valid[1]['ts']) / 60));
+
+            $etiquetas[$valid[0]['key']] = 'Entrada';
+            $etiquetas[$valid[1]['key']] = 'Salida a comer';
+            $etiquetas[$valid[2]['key']] = 'Regreso de comer';
+            for ($i = 3; $i < $count - 1; $i++) {
+                $etiquetas[$valid[$i]['key']] = 'Intermedia';
+            }
+            $etiquetas[$valid[$count - 1]['key']] = 'Salida';
+        }
+
+        $tiempoTexto = null;
+        if ($minutosComida !== null) {
+            $h = intdiv($minutosComida, 60);
+            $m = $minutosComida % 60;
+            $tiempoTexto = $h > 0
+                ? sprintf('%dh %02dm', $h, $m)
+                : sprintf('%d min', $m);
+        }
+
+        return [
+            'entrada'             => $entrada,
+            'salida_comida'       => $salidaComida,
+            'regreso_comida'      => $regresoComida,
+            'salida'              => $salida,
+            'minutos_comida'      => $minutosComida,
+            'tiempo_comida_texto' => $tiempoTexto,
+            'etiquetas'           => $etiquetas,
+        ];
     }
 }

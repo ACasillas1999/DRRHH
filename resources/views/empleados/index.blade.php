@@ -131,6 +131,62 @@
     }
     .paginador select { width: auto; } /* el select general de esta vista es width: 100% */
     .paginador .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Alerta de diferencias con HikCentral */
+    .hik-sync-banner {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.85rem;
+        background-color: rgba(245, 158, 11, 0.1);
+        border: 1px solid rgba(217, 119, 6, 0.35);
+        border-radius: 14px;
+        padding: 0.9rem 1.2rem;
+        margin-bottom: 1.25rem;
+        color: #92400e;
+    }
+    .hik-sync-banner.visible { display: flex; }
+    .hik-sync-banner-left {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+    }
+    .hik-sync-banner-icon {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background-color: rgba(245, 158, 11, 0.2);
+        color: #b45309;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+        flex-shrink: 0;
+    }
+    .hik-sync-banner-title {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: #92400e;
+        margin-bottom: 0.15rem;
+    }
+    .hik-sync-banner-desc {
+        font-size: 0.8rem;
+        color: #b45309;
+    }
+    .btn-hik-sync {
+        background-color: #d97706;
+        color: #ffffff;
+        padding: 0.5rem 0.95rem;
+        border-radius: 8px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: opacity 0.15s ease;
+    }
+    .btn-hik-sync:hover { opacity: 0.9; }
 </style>
 @endpush
 
@@ -138,6 +194,19 @@
     <div class="top-row">
         <a class="btn btn-primary" href="{{ route('empleados.crear') }}">+ Agregar Empleado</a>
     </div>
+
+    @can('modules.checadores')
+    <div id="hikSyncAlertBanner" class="hik-sync-banner" role="alert">
+        <div class="hik-sync-banner-left">
+            <div class="hik-sync-banner-icon">⚠️</div>
+            <div>
+                <div class="hik-sync-banner-title">Hay diferencias pendientes de sincronizar con HikCentral</div>
+                <div class="hik-sync-banner-desc" id="hikSyncAlertSummary">Verificando estado...</div>
+            </div>
+        </div>
+        <a href="{{ route('checadores.hikcentral.index') }}" class="btn-hik-sync">Revisar y Sincronizar →</a>
+    </div>
+    @endcan
 
     <!-- Filtros de Búsqueda -->
     <form class="filtros-card" method="GET" action="{{ route('empleados.index') }}" id="formFiltros">
@@ -317,5 +386,42 @@
 
     // Primera página al cargar
     aplicarPaginacion();
+
+    @can('modules.checadores')
+    // Verificar en segundo plano si existen diferencias pendientes con HikCentral
+    (async function checkHikCentralDifferences() {
+        const banner = document.getElementById('hikSyncAlertBanner');
+        const summary = document.getElementById('hikSyncAlertSummary');
+        if (!banner || !summary) return;
+
+        try {
+            const resp = await fetch(`{{ route('checadores.hikcentral.datos') }}`, {
+                headers: { 'Accept': 'application/json' }
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            const c = data && (data.summary || data.counts);
+            if (!data || !data.ok || !c) return;
+            const conDif = Number(c.con_diferencias || 0);
+            const posibles = Number(c.posible_coincidencia || 0);
+            const soloLocalActivos = Number(c.solo_local_activos || 0);
+            const soloHik = Number(c.solo_hikcentral || 0);
+            const totalPendientes = conDif + posibles + soloLocalActivos + soloHik;
+
+            if (totalPendientes > 0) {
+                const partes = [];
+                if (conDif > 0) partes.push(`${conDif} con diferencias`);
+                if (posibles > 0) partes.push(`${posibles} posible(s) coincidencia(s)`);
+                if (soloLocalActivos > 0) partes.push(`${soloLocalActivos} activo(s) sin registrar en HikCentral`);
+                if (soloHik > 0) partes.push(`${soloHik} solo en HikCentral`);
+
+                summary.textContent = partes.join(' · ');
+                banner.classList.add('visible');
+            }
+        } catch (e) {
+            // Silencioso: si HikCentral no responde no bloquea el listado de empleados
+        }
+    })();
+    @endcan
 </script>
 @endpush

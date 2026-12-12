@@ -865,17 +865,13 @@
                         <span class="subitem-bullet"></span>
                         <span>Reportes de Asistencia</span>
                     </a>
-                    <a href="{{ route('checadores.index') }}" class="menu-item menu-subitem {{ Request::is('checadores') || (Request::is('checadores*') && !Request::is('checadores-lector*') && !Request::is('checadores-hikcentral*')) ? 'active' : '' }}" data-perm="modules.checadores">
-                        <span class="subitem-bullet"></span>
-                        <span>Configurar Checadores</span>
-                    </a>
                     <a href="{{ route('checadores.hikcentral.index') }}" class="menu-item menu-subitem {{ Request::is('checadores-hikcentral*') ? 'active' : '' }}" data-perm="modules.checadores">
                         <span class="subitem-bullet"></span>
                         <span>Comparar con HikCentral</span>
                     </a>
                     <a href="{{ route('checadores.lector') }}" class="menu-item menu-subitem {{ Request::is('checadores-lector*') ? 'active' : '' }}" data-perm="modules.checadores">
                         <span class="subitem-bullet"></span>
-                        <span>Lector de Eventos (ISAPI)</span>
+                        <span>Consultas HikCentral</span>
                     </a>
                 </div>
             </div>
@@ -1275,6 +1271,7 @@
             </div>
         </div>
     </div>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     @stack('scripts')
 </body>
 </html>
