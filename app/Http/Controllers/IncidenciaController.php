@@ -29,14 +29,19 @@ class IncidenciaController extends Controller
     public function index(Request $request)
     {
         $hoyMx = now('America/Mexico_City');
+        $empleadosPermitidos = auth()->user()?->empleadosACargoIds();
 
         // 1. Filtrado para el historial de incidencias guardadas (Pestaña 3)
         $start_date = $request->input('start_date', $hoyMx->copy()->startOfMonth()->toDateString());
         $end_date = $request->input('end_date', $hoyMx->copy()->endOfMonth()->toDateString());
 
-        $savedIncidents = Incidencia::with('personal.laboral.puesto')
+        $savedIncidentsQuery = Incidencia::with('personal.laboral.puesto')
             ->where('Incidencia_Activa', 1)
-            ->whereBetween('Fecha', [$start_date, $end_date])
+            ->whereBetween('Fecha', [$start_date, $end_date]);
+        if ($empleadosPermitidos !== null) {
+            $savedIncidentsQuery->whereIn('N_Empleado', $empleadosPermitidos);
+        }
+        $savedIncidents = $savedIncidentsQuery
             ->orderBy('Fecha', 'desc')
             ->orderBy('N_Empleado', 'asc')
             ->get();
@@ -78,6 +83,10 @@ class IncidenciaController extends Controller
         $matrixEmployeesQuery = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
             ->leftJoin('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
             ->where('laborales_empleado.Estatus', 'ACTIVO');
+
+        if ($empleadosPermitidos !== null) {
+            $matrixEmployeesQuery->whereIn('personales.N_Empleado', $empleadosPermitidos);
+        }
 
         if ($request->filled('matrix_sucursal')) {
             $matrixEmployeesQuery->where('laborales_empleado.Fisica', $sel_sucursal);
@@ -166,11 +175,13 @@ class IncidenciaController extends Controller
         // Bandeja de solicitudes (todas las pendientes + las últimas 250 resueltas)
         $solicitudesPendientes = SolicitudIncidencia::with('personal.laboral.puesto')
             ->where('Estatus', SolicitudIncidencia::ESTATUS_PENDIENTE)
+            ->when($empleadosPermitidos !== null, fn($q) => $q->whereIn('N_Empleado', $empleadosPermitidos))
             ->orderBy('created_at', 'desc')
             ->get();
 
         $solicitudesResueltas = SolicitudIncidencia::with('personal.laboral.puesto')
             ->where('Estatus', '!=', SolicitudIncidencia::ESTATUS_PENDIENTE)
+            ->when($empleadosPermitidos !== null, fn($q) => $q->whereIn('N_Empleado', $empleadosPermitidos))
             ->orderByDesc('Fecha_Revision')
             ->orderByDesc('id')
             ->limit(250)
@@ -489,6 +500,11 @@ class IncidenciaController extends Controller
             ->leftJoin('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
             ->where('laborales_empleado.Estatus', 'ACTIVO')
             ->where('personales.N_Empleado', '>', 0);
+
+        $empleadosPermitidos = auth()->user()?->empleadosACargoIds();
+        if ($empleadosPermitidos !== null) {
+            $employeesQuery->whereIn('personales.N_Empleado', $empleadosPermitidos);
+        }
 
         if ($request->filled('sucursal')) {
             $employeesQuery->where('laborales_empleado.Fisica', $request->input('sucursal'));
@@ -1076,6 +1092,14 @@ class IncidenciaController extends Controller
         $nEmpleado = (int) $validated['n_empleado'];
         $fecha     = $validated['fecha'];
 
+        $empleadosPermitidos = auth()->user()?->empleadosACargoIds();
+        if ($empleadosPermitidos !== null && !in_array($nEmpleado, $empleadosPermitidos, true)) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'Solo puedes solicitar cambios de incidencia para empleados de los cuales eres jefe directo.',
+            ], 403);
+        }
+
         // Evitar duplicar solicitudes pendientes para el mismo empleado y fecha
         $yaPendiente = SolicitudIncidencia::where('N_Empleado', $nEmpleado)
             ->where('Fecha', $fecha)
@@ -1240,9 +1264,12 @@ class IncidenciaController extends Controller
         $sucursal = $request->input('sucursal');
         $puesto = $request->input('puesto');
 
+        $empleadosPermitidos = auth()->user()?->empleadosACargoIds();
+
         $empleados = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
             ->join('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
             ->where('laborales_empleado.Estatus', 'ACTIVO')
+            ->when($empleadosPermitidos !== null, fn($q) => $q->whereIn('personales.N_Empleado', $empleadosPermitidos))
             ->when($departamento, fn($q) => $q->where('puestos.Departamento', $departamento))
             ->when($sucursal, fn($q) => $q->where('laborales_empleado.Fisica', $sucursal))
             ->when($puesto, fn($q) => $q->where('puestos.Nombre_Puesto', $puesto))
@@ -1309,9 +1336,12 @@ class IncidenciaController extends Controller
         $endDate = $request->input('end_date', Carbon::now()->toDateString());
         $departamento = $request->input('departamento');
 
+        $empleadosPermitidos = auth()->user()?->empleadosACargoIds();
+
         $empleados = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
             ->join('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
             ->where('laborales_empleado.Estatus', 'ACTIVO')
+            ->when($empleadosPermitidos !== null, fn($q) => $q->whereIn('personales.N_Empleado', $empleadosPermitidos))
             ->when($departamento, fn($q) => $q->where('puestos.Departamento', $departamento))
             ->select([
                 'personales.N_Empleado',

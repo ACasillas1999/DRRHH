@@ -39,4 +39,33 @@ class Usuario extends Model implements AuthenticatableContract, AuthorizableCont
     {
         return (bool) $this->roleModel?->hasPermission($key);
     }
+
+    /**
+     * Indica si el usuario tiene visibilidad global de todo el personal (Admin, RH, Nóminas
+     * o cualquier rol con permiso de aprobación), o si debe ver únicamente a su equipo directo.
+     */
+    public function veTodoElPersonal(): bool
+    {
+        return in_array($this->Rol, ['Admin', 'RH', 'Nominas'], true)
+            || $this->hasPermission('actions.incidencias_aprobar')
+            || $this->hasPermission('actions.vacaciones_aprobar');
+    }
+
+    /**
+     * Devuelve los N_Empleado donde este usuario es Jefe_Directo_ID.
+     * Regresa null si tiene visibilidad global (no requiere filtro).
+     *
+     * @return int[]|null
+     */
+    public function empleadosACargoIds(): ?array
+    {
+        if ($this->veTodoElPersonal()) {
+            return null;
+        }
+
+        return LaboralEmpleado::where('Jefe_Directo_ID', $this->ID)
+            ->pluck('N_Empleado')
+            ->map(fn ($n) => (int) $n)
+            ->all();
+    }
 }

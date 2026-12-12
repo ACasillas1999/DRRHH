@@ -23,6 +23,7 @@ return [
         'puestos'          => ['label' => 'Puestos',            'desc' => 'Puestos, organigrama, responsables y ubicaciones'],
         'reportes'         => ['label' => 'Reportes',           'desc' => 'Reportes, exportaciones y estimados'],
         'diario'           => ['label' => 'Diario',             'desc' => 'Calendario de eventos y evaluaciones'],
+        'vacaciones'       => ['label' => 'Vacaciones',         'desc' => 'Solicitudes y control de vacaciones del personal'],
         'incidencias'      => ['label' => 'Incidencias',        'desc' => 'Conciliación del checador, matriz y reportes de asistencia'],
         'checadores'       => ['label' => 'Checadores',         'desc' => 'Alta de checadores, lector y modo push'],
         'reclutamiento'    => ['label' => 'Reclutamiento',      'desc' => 'Candidatos y su historial'],
@@ -36,5 +37,7 @@ return [
         'incidencias_editar'    => ['label' => 'Editar incidencias',    'desc' => 'Sincronizar checadas y desactivar incidencias del historial'],
         'incidencias_solicitar' => ['label' => 'Solicitar incidencias', 'desc' => 'Enviar solicitudes para justificar o cambiar el estado de una asistencia'],
         'incidencias_aprobar'   => ['label' => 'Aprobar incidencias',   'desc' => 'Aprobar o rechazar solicitudes de incidencias (RH / Admin)'],
+        'vacaciones_solicitar'  => ['label' => 'Solicitar vacaciones',  'desc' => 'Crear solicitudes de vacaciones para empleados'],
+        'vacaciones_aprobar'    => ['label' => 'Aprobar vacaciones',    'desc' => 'Aprobar o rechazar solicitudes de vacaciones (RH / Admin)'],
     ],
 ];

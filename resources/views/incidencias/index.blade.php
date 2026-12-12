@@ -15,7 +15,12 @@
         </div>
         <div class="header-text-box">
             <h1>Control de Incidencias y Asistencias</h1>
-            <p>Monitoreo y conciliación de marcas registradas en los 19 checadores biométricos Hikvision distribuidos en las sucursales.</p>
+            <p>Monitoreo y conciliación de marcas registradas en los checadores biométricos vía HikCentral.</p>
+            @if(!auth()->user()->veTodoElPersonal())
+                <span style="display: inline-block; margin-top: 0.4rem; font-size: 0.76rem; font-weight: 600; color: #1d4ed8; background: rgba(37, 99, 235, 0.1); padding: 0.2rem 0.6rem; border-radius: 9999px;">
+                    Mostrando únicamente personal a tu cargo (Jefe directo)
+                </span>
+            @endif
         </div>
     </div>
 

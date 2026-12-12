@@ -18,6 +18,7 @@ use App\Http\Controllers\AltaBajaImssController;
 use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\EstimadoController;
 use App\Http\Controllers\DiarioController;
+use App\Http\Controllers\VacacionController;
 use App\Http\Controllers\IncidenciaController;
 use App\Http\Controllers\ChecadorController;
 use App\Http\Controllers\ChecadorSyncController;
@@ -151,6 +152,19 @@ Route::middleware('auth')->group(function () {
         Route::get('/diario/eventos-feed', [DiarioController::class, 'getEventosFeed'])->name('diario.eventos-feed');
         Route::get('/diario/dia-info', [DiarioController::class, 'getDiaInfo'])->name('diario.dia-info');
         Route::post('/diario/evaluacion/{id}/realizar', [DiarioController::class, 'realizarEvaluacion'])->name('diario.evaluacion.realizar');
+    });
+
+    Route::middleware('can:modules.vacaciones')->group(function () {
+        Route::get('/vacaciones', [VacacionController::class, 'index'])->name('vacaciones.index');
+    });
+
+    Route::middleware('can:actions.vacaciones_solicitar')->group(function () {
+        Route::post('/vacaciones', [VacacionController::class, 'store'])->name('vacaciones.store');
+    });
+
+    Route::middleware('can:actions.vacaciones_aprobar')->group(function () {
+        Route::post('/vacaciones/{id}/aprobar', [VacacionController::class, 'aprobar'])->name('vacaciones.aprobar');
+        Route::post('/vacaciones/{id}/rechazar', [VacacionController::class, 'rechazar'])->name('vacaciones.rechazar');
     });
 
     Route::middleware('can:modules.incidencias')->group(function () {

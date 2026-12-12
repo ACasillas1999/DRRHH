@@ -816,12 +816,15 @@
             </a>
 
             <!-- 10. Vacaciones -->
-            <a href="#vacaciones" class="menu-item menu-item-soon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+            <a href="{{ route('vacaciones.index') }}" class="menu-item {{ Request::is('vacaciones*') ? 'active' : '' }}" data-perm="modules.vacaciones">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="menu-icon">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                    <line x1="16" y1="2" x2="16" y2="6"></line>
+                    <line x1="8" y1="2" x2="8" y2="6"></line>
+                    <line x1="3" y1="10" x2="21" y2="10"></line>
+                    <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"></path>
                 </svg>
                 <span>Vacaciones</span>
-                <span class="menu-item-soon-tag">Próx</span>
             </a>
 
             <!-- 11. Incapacidades -->
