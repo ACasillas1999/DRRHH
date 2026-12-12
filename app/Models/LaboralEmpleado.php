@@ -32,6 +32,50 @@ class LaboralEmpleado extends Model
         ];
     }
 
+    // Mensajes en español para la regla de Jefe_Directo_ID
+    public static function mensajesJefeDirecto(): array
+    {
+        return [
+            'Jefe_Directo_ID.integer' => 'El jefe directo elegido no es válido.',
+            'Jefe_Directo_ID.exists' => 'El jefe directo elegido no existe en Usuarios.',
+        ];
+    }
+
+    /**
+     * Opciones del campo "Jefe directo": todos los usuarios menos los de rol BAJA, ordenados por nombre.
+     * Texto: "NOMBRE — Rol (DEPARTAMENTO)". Si el empleado ya tiene un jefe que no está en la lista
+     * (p. ej. un usuario que pasó a BAJA), se agrega para no borrarlo al guardar.
+     *
+     * @return array<int, string>  [ID de usuario => texto]
+     */
+    public static function opcionesJefeDirecto(?int $jefeActualId = null): array
+    {
+        $etiqueta = fn ($u) => trim($u->Nombre) . ' — ' . ($u->Rol ?: 'Sin rol')
+            . (trim((string) $u->Departamento) !== '' ? ' (' . trim($u->Departamento) . ')' : '');
+
+        $opciones = Usuario::query()
+            ->where(fn ($q) => $q->whereNull('Rol')->orWhere('Rol', '!=', 'BAJA'))
+            ->orderBy('Nombre')
+            ->get(['ID', 'Nombre', 'Rol', 'Departamento'])
+            ->mapWithKeys(fn ($u) => [$u->ID => $etiqueta($u)])
+            ->all();
+
+        if ($jefeActualId && !isset($opciones[$jefeActualId])) {
+            $actual = Usuario::find($jefeActualId, ['ID', 'Nombre', 'Rol', 'Departamento']);
+            if ($actual) {
+                $opciones[$actual->ID] = $etiqueta($actual) . ' (valor actual)';
+            }
+        }
+
+        return $opciones;
+    }
+
+    // Jefe directo del empleado (usuarios.ID). NULL = sin jefe directo
+    public function jefeDirecto(): BelongsTo
+    {
+        return $this->belongsTo(Usuario::class, 'Jefe_Directo_ID', 'ID');
+    }
+
     /**
      * Relación inversa con los datos personales
      */

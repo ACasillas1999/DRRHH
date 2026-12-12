@@ -29,13 +29,17 @@ class EmpleadoLaboralesController extends Controller
             ? EmpleadoDiaLaboral::where('N_Empleado', (int) $n_empleado)->value('hora_entrada_sabado')
             : null;
 
+        // Opciones del campo "Jefe Directo"; se pasa el jefe actual para no perderlo si ya no está en la lista
+        $opcionesJefe = LaboralEmpleado::opcionesJefeDirecto($laboral->Jefe_Directo_ID);
+
         return view('empleados.editar-laborales', compact(
             'laboral',
             'puestos',
             'departamentos',
             'ubicaciones',
             'diasLaborales',
-            'horaEntradaSabado'
+            'horaEntradaSabado',
+            'opcionesJefe'
         ));
     }
 
@@ -60,13 +64,15 @@ class EmpleadoLaboralesController extends Controller
             'Horario' => ['nullable', 'string', 'max:100'],
             // Tipo de pago: obligatorio y solo Semanal/Quincenal (columna de DRRHH; se guarda con el update de abajo)
             'Tipo_Pago' => ['required', Rule::in(LaboralEmpleado::TIPOS_PAGO)],
+            // Jefe directo opcional ('' → NULL por ConvertEmptyStringsToNull); exists da mensaje claro antes que la FK
+            'Jefe_Directo_ID' => ['nullable', 'integer', 'exists:usuarios,ID'],
             'Telefono_Empresarial' => ['nullable', 'string', 'max:30'],
             'Extension' => ['nullable', 'string', 'max:30'],
             'Correo_Empresarial' => ['nullable', 'email', 'max:150'],
             'dias_laborales' => ['nullable', 'array'],
             'dias_laborales.*' => ['integer', 'between:1,7'],
             'hora_entrada_sabado' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
-        ], LaboralEmpleado::mensajesTipoPago());
+        ], array_merge(LaboralEmpleado::mensajesTipoPago(), LaboralEmpleado::mensajesJefeDirecto()));
 
         // Extraer campos propios de DRRHH (no existen en laborales_empleado del legacy)
         $diasSeleccionados = $data['dias_laborales'] ?? null;
