@@ -337,9 +337,10 @@
                                 $resumenCaso = $casosResumen->get((int) ($inc->Incapacidad_Origen_ID ?: $inc->ID));
                                 $faseFila = $inc->Fase ?: \App\Models\Incapacidad::FASE_INICIO;
 
-                                // Stepper 3 nodos
+                                // Stepper 2 nodos (12-17): Jefe directo → RH. Se quitó "Solicitado" porque quien
+                                // solicita normalmente ES el jefe directo (su VoBo se pone solo al registrar).
+                                // El solicitante se sigue viendo en el tooltip del nodo Jefe.
                                 $rechazadoEnJefe = ($est === 'RECHAZADO' && $jefeDirectoId !== null && $inc->VoBo_Jefe_Fecha === null);
-                                $s1Class = 'step-done';
                                 $s1Sub   = $solicitanteNombre;
                                 $s1Date  = $inc->Fecha_Solicitud ? $inc->Fecha_Solicitud->format('d/m H:i') : '';
 
@@ -348,7 +349,9 @@
                                     $s2Sub = $inc->Revisado_Nombre ?: ($jefeDirectoNombre ?: 'Jefe');
                                     $s2Date = $inc->Fecha_Revision ? $inc->Fecha_Revision->format('d/m H:i') : '';
                                 } elseif ($inc->VoBo_Jefe_Fecha !== null) {
-                                    $s2Class = 'step-done'; $s2Title = 'Jefe OK';
+                                    // Si el VoBo lo puso quien solicitó, fue el propio jefe al registrar
+                                    $s2Class = 'step-done';
+                                    $s2Title = ((string) $inc->VoBo_Jefe_Por === (string) $inc->Solicitante) ? 'Solicitó' : 'Jefe OK';
                                     $s2Sub = $inc->VoBo_Jefe_Nombre ?: 'Jefe Directo';
                                     $s2Date = $inc->VoBo_Jefe_Fecha->format('d/m H:i');
                                 } elseif ($jefeDirectoId === null) {
@@ -378,7 +381,6 @@
                                     $s3Sub = $rechazadoEnJefe ? 'Detenido' : 'Pendiente'; $s3Date = '';
                                 }
 
-                                $line1Class = 'line-green';
                                 if ($s2Class === 'step-done') {
                                     $line2Class = ($s3Class === 'step-done' || $s3Class === 'step-waiting' || $s3Class === 'step-rejected') ? 'line-green' : 'line-dashed';
                                 } elseif ($s2Class === 'step-skipped') {
@@ -447,15 +449,7 @@
                                 </td>
                                 <td class="vac-stepper-cell">
                                     <div class="vac-stepper">
-                                        <div class="vac-step {{ $s1Class }}" title="Solicitado por {{ $s1Sub }}{{ $s1Date ? ' · ' . $s1Date : '' }}">
-                                            <span class="vac-step-dot">
-                                                <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.5 5 9 9.5 3.5"/></svg>
-                                            </span>
-                                            <span class="vac-step-title">Solicitado</span>
-                                            <span class="vac-step-sub">{{ $s1Date ?: $s1Sub }}</span>
-                                        </div>
-                                        <span class="vac-step-line {{ $line1Class }}"></span>
-                                        <div class="vac-step {{ $s2Class }}" title="{{ $s2Title }}: {{ $s2Sub }}{{ $s2Date ? ' · ' . $s2Date : '' }}">
+                                        <div class="vac-step {{ $s2Class }}" title="Jefe directo — {{ $s2Title }}: {{ $s2Sub }}{{ $s2Date ? ' · ' . $s2Date : '' }} | Solicitado por {{ $s1Sub }}{{ $s1Date ? ' · ' . $s1Date : '' }}">
                                             <span class="vac-step-dot">
                                                 @if($s2Class === 'step-done')
                                                     <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.5 5 9 9.5 3.5"/></svg>

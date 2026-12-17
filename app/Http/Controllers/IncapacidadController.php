@@ -302,19 +302,17 @@ class IncapacidadController extends Controller
             'Fase'             => Incapacidad::FASE_INICIO,
             'Solicitante'      => (string) ($user?->ID ?? '0'),
             'Fecha_Solicitud'  => $ahoraMx,
-            'VoBo_Jefe_Por'    => null,
-            'VoBo_Jefe_Nombre' => null,
-            'VoBo_Jefe_Fecha'  => null,
-        ]);
+        ] + $this->voboAutomatico($jefeDirectoId, $user, $ahoraMx));
 
         // El archivo inicial también queda en incapacidad_documentos (Ruta_Documento se conserva por el legacy)
         if ($rutaDocumento !== '') {
             $this->registrarDocumento($incapacidad, Incapacidad::FASE_INICIO, $tipoDocInicial, $rutaDocumento, $nombreOriginal);
         }
 
-        $mensaje = $jefeDirectoId !== null
+        // Si la registró el propio jefe directo su VoBo ya quedó puesto (12-17): pasa directo a RH
+        $mensaje = ($jefeDirectoId !== null && $incapacidad->VoBo_Jefe_Fecha === null)
             ? 'Solicitud de incapacidad enviada. Primero requiere el visto bueno del Jefe Directo y después la aprobación final de RH.'
-            : 'Solicitud de incapacidad enviada. Queda pendiente de visto bueno por RH.';
+            : 'Solicitud de incapacidad enviada. Queda pendiente de aprobación de RH.';
 
         return response()->json([
             'success'     => true,
@@ -324,7 +322,26 @@ class IncapacidadController extends Controller
     }
 
     /**
-     * Paso 1: Visto bueno del Jefe Directo.
+     * VoBo automático (12-17): el que solicita normalmente ES el jefe directo, así que no tiene
+     * sentido pedirle después su propio visto bueno. Si quien registra es el jefe directo del
+     * empleado, su VoBo se llena al crear la fila y la solicitud pasa directo a RH.
+     * Si registra otra persona (ej. RH), regresa campos vacíos y el jefe da su VoBo como siempre.
+     */
+    private function voboAutomatico(?int $jefeDirectoId, $user, Carbon $ahoraMx): array
+    {
+        if ($jefeDirectoId === null || !$user || (int) $user->ID !== $jefeDirectoId) {
+            return ['VoBo_Jefe_Por' => null, 'VoBo_Jefe_Nombre' => null, 'VoBo_Jefe_Fecha' => null];
+        }
+
+        return [
+            'VoBo_Jefe_Por'    => $user->ID,
+            'VoBo_Jefe_Nombre' => $user->Nombre ?: ($user->Username ?: 'Jefe Directo'),
+            'VoBo_Jefe_Fecha'  => $ahoraMx,
+        ];
+    }
+
+    /**
+     * Paso 1: Visto bueno del Jefe Directo (solo cuando la registró alguien que no es el jefe, ej. RH).
      */
     public function voboJefe(Request $request, int $id): JsonResponse
     {
@@ -843,6 +860,9 @@ class IncapacidadController extends Controller
 
         $user = auth()->user();
         $ahoraMx = now('America/Mexico_City');
+        // Jefe directo del empleado: si él solicita la extensión, su VoBo queda puesto en automático
+        $jefeDirectoId = LaboralEmpleado::where('N_Empleado', $inicio->N_Empleado)->value('Jefe_Directo_ID');
+        $jefeDirectoId = $jefeDirectoId ? (int) $jefeDirectoId : null;
 
         $extension = Incapacidad::create([
             'N_Empleado'            => $inicio->N_Empleado,
@@ -856,7 +876,7 @@ class IncapacidadController extends Controller
             'Incapacidad_Origen_ID' => $inicio->ID,
             'Solicitante'           => (string) ($user?->ID ?? '0'),
             'Fecha_Solicitud'       => $ahoraMx,
-        ]);
+        ] + $this->voboAutomatico($jefeDirectoId, $user, $ahoraMx));
 
         if ($rutaDocumento !== '') {
             $this->registrarDocumento($extension, Incapacidad::FASE_EXTENSION, $tipoDoc, $rutaDocumento, $nombreOriginal);
@@ -872,7 +892,9 @@ class IncapacidadController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Extensión enviada. Pasa por el mismo flujo: visto bueno del Jefe Directo y aprobación de RH.',
+            'message' => $extension->VoBo_Jefe_Fecha !== null
+                ? 'Extensión enviada. Queda pendiente de aprobación de RH.'
+                : 'Extensión enviada. Pasa por el mismo flujo: visto bueno del Jefe Directo y aprobación de RH.',
             'incapacidad' => $extension,
         ]);
     }
