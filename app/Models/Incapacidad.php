@@ -20,7 +20,16 @@ class Incapacidad extends Model
         'Subido_Nomina'   => 'boolean',
         'Nomina_Fecha'    => 'datetime',
         'Fecha_Alta'      => 'date',
+        // Solicitud de alta del jefe (12-18)
+        'Alta_Solicitada_Fecha' => 'date',
+        'Alta_Solicitada_En'    => 'datetime',
     ];
+
+    /** Hay una solicitud de alta esperando a RH (solo tiene sentido en la fila INICIO) */
+    public function altaSolicitadaPendiente(): bool
+    {
+        return $this->Fecha_Alta === null && $this->Alta_Solicitada_Fecha !== null;
+    }
 
     public const ESTATUS_PENDIENTE = 'PENDIENTE';
     public const ESTATUS_APROBADO  = 'APROBADO';

@@ -386,6 +386,9 @@
                                         <button type="button" class="inc-btn-main is-vobo" onclick="voboJefeInc({{ $paso['fila_id'] }}, this)">{{ $paso['boton'] }}</button>
                                     @elseif($paso['accion'] === 'aprobar')
                                         <button type="button" class="inc-btn-main is-ok" onclick="approveInc({{ $paso['fila_id'] }}, this)">{{ $paso['boton'] }}</button>
+                                    @elseif($paso['accion'] === 'alta')
+                                        {{-- 12-18: RH autoriza el alta que solicitó el jefe --}}
+                                        <button type="button" class="inc-btn-main is-ok" onclick="autorizarAltaInc({{ $caso['id'] }}, this)">{{ $paso['boton'] }}</button>
                                     @else
                                         <button type="button" class="inc-btn-main {{ $paso['boton'] === 'Ver' ? 'is-ver' : 'is-sec' }}" onclick="openIncCasoModal({{ $caso['id'] }})">{{ $paso['boton'] }}</button>
                                     @endif
@@ -402,7 +405,9 @@
                                             @unless($botonAbreCaso)
                                                 <button type="button" onclick="cerrarIncMasMenus(); openIncCasoModal({{ $caso['id'] }})">📂 Ver caso y documentos</button>
                                             @endunless
-                                            @if($paso['puede_rechazar'])
+                                            @if($paso['puede_rechazar'] && $paso['accion'] === 'alta')
+                                                <button type="button" class="is-peligro" onclick="cerrarIncMasMenus(); rechazarAltaInc({{ $caso['id'] }})">✕ Rechazar alta</button>
+                                            @elseif($paso['puede_rechazar'])
                                                 <button type="button" class="is-peligro" onclick="cerrarIncMasMenus(); openRejectIncModal({{ $paso['fila_id'] }})">✕ Rechazar {{ $caso['pendiente'] && $caso['pendiente']->Incapacidad_Origen_ID ? 'extensión' : 'solicitud' }}</button>
                                             @endif
                                         </div>
@@ -618,14 +623,25 @@
         <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
                 @can('actions.incapacidades_solicitar')
+                    {{-- Para el jefe dice "Solicitar extensión" (RH la autoriza); RH la registra directo --}}
                     <button type="button" id="caso-btn-extender" class="btn-primary-action hidden" onclick="extenderIncCaso()" style="padding: 0.48rem 0.95rem; font-size: 0.82rem;">
-                        + Extender
+                        {{ auth()->user()->can('actions.incapacidades_aprobar') ? '+ Extender' : '+ Solicitar extensión' }}
+                    </button>
+                    {{-- 12-18: el jefe SOLICITA el alta y RH la autoriza (a RH no se le muestra: él usa Finalizar) --}}
+                    <button type="button" id="caso-btn-solicitar-alta" class="btn-finalizar-inc hidden" onclick="solicitarAltaIncCaso()">
+                        ✓ Solicitar alta
                     </button>
                 @endcan
-                {{-- Finalizar (alta) solo RH / Admin (decisión del usuario 12-17) --}}
+                {{-- Finalizar (alta) directo y autorizar/rechazar la solicitud de alta: solo RH / Admin --}}
                 @can('actions.incapacidades_aprobar')
                     <button type="button" id="caso-btn-finalizar" class="btn-finalizar-inc hidden" onclick="finalizarIncCaso()">
                         ✓ Finalizar (alta)
+                    </button>
+                    <button type="button" id="caso-btn-autorizar-alta" class="btn-finalizar-inc hidden" onclick="autorizarAltaInc(casoIncActual.caso.id, this)">
+                        ✓ Autorizar alta
+                    </button>
+                    <button type="button" id="caso-btn-rechazar-alta" class="btn-rechazar-alta-inc hidden" onclick="rechazarAltaInc(casoIncActual.caso.id)">
+                        ✕ Rechazar alta
                     </button>
                 @endcan
             </div>
@@ -975,6 +991,11 @@
     .caso-bloqueo {
         font-size: 0.78rem; color: #b45309; background: rgba(245, 158, 11, 0.1);
         border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 8px; padding: 0.5rem 0.7rem;
+    }
+    /* 12-18: rechazar la solicitud de alta del jefe */
+    .btn-rechazar-alta-inc {
+        background: none; color: var(--baja); border: 1px solid var(--baja); padding: 0.48rem 0.95rem;
+        border-radius: 8px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
     }
     .btn-finalizar-inc {
         background-color: var(--activo); color: #ffffff; border: none; padding: 0.48rem 0.95rem;
@@ -1583,6 +1604,8 @@
         document.getElementById('caso-bloqueo').classList.add('hidden');
         document.getElementById('caso-btn-extender')?.classList.add('hidden');
         document.getElementById('caso-btn-finalizar')?.classList.add('hidden'); // ?. = no existe si no es RH
+        ['caso-btn-solicitar-alta', 'caso-btn-autorizar-alta', 'caso-btn-rechazar-alta']
+            .forEach(id => document.getElementById(id)?.classList.add('hidden'));
         loader.textContent = 'Cargando caso...';
         loader.classList.remove('hidden');
         modal.classList.remove('hidden');
@@ -1668,6 +1691,32 @@
                 </div>`;
         }).join('');
 
+        // 12-18: el jefe solicitó el alta y espera a RH → tarjeta "Alta" en ámbar con lo que pidió
+        if (!c.finalizado && c.alta_solicitada) {
+            const a = c.alta_solicitada;
+            html += `
+                <div class="caso-fase-card is-fin">
+                    <div class="caso-fase-head">
+                        <span class="caso-fase-title">Alta <span class="caso-doc-meta">solicitada</span></span>
+                        <span class="status-badge badge-pending-req">⏳ Espera RH</span>
+                    </div>
+                    <div class="caso-fase-periodo">Regresa a trabajar el <strong>${escapeHtmlInc(a.fecha)}</strong> · pidió ${escapeHtmlInc(a.por)}${a.en ? ' · ' + escapeHtmlInc(a.en) : ''}</div>
+                    ${docsHtmlInc(c.documentos_fin)}
+                    ${PUEDE_GESTIONAR_FASES_INC ? `<button type="button" class="caso-subir-btn" onclick="subirDocIncCaso(${c.id}, 'FIN')">+ Subir documento de alta</button>` : ''}
+                </div>`;
+        }
+        // Si RH rechazó la última solicitud de alta, se muestra el motivo (el jefe puede volver a pedirla)
+        if (!c.finalizado && !c.alta_solicitada && c.alta_rechazo_motivo) {
+            html += `
+                <div class="caso-fase-card is-rechazado">
+                    <div class="caso-fase-head">
+                        <span class="caso-fase-title">Alta <span class="caso-doc-meta">solicitud rechazada</span></span>
+                        <span class="status-badge badge-falta">✕ Rechazada</span>
+                    </div>
+                    <div style="font-size:0.72rem;color:var(--baja);font-style:italic;margin-top:2px;">"${escapeHtmlInc(c.alta_rechazo_motivo)}"</div>
+                </div>`;
+        }
+
         // Tarjeta de alta (fase FIN): solo existe cuando el caso ya se finalizó
         if (c.finalizado) {
             html += `
@@ -1689,12 +1738,17 @@
         const bloqueo = document.getElementById('caso-bloqueo');
         // ?. porque cada botón solo existe si el usuario tiene su permiso (Finalizar = solo RH)
         document.getElementById('caso-btn-extender')?.classList.toggle('hidden', !c.puede_extender);
-        document.getElementById('caso-btn-finalizar')?.classList.toggle('hidden', !c.puede_finalizar);
+        // RH: con alta solicitada ve Autorizar / Rechazar; si no, su Finalizar directo de siempre
+        document.getElementById('caso-btn-finalizar')?.classList.toggle('hidden', !c.puede_finalizar || !!c.alta_solicitada);
+        document.getElementById('caso-btn-autorizar-alta')?.classList.toggle('hidden', !c.puede_autorizar_alta);
+        document.getElementById('caso-btn-rechazar-alta')?.classList.toggle('hidden', !c.puede_autorizar_alta);
+        // Jefe (no RH): Solicitar alta. RH no lo necesita, él da el alta directo
+        document.getElementById('caso-btn-solicitar-alta')?.classList.toggle('hidden', !c.puede_solicitar_alta || PUEDE_FINALIZAR_INC);
         if (PUEDE_GESTIONAR_FASES_INC || PUEDE_FINALIZAR_INC) {
             let aviso = c.finalizado ? '' : (c.motivo_bloqueo || '');
-            // Jefe directo: puede extender pero el alta la registra RH
+            // Jefe directo: solicita extensión o alta, y RH las autoriza (12-18)
             if (!aviso && !c.finalizado && !PUEDE_FINALIZAR_INC) {
-                aviso = 'El alta (finalizar el caso) la registra RH. Tú puedes extender y subir documentos.';
+                aviso = 'Solicita la extensión o el alta; RH las autoriza. También puedes subir documentos.';
             }
             bloqueo.textContent = aviso;
             bloqueo.classList.toggle('hidden', !aviso);
@@ -1824,6 +1878,89 @@
         });
         if (!res.isConfirmed) return;
         await enviarFaseInc(`/incapacidades/${c.id}/finalizar`, res.value, 'Caso finalizado', true);
+    }
+
+    // ===== Solicitud de alta (12-18): el jefe la pide, RH la autoriza o rechaza =====
+
+    async function solicitarAltaIncCaso() {
+        if (!casoIncActual || casoBloqueadoPorTipoPagoInc()) return;
+        const c = casoIncActual.caso;
+        const fases = casoIncActual.fases || [];
+        const minAlta = sumarDiasInc(fases[0].fecha_inicio_iso, 1); // al menos 1 día de incapacidad
+        const maxAlta = c.siguiente_inicio;                          // día siguiente a lo aprobado
+        const ultimoAprobado = sumarDiasInc(maxAlta, -1);
+
+        const res = await Swal.fire({
+            title: 'Solicitar alta',
+            html: `
+                <div class="swal-inc-form">
+                    <div>Lo aprobado cubre hasta el <strong>${fmtFechaInc(ultimoAprobado)}</strong>.</div>
+                    <label for="sw-sol-alta">¿Qué día regresa a trabajar?</label>
+                    <input type="date" id="sw-sol-alta" class="form-control-modal" min="${minAlta}" max="${maxAlta}" value="${maxAlta}">
+                    <div id="sw-sol-aviso" class="swal-inc-warn"></div>
+                    <label for="sw-sol-tipo">Tipo de documento</label>
+                    <select id="sw-sol-tipo" class="form-control-modal">${opcionesDocInc(c.documentos_permitidos.FIN)}</select>
+                    <label for="sw-sol-archivo">Documento de alta (opcional)</label>
+                    <input type="file" id="sw-sol-archivo" class="form-control-modal" accept="${ACCEPT_DOCS_INC}">
+                    <div class="swal-inc-hint">RH debe autorizarla para cerrar el caso. Si necesita más días, mejor solicita una extensión.</div>
+                </div>`,
+            showCancelButton: true, confirmButtonText: 'Enviar solicitud de alta', cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#16a34a', cancelButtonColor: '#64748b', focusConfirm: false,
+            didOpen: () => {
+                const inp = document.getElementById('sw-sol-alta');
+                inp.addEventListener('change', () => {
+                    const aviso = document.getElementById('sw-sol-aviso');
+                    aviso.textContent = (inp.value && inp.value < maxAlta)
+                        ? `Regresa antes de lo aprobado: al autorizarla se recortarán ${diasEntreInc(inp.value, ultimoAprobado)} día(s).`
+                        : '';
+                });
+            },
+            preConfirm: () => {
+                const alta = document.getElementById('sw-sol-alta').value;
+                if (!alta || alta < minAlta || alta > maxAlta) {
+                    Swal.showValidationMessage(`La fecha debe estar entre el ${fmtFechaInc(minAlta)} y el ${fmtFechaInc(maxAlta)}. Si es después, solicita una extensión.`);
+                    return false;
+                }
+                const fd = new FormData();
+                fd.append('fecha_alta', alta);
+                const file = document.getElementById('sw-sol-archivo').files[0];
+                if (file) {
+                    fd.append('archivo', file);
+                    fd.append('tipo_documento', document.getElementById('sw-sol-tipo').value);
+                }
+                return fd;
+            }
+        });
+        if (!res.isConfirmed) return;
+        await enviarFaseInc(`/incapacidades/${c.id}/solicitar-alta`, res.value, 'Alta solicitada', true);
+    }
+
+    // RH: desde la bandeja (botón de la fila) o desde el modal del caso
+    async function autorizarAltaInc(casoId, btnEl) {
+        const res = await Swal.fire({
+            icon: 'question', title: '¿Autorizar el alta?',
+            text: 'Se cierra el caso con la fecha que pidió el jefe. Si regresa antes de lo aprobado, se recortan los días.',
+            showCancelButton: true, confirmButtonText: 'Sí, autorizar', cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#16a34a', cancelButtonColor: '#64748b'
+        });
+        if (!res.isConfirmed) return;
+        if (btnEl) btnEl.disabled = true;
+        await enviarFaseInc(`/incapacidades/${casoId}/autorizar-alta`, new FormData(), 'Alta autorizada', true);
+        if (btnEl) btnEl.disabled = false; // si hubo error (si salió bien, la página se recarga)
+    }
+
+    async function rechazarAltaInc(casoId) {
+        const res = await Swal.fire({
+            icon: 'warning', title: 'Rechazar solicitud de alta',
+            input: 'textarea', inputLabel: 'Motivo (lo verá el jefe)', inputPlaceholder: 'Ej. falta el ST-2 firmado por el IMSS',
+            showCancelButton: true, confirmButtonText: 'Rechazar', cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#dc2626', cancelButtonColor: '#64748b',
+            inputValidator: (v) => (!v || v.trim().length < 4) ? 'Escribe un motivo de al menos 4 caracteres.' : undefined
+        });
+        if (!res.isConfirmed) return;
+        const fd = new FormData();
+        fd.append('motivo', res.value.trim());
+        await enviarFaseInc(`/incapacidades/${casoId}/rechazar-alta`, fd, 'Solicitud de alta rechazada', true);
     }
 
     async function subirDocIncCaso(id, fase) {

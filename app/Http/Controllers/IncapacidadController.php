@@ -775,6 +775,17 @@ class IncapacidadController extends Controller
                 'puede_extender'  => $estado['puede_extender'],
                 // Finalizar solo RH / Admin (decisión del usuario 12-17); la ruta también lo exige
                 'puede_finalizar' => $estado['puede_finalizar'] && (bool) auth()->user()?->can('actions.incapacidades_aprobar'),
+                // Solicitud de alta del jefe (12-18): pedirla (permiso solicitar) y autorizarla/rechazarla (solo RH)
+                'puede_solicitar_alta' => $estado['puede_solicitar_alta'] && (bool) auth()->user()?->can('actions.incapacidades_solicitar'),
+                'alta_solicitada' => $estado['alta_solicitada'] ? [
+                    'fecha'     => $inicio->Alta_Solicitada_Fecha->format('d/m/Y'),
+                    'fecha_iso' => $inicio->Alta_Solicitada_Fecha->toDateString(),
+                    'por'       => $inicio->Alta_Solicitada_Nombre ?: 'Usuario',
+                    'en'        => $inicio->Alta_Solicitada_En ? $inicio->Alta_Solicitada_En->format('d/m/Y H:i') : '',
+                ] : null,
+                'puede_autorizar_alta' => $estado['alta_solicitada'] && $estado['puede_finalizar']
+                    && (bool) auth()->user()?->can('actions.incapacidades_aprobar'),
+                'alta_rechazo_motivo' => $estado['finalizado'] ? '' : ($inicio->Alta_Rechazo_Motivo ?: ''),
                 'motivo_bloqueo'  => $estado['motivo_bloqueo'],
                 // Primer día de la siguiente extensión (día después de la última fase aprobada)
                 'siguiente_inicio'=> $estado['siguiente_inicio']?->toDateString(),
@@ -898,8 +909,9 @@ class IncapacidadController extends Controller
     }
 
     /**
-     * Finalizar (alta): llena Fecha_Alta en el INICIO. Fecha_Alta = día en que la persona regresa a trabajar.
+     * Finalizar (alta) DIRECTO por RH: llena Fecha_Alta en el INICIO. Fecha_Alta = día en que la persona regresa a trabajar.
      * Si regresa antes de lo aprobado se recortan las fases (decisión del usuario) para no pagar días de más.
+     * RH puede hacerlo aunque el jefe no haya solicitado el alta (decisión del usuario 12-18).
      */
     public function finalizar(Request $request, int $id): JsonResponse
     {
@@ -917,9 +929,38 @@ class IncapacidadController extends Controller
             return $inicio;
         }
 
-        $filas = $this->filasDelCaso($inicio);
-        $estado = $this->estadoCaso($inicio, $filas);
-        if (!$estado['puede_finalizar']) {
+        return $this->aplicarAlta(
+            $inicio,
+            Carbon::parse($validated['fecha_alta'])->startOfDay(),
+            $request->file('archivo'),
+            $validated['tipo_documento'] ?? null,
+            'Incapacidad finalizada'
+        );
+    }
+
+    /**
+     * SOLICITAR ALTA (12-18, pedido del usuario): el jefe directo pide el alta y RH la autoriza,
+     * igual que una extensión. Se guarda en la fila INICIO (Alta_Solicitada_*); el caso NO se cierra
+     * hasta que RH autoriza. El documento de alta (ST-2 / certificado) es opcional.
+     */
+    public function solicitarAlta(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'fecha_alta'     => ['required', 'date'],
+            'archivo'        => ['nullable', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,doc,docx'],
+            'tipo_documento' => ['nullable', 'string', Rule::in(array_keys(IncapacidadDocumento::TIPOS))],
+        ], [
+            'fecha_alta.required' => 'Selecciona la fecha de alta (día en que regresa a trabajar).',
+            'archivo.extensions'  => 'El documento debe ser PDF, imagen (JPG/PNG) o Word (DOC/DOCX).',
+        ]);
+
+        $inicio = $this->inicioDelCaso($id, true);
+        if ($inicio instanceof JsonResponse) {
+            return $inicio;
+        }
+
+        $estado = $this->estadoCaso($inicio, $this->filasDelCaso($inicio));
+        if (!$estado['puede_solicitar_alta']) {
             return response()->json(['success' => false, 'error' => $estado['motivo_bloqueo']], 422);
         }
 
@@ -929,23 +970,133 @@ class IncapacidadController extends Controller
             return response()->json(['success' => false, 'error' => 'Ese tipo de documento no corresponde al alta de esta incapacidad.'], 422);
         }
 
+        // Mismas reglas de fecha que el alta de RH (así lo que pide el jefe siempre se puede autorizar)
         $alta = Carbon::parse($validated['fecha_alta'])->startOfDay();
+        if ($error = $this->errorFechaAlta($inicio, $estado, $alta)) {
+            return response()->json(['success' => false, 'error' => $error], 422);
+        }
+
+        $user = auth()->user();
+        $ahoraMx = now('America/Mexico_City');
+        $inicio->update([
+            'Alta_Solicitada_Fecha'  => $alta->toDateString(),
+            'Alta_Solicitada_Por'    => $user?->ID,
+            'Alta_Solicitada_Nombre' => $user?->Nombre ?: ($user?->Username ?: 'Usuario'),
+            'Alta_Solicitada_En'     => $ahoraMx,
+            'Alta_Rechazo_Motivo'    => null, // si antes se la rechazaron, esta es una nueva solicitud
+        ]);
+
+        if ($request->hasFile('archivo')) {
+            $ruta = $this->guardarArchivo($request->file('archivo'), (int) $inicio->N_Empleado);
+            $this->registrarDocumento($inicio, Incapacidad::FASE_FIN, $tipoDoc, $ruta, $request->file('archivo')->getClientOriginalName());
+        }
+
+        HistorialCambio::create([
+            'Usuario_ID' => $user?->ID,
+            'N_Empleado' => $inicio->N_Empleado,
+            'Cambio'     => "Alta de incapacidad solicitada (caso #{$inicio->ID}): regresa el " . $alta->format('d/m/Y') . '.',
+            'Fecha_Hora' => $ahoraMx,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Solicitud de alta enviada (regresa el ' . $alta->format('d/m/Y') . '). Queda pendiente de autorización de RH.',
+        ]);
+    }
+
+    /** AUTORIZAR ALTA (solo RH / Admin): cierra el caso con la fecha que pidió el jefe */
+    public function autorizarAlta(int $id): JsonResponse
+    {
+        $inicio = $this->inicioDelCaso($id, true);
+        if ($inicio instanceof JsonResponse) {
+            return $inicio;
+        }
+        if (!$inicio->altaSolicitadaPendiente()) {
+            return response()->json(['success' => false, 'error' => 'Este caso no tiene una solicitud de alta pendiente.'], 422);
+        }
+
+        // El documento ya lo subió el jefe al solicitar (si lo traía): aquí no se sube otro
+        return $this->aplicarAlta($inicio, $inicio->Alta_Solicitada_Fecha->copy()->startOfDay(), null, null, 'Alta autorizada');
+    }
+
+    /** RECHAZAR ALTA (solo RH / Admin): borra la solicitud y guarda el motivo; el caso sigue abierto */
+    public function rechazarAlta(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'motivo' => ['required', 'string', 'min:4', 'max:255'],
+        ], [
+            'motivo.required' => 'Escribe el motivo del rechazo.',
+            'motivo.min'      => 'El motivo debe tener al menos 4 caracteres.',
+        ]);
+
+        $inicio = $this->inicioDelCaso($id, true);
+        if ($inicio instanceof JsonResponse) {
+            return $inicio;
+        }
+        if (!$inicio->altaSolicitadaPendiente()) {
+            return response()->json(['success' => false, 'error' => 'Este caso no tiene una solicitud de alta pendiente.'], 422);
+        }
+
+        $fechaPedida = $inicio->Alta_Solicitada_Fecha->format('d/m/Y');
+        $inicio->update([
+            'Alta_Solicitada_Fecha'  => null,
+            'Alta_Solicitada_Por'    => null,
+            'Alta_Solicitada_Nombre' => null,
+            'Alta_Solicitada_En'     => null,
+            'Alta_Rechazo_Motivo'    => trim($validated['motivo']),
+        ]);
+
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => $inicio->N_Empleado,
+            'Cambio'     => \Illuminate\Support\Str::limit(
+                "Solicitud de alta rechazada (caso #{$inicio->ID}, pedía regreso el {$fechaPedida}). Motivo: " . trim($validated['motivo']), 255, ''),
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
+        return response()->json(['success' => true, 'message' => 'Solicitud de alta rechazada. El caso sigue abierto y el jefe puede volver a solicitarla.']);
+    }
+
+    /**
+     * Error de la fecha de alta, o null si es válida. Fecha_Alta = día en que REGRESA:
+     *   - debe ser después del primer día de la incapacidad (al menos 1 día de incapacidad)
+     *   - no puede pasar del día siguiente a lo aprobado (eso sería una extensión, no un alta)
+     */
+    private function errorFechaAlta(Incapacidad $inicio, array $estado, Carbon $alta): ?string
+    {
         $primerDia = Carbon::parse($inicio->Fecha_Inicio)->startOfDay();
-        $siguienteInicio = $estado['siguiente_inicio']; // día después de la última fase aprobada
+        $siguienteInicio = $estado['siguiente_inicio'];
 
         if ($alta->lte($primerDia)) {
-            return response()->json([
-                'success' => false,
-                'error'   => 'La fecha de alta debe ser posterior al inicio de la incapacidad (' . $primerDia->format('d/m/Y') . ').',
-            ], 422);
+            return 'La fecha de alta debe ser posterior al inicio de la incapacidad (' . $primerDia->format('d/m/Y') . ').';
         }
-        if ($alta->gt($siguienteInicio)) {
-            // Habría días sin cubrir entre el fin aprobado y el alta: eso es una extensión, no un alta
-            return response()->json([
-                'success' => false,
-                'error'   => 'Lo aprobado cubre hasta el ' . $siguienteInicio->copy()->subDay()->format('d/m/Y')
-                    . '. Si el alta es después del ' . $siguienteInicio->format('d/m/Y') . ', primero registra una extensión.',
-            ], 422);
+        if ($siguienteInicio && $alta->gt($siguienteInicio)) {
+            return 'Lo aprobado cubre hasta el ' . $siguienteInicio->copy()->subDay()->format('d/m/Y')
+                . '. Si el alta es después del ' . $siguienteInicio->format('d/m/Y') . ', primero registra una extensión.';
+        }
+        return null;
+    }
+
+    /**
+     * Cierra el caso con la fecha de alta (lo usan finalizar de RH y autorizarAlta).
+     * Recorta las fases si regresa antes de lo aprobado y, si ya estaban en nómina, las regresa a pendiente.
+     */
+    private function aplicarAlta(Incapacidad $inicio, Carbon $alta, ?UploadedFile $archivo, ?string $tipoDocPedido, string $titulo): JsonResponse
+    {
+        $filas = $this->filasDelCaso($inicio);
+        $estado = $this->estadoCaso($inicio, $filas);
+        if (!$estado['puede_finalizar']) {
+            return response()->json(['success' => false, 'error' => $estado['motivo_bloqueo']], 422);
+        }
+
+        $permitidos = Incapacidad::documentosPermitidos($inicio->Descripcion, Incapacidad::FASE_FIN);
+        $tipoDoc = $tipoDocPedido ?? array_key_first($permitidos);
+        if (!isset($permitidos[$tipoDoc])) {
+            return response()->json(['success' => false, 'error' => 'Ese tipo de documento no corresponde al alta de esta incapacidad.'], 422);
+        }
+
+        if ($error = $this->errorFechaAlta($inicio, $estado, $alta)) {
+            return response()->json(['success' => false, 'error' => $error], 422);
         }
 
         $ultimoDia = $alta->copy()->subDay(); // último día de incapacidad
@@ -990,23 +1141,26 @@ class IncapacidadController extends Controller
                 $fila->update($datos);
             }
 
-            $inicio->update(['Fecha_Alta' => $alta->toDateString()]);
+            // Alta_Rechazo_Motivo se limpia: el caso ya quedó cerrado
+            $inicio->update(['Fecha_Alta' => $alta->toDateString(), 'Alta_Rechazo_Motivo' => null]);
         });
 
-        if ($request->hasFile('archivo')) {
-            $ruta = $this->guardarArchivo($request->file('archivo'), (int) $inicio->N_Empleado);
-            $this->registrarDocumento($inicio, Incapacidad::FASE_FIN, $tipoDoc, $ruta, $request->file('archivo')->getClientOriginalName());
+        if ($archivo) {
+            $ruta = $this->guardarArchivo($archivo, (int) $inicio->N_Empleado);
+            $this->registrarDocumento($inicio, Incapacidad::FASE_FIN, $tipoDoc, $ruta, $archivo->getClientOriginalName());
         }
 
+        $pidio = $inicio->Alta_Solicitada_Nombre ? " Solicitada por {$inicio->Alta_Solicitada_Nombre}." : '';
         $detalle = $cambios ? ' Ajustes: ' . implode('; ', $cambios) . '.' : '';
         HistorialCambio::create([
             'Usuario_ID' => $user?->ID,
             'N_Empleado' => $inicio->N_Empleado,
-            'Cambio'     => "Incapacidad finalizada (caso #{$inicio->ID}), alta el " . $alta->format('d/m/Y') . ".{$detalle}",
+            'Cambio'     => \Illuminate\Support\Str::limit(
+                "{$titulo} (caso #{$inicio->ID}), alta el " . $alta->format('d/m/Y') . ".{$pidio}{$detalle}", 255, ''),
             'Fecha_Hora' => $ahoraMx,
         ]);
 
-        $mensaje = 'Incapacidad finalizada con alta el ' . $alta->format('d/m/Y') . '.';
+        $mensaje = "{$titulo}: alta el " . $alta->format('d/m/Y') . '. El caso quedó cerrado.';
         if ($cambios) {
             $mensaje .= ' Se ajustaron los días porque el alta fue antes de lo aprobado.';
         }
@@ -1039,8 +1193,9 @@ class IncapacidadController extends Controller
 
         $fase = $validated['fase'];
         if ($fase === Incapacidad::FASE_FIN) {
-            if ($inicio->Fecha_Alta === null) {
-                return response()->json(['success' => false, 'error' => 'Primero finaliza el caso para subir el documento de alta.'], 422);
+            // 12-18: también con el alta SOLICITADA (el jefe sube el ST-2 / certificado mientras RH autoriza)
+            if ($inicio->Fecha_Alta === null && $inicio->Alta_Solicitada_Fecha === null) {
+                return response()->json(['success' => false, 'error' => 'Primero solicita o registra el alta para subir su documento.'], 422);
             }
             $destino = $inicio;
         } else {
@@ -1127,6 +1282,7 @@ class IncapacidadController extends Controller
     /**
      * Qué se puede hacer con el caso ahora.
      * Extender/finalizar solo si: no está finalizado, no hay una fase PENDIENTE y hay al menos una fase APROBADA.
+     * Extender / solicitar alta además: que no haya una solicitud de alta esperando a RH (12-18).
      */
     private function estadoCaso(Incapacidad $inicio, Collection $filas): array
     {
@@ -1146,12 +1302,21 @@ class IncapacidadController extends Controller
         $ultimoFin = $aprobadas->max('Fecha_Fin');
         $siguienteInicio = $ultimoFin ? Carbon::parse($ultimoFin)->startOfDay()->addDay() : null;
 
+        // 12-18: si el jefe ya solicitó el alta, no se puede extender ni volver a solicitarla hasta que
+        // RH la autorice o la rechace. RH sí puede finalizar (autorizar, o dar el alta directo).
+        $altaSolicitada = !$finalizado && $inicio->Alta_Solicitada_Fecha !== null;
+        $motivoAlta = $altaSolicitada
+            ? 'Hay una solicitud de alta pendiente de RH (regresa el ' . $inicio->Alta_Solicitada_Fecha->format('d/m/Y') . ').'
+            : '';
+
         return [
-            'finalizado'       => $finalizado,
-            'puede_extender'   => $motivo === '',
-            'puede_finalizar'  => $motivo === '',
-            'motivo_bloqueo'   => $motivo,
-            'siguiente_inicio' => $siguienteInicio,
+            'finalizado'           => $finalizado,
+            'alta_solicitada'      => $altaSolicitada,
+            'puede_extender'       => $motivo === '' && !$altaSolicitada,
+            'puede_solicitar_alta' => $motivo === '' && !$altaSolicitada,
+            'puede_finalizar'      => $motivo === '',
+            'motivo_bloqueo'       => $motivo ?: $motivoAlta,
+            'siguiente_inicio'     => $siguienteInicio,
         ];
     }
 
@@ -1216,12 +1381,15 @@ class IncapacidadController extends Controller
             // Candado por tipo de pago: si no puede gestionar a este empleado, nunca "le toca"
             $puedeTipoPago = $user && $user->avisoParaTipoPago($laboral?->Tipo_Pago) === null;
 
-            // Estado del alta (decisión 12-17): CON_ALTA / SIN_REGISTRAR (terminó sin alta) / ABIERTO / RECHAZADO
+            // Estado del alta (decisión 12-17): CON_ALTA / ALTA_SOLICITADA (12-18: el jefe la pidió, espera RH)
+            // / SIN_REGISTRAR (terminó sin alta) / ABIERTO / RECHAZADO
             $inicioRechazado = $inicio->Estatus === Incapacidad::ESTATUS_RECHAZADO;
             if ($inicioRechazado) {
                 $estadoAlta = 'RECHAZADO';
             } elseif ($inicio->Fecha_Alta) {
                 $estadoAlta = 'CON_ALTA';
+            } elseif ($inicio->Alta_Solicitada_Fecha) {
+                $estadoAlta = 'ALTA_SOLICITADA';
             } elseif (!$pendiente && $ultimoFin !== null && $ultimoFin < $hoyMx) {
                 $estadoAlta = 'SIN_REGISTRAR';
             } else {
@@ -1260,6 +1428,8 @@ class IncapacidadController extends Controller
 
             $nodoAlta = match ($estadoAlta) {
                 'CON_ALTA'      => ['titulo' => 'Alta', 'clase' => 'ok', 'sub' => $inicio->Fecha_Alta->format('d/m')],
+                // ámbar "RH", igual que una extensión que espera a RH
+                'ALTA_SOLICITADA' => ['titulo' => 'Alta', 'clase' => 'rh', 'sub' => 'Pide ' . $inicio->Alta_Solicitada_Fecha->format('d/m')],
                 'SIN_REGISTRAR' => ['titulo' => 'Alta', 'clase' => 'gris', 'sub' => 'Sin registrar'],
                 'RECHAZADO'     => ['titulo' => 'Alta', 'clase' => 'no', 'sub' => '—'],
                 default         => ['titulo' => 'Alta', 'clase' => 'no', 'sub' => 'Pendiente'],
@@ -1292,6 +1462,18 @@ class IncapacidadController extends Controller
             } elseif ($inicioRechazado) {
                 $paso += ['grupo' => 'CERRADA', 'clase' => 'rech', 'texto' => 'Rechazada',
                     'sub' => $inicio->Motivo_Rechazo ?: ($inicio->Revisado_Nombre ? 'Por ' . $inicio->Revisado_Nombre : '')];
+            } elseif ($estadoAlta === 'ALTA_SOLICITADA') {
+                // 12-18: el jefe solicitó el alta; RH la autoriza (botón) o la rechaza (menú ⋯)
+                $sub = 'Regresa el ' . $inicio->Alta_Solicitada_Fecha->format('d/m/Y')
+                    . ' · pidió ' . ($inicio->Alta_Solicitada_Nombre ?: 'Usuario');
+                if ($puedeAprobarRh && $puedeTipoPago) {
+                    $paso += ['grupo' => 'ME_TOCA', 'clase' => 'yo', 'texto' => 'Te toca: autorizar alta', 'sub' => $sub];
+                    $paso['accion'] = 'alta';
+                    $paso['boton'] = '✓ Autorizar alta';
+                    $paso['puede_rechazar'] = true;
+                } else {
+                    $paso += ['grupo' => 'EN_PROCESO', 'clase' => 'esp', 'texto' => 'Espera que RH autorice el alta', 'sub' => $sub];
+                }
             } elseif ($estadoAlta === 'CON_ALTA') {
                 $paso += ['grupo' => 'CERRADA', 'clase' => 'fin', 'texto' => 'Cerrado · alta ' . $inicio->Fecha_Alta->format('d/m/Y'),
                     'sub' => (int) $aprobadas->sum('Total_Dias') . ' día(s) en total'];
@@ -1304,9 +1486,12 @@ class IncapacidadController extends Controller
             } else {
                 $paso += ['grupo' => 'ACTIVA', 'clase' => 'act',
                     'texto' => $ultimoFin ? 'Incapacitado hasta ' . Carbon::parse($ultimoFin)->format('d/m/Y') : 'En curso',
-                    'sub' => 'Al terminar: extender o registrar alta'];
+                    // Si RH rechazó la solicitud de alta, se avisa aquí (el jefe puede volver a pedirla)
+                    'sub' => $inicio->Alta_Rechazo_Motivo
+                        ? 'Alta rechazada por RH: ' . $inicio->Alta_Rechazo_Motivo
+                        : 'Al terminar: solicitar extensión o alta'];
                 if ($puedeSolicitar && $puedeTipoPago) {
-                    $paso['boton'] = 'Extender / Alta';
+                    $paso['boton'] = 'Extensión / Alta';
                 }
             }
 

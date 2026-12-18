@@ -200,12 +200,20 @@ Route::middleware('auth')->group(function () {
             ->whereNumber('id')->name('incapacidades.extender');
         Route::post('/incapacidades/{id}/documentos', [IncapacidadController::class, 'subirDocumento'])
             ->whereNumber('id')->name('incapacidades.documentos');
+        // 12-18: el jefe directo SOLICITA el alta; RH la autoriza o rechaza (rutas de abajo)
+        Route::post('/incapacidades/{id}/solicitar-alta', [IncapacidadController::class, 'solicitarAlta'])
+            ->whereNumber('id')->name('incapacidades.solicitar-alta');
     });
 
     Route::middleware('can:actions.incapacidades_aprobar')->group(function () {
         // Fases (12-17): FINALIZAR (alta) solo RH / Admin — decisión del usuario, porque recorta días que afectan nómina
         Route::post('/incapacidades/{id}/finalizar', [IncapacidadController::class, 'finalizar'])
             ->whereNumber('id')->name('incapacidades.finalizar');
+        // 12-18: autorizar / rechazar la solicitud de alta del jefe (solo RH / Admin)
+        Route::post('/incapacidades/{id}/autorizar-alta', [IncapacidadController::class, 'autorizarAlta'])
+            ->whereNumber('id')->name('incapacidades.autorizar-alta');
+        Route::post('/incapacidades/{id}/rechazar-alta', [IncapacidadController::class, 'rechazarAlta'])
+            ->whereNumber('id')->name('incapacidades.rechazar-alta');
         Route::post('/incapacidades/{id}/aprobar', [IncapacidadController::class, 'aprobar'])->name('incapacidades.aprobar');
     });
 
