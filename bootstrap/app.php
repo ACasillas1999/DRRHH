@@ -14,6 +14,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo('/login');
+        // 12-18: en cada petición web revisa que la cuenta siga activa (usuarios.Activo); si no, la saca
+        $middleware->web(append: [\App\Http\Middleware\CuentaActiva::class]);
         $middleware->validateCsrfTokens(except: [
             'webhooks/checador*',
         ]);

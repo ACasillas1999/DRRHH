@@ -23,6 +23,14 @@
 
     .rol-badge { display: inline-block; padding: 0.25rem 0.65rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; background-color: var(--primary-light); color: var(--primary); }
 
+    /* 12-18: cuentas desactivadas (usuarios.Activo = 0) */
+    .form-activo { display: inline; margin-left: 0.75rem; }
+    .link-peligro { color: var(--baja); }
+    .link-ok { color: var(--activo); }
+    .fila-inactiva td { opacity: 0.55; }
+    .fila-inactiva td:last-child { opacity: 1; } /* el botón Activar se ve completo */
+    .inactiva-badge { display: inline-block; margin-left: 0.4rem; padding: 0.1rem 0.5rem; border-radius: 9999px; font-size: 0.68rem; font-weight: 700; border: 1px solid var(--baja); color: var(--baja); }
+
 </style>
 @endpush
 
@@ -51,14 +59,37 @@
             </thead>
             <tbody>
                 @forelse($usuarios as $u)
-                    <tr>
-                        <td>{{ $u->Username }}</td>
+                    @php
+                        // 12-18: ?? 1 = si la columna aún no existe (migración sin correr) se toma como activa
+                        $activo = (int) ($u->Activo ?? 1) === 1;
+                        $esYo = (int) $u->ID === (int) auth()->id();
+                    @endphp
+                    <tr class="{{ $activo ? '' : 'fila-inactiva' }}">
+                        <td>
+                            {{ $u->Username }}
+                            @unless($activo)
+                                <span class="inactiva-badge">Desactivada</span>
+                            @endunless
+                        </td>
                         <td>{{ $u->Nombre }}</td>
                         <td><span class="rol-badge">{{ $u->Rol }}</span></td>
                         <td>{{ $u->Correo }}</td>
                         <td>{{ $u->Telefono }}</td>
                         <td>
                             <button type="button" class="ver-link" onclick='abrirModalEditar(@json($u))'>Editar</button>
+                            {{-- Tu propia cuenta no lleva el botón: no puedes desactivarte a ti mismo --}}
+                            @unless($esYo)
+                                {{-- Formulario PATCH: el navegador solo manda GET/POST, @method agrega el campo
+                                     oculto _method=PATCH que Laravel usa para encontrar la ruta usuarios.activo --}}
+                                <form method="POST" action="{{ route('usuarios.activo', $u->ID) }}" class="form-activo"
+                                      onsubmit='return confirmarCambioActivo(event, this, @json($u->Username), {{ $activo ? 'true' : 'false' }})'>
+                                    @csrf
+                                    @method('PATCH')
+                                    <button type="submit" class="ver-link {{ $activo ? 'link-peligro' : 'link-ok' }}">
+                                        {{ $activo ? 'Desactivar' : 'Activar' }}
+                                    </button>
+                                </form>
+                            @endunless
                         </td>
                     </tr>
                 @empty
@@ -77,3 +108,33 @@
 @endsection
 
 {{-- abrirModalCrear/abrirModalEditar y sus funciones JS vienen de los partials usuarios._modal-crear y _modal-editar --}}
+
+@push('scripts')
+<script>
+    // 12-18: confirma antes de desactivar/activar. Regresa false para detener el envío normal del
+    // formulario; si la persona confirma, se manda a mano con form.submit().
+    function confirmarCambioActivo(event, form, username, activo) {
+        const titulo = activo ? `¿Desactivar la cuenta de ${username}?` : `¿Activar la cuenta de ${username}?`;
+        const texto = activo
+            ? 'No podrá iniciar sesión en DRRHH y, si está dentro, saldrá en su siguiente clic.'
+            : 'Podrá volver a iniciar sesión con su misma contraseña.';
+
+        // Sin SweetAlert (no cargó): confirm() nativo del navegador
+        if (!window.Swal) {
+            return confirm(`${titulo}\n${texto}`);
+        }
+
+        event.preventDefault();
+        Swal.fire({
+            icon: activo ? 'warning' : 'question',
+            title: titulo,
+            text: texto,
+            showCancelButton: true,
+            confirmButtonText: activo ? 'Desactivar' : 'Activar',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: activo ? '#dc2626' : '#16a34a',
+        }).then((r) => { if (r.isConfirmed) form.submit(); });
+        return false;
+    }
+</script>
+@endpush

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\CuentaActiva;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,6 +24,16 @@ class LoginController extends Controller
         ]);
 
         if (Auth::attempt(['Username' => $credentials['username'], 'password' => $credentials['password']])) {
+            // 12-18: usuario y contraseña correctos, pero la cuenta está desactivada → no entra.
+            // Se revisa DESPUÉS de validar la contraseña para no revelar a un extraño qué usuarios existen.
+            if ((int) (Auth::user()->Activo ?? 1) === 0) {
+                Auth::logout();
+
+                return back()
+                    ->withErrors(['username' => CuentaActiva::MENSAJE])
+                    ->onlyInput('username');
+            }
+
             $request->session()->regenerate();
 
             return redirect()->intended('/');

@@ -129,6 +129,33 @@ class UsuarioController extends Controller
     }
 
     /**
+     * Botón Desactivar / Activar de la tabla (12-18). Invierte usuarios.Activo (1 ↔ 0).
+     *   - Desactivar: la persona ya no puede iniciar sesión, y si está dentro, el middleware
+     *     CuentaActiva la saca en su siguiente clic.
+     *   - No se permite desactivar tu propia cuenta (te quedarías fuera sin forma de regresar).
+     *   - No borra nada: Activar la deja exactamente como estaba.
+     */
+    public function cambiarActivo(string $id): RedirectResponse
+    {
+        $usuario = Usuario::findOrFail($id);
+
+        if ((int) $usuario->ID === (int) auth()->id()) {
+            return redirect()->route('usuarios.index')
+                ->withErrors(['activo' => 'No puedes desactivar tu propia cuenta.']);
+        }
+
+        // ?? 1: si por algo viene null se toma como activa (el valor por defecto de la columna)
+        $nuevo = (int) ($usuario->Activo ?? 1) === 1 ? 0 : 1;
+        $usuario->update(['Activo' => $nuevo]);
+
+        $accion = $nuevo === 1 ? 'activada' : 'desactivada';
+        $this->registrarHistorial("Cuenta {$accion}: {$usuario->Username}");
+
+        return redirect()->route('usuarios.index')
+            ->with('status', "La cuenta de {$usuario->Username} fue {$accion}.");
+    }
+
+    /**
      * Un renglón en historial_cambios por alta/edición de usuario (12-10, pedido del usuario; el legacy no lo hace).
      *   - Usuario_ID: quién hizo el cambio (el que inició sesión).
      *   - N_Empleado = 0: no es un cambio de un empleado (misma convención que Estimados y Razones Sociales).

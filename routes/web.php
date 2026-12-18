@@ -326,6 +326,9 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('can:modules.usuarios')->group(function () {
         Route::resource('usuarios', UsuarioController::class)->only(['index', 'store', 'update']);
+        // 12-18: botón Desactivar / Activar cuenta (invierte usuarios.Activo)
+        Route::patch('/usuarios/{id}/activo', [UsuarioController::class, 'cambiarActivo'])
+            ->whereNumber('id')->name('usuarios.activo');
     });
 
     Route::middleware('can:modules.roles')->group(function () {
