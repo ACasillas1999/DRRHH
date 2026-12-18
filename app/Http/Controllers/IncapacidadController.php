@@ -1340,7 +1340,6 @@ class IncapacidadController extends Controller
         $user = auth()->user();
         $miId = (int) ($user?->ID ?? 0);
         $puedeAprobarRh = (bool) $user?->can('actions.incapacidades_aprobar');
-        $puedeSolicitar = (bool) $user?->can('actions.incapacidades_solicitar');
 
         // Todas las filas de esos casos, ordenadas por fecha, con lo que pinta la bandeja
         $filasPorCaso = Incapacidad::with(['personal.laboral.puesto', 'personal.laboral.jefeDirecto', 'solicitanteUsuario'])
@@ -1362,7 +1361,7 @@ class IncapacidadController extends Controller
                 : $a->format('d/m') . '–' . $b->format('d/m');
         };
 
-        return $casoIds->map(function (int $casoId) use ($filasPorCaso, $hoyMx, $user, $miId, $puedeAprobarRh, $puedeSolicitar, $periodo) {
+        return $casoIds->map(function (int $casoId) use ($filasPorCaso, $hoyMx, $user, $miId, $puedeAprobarRh, $periodo) {
             $filas = $filasPorCaso->get($casoId, collect());
             if ($filas->isEmpty()) {
                 return null;
@@ -1436,6 +1435,7 @@ class IncapacidadController extends Controller
             };
 
             // ---- Siguiente paso (depende de quién ve) ----
+            // 'boton' = texto del botón de ACCIÓN (el botón "Ver" la vista lo pinta siempre, 12-18)
             $paso = ['accion' => 'caso', 'boton' => 'Ver', 'fila_id' => $inicio->ID, 'puede_rechazar' => false];
             if ($pendiente) {
                 $fase = $pendiente->Incapacidad_Origen_ID ? 'extensión' : 'inicio';
@@ -1480,9 +1480,6 @@ class IncapacidadController extends Controller
             } elseif ($estadoAlta === 'SIN_REGISTRAR') {
                 $paso += ['grupo' => 'CERRADA', 'clase' => 'sinreg', 'texto' => 'Terminó sin alta registrada',
                     'sub' => 'Último día: ' . Carbon::parse($ultimoFin)->format('d/m/Y')];
-                if ($puedeAprobarRh && $puedeTipoPago) {
-                    $paso['boton'] = 'Registrar alta';
-                }
             } else {
                 $paso += ['grupo' => 'ACTIVA', 'clase' => 'act',
                     'texto' => $ultimoFin ? 'Incapacitado hasta ' . Carbon::parse($ultimoFin)->format('d/m/Y') : 'En curso',
@@ -1490,9 +1487,6 @@ class IncapacidadController extends Controller
                     'sub' => $inicio->Alta_Rechazo_Motivo
                         ? 'Alta rechazada por RH: ' . $inicio->Alta_Rechazo_Motivo
                         : 'Al terminar: solicitar extensión o alta'];
-                if ($puedeSolicitar && $puedeTipoPago) {
-                    $paso['boton'] = 'Extensión / Alta';
-                }
             }
 
             $orden = ['ME_TOCA' => 0, 'EN_PROCESO' => 1, 'ACTIVA' => 2, 'CERRADA' => 3][$paso['grupo']];

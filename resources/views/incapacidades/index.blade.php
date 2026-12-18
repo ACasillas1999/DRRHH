@@ -381,33 +381,25 @@
                                     @endif
                                 </td>
                                 <td style="white-space: nowrap; text-align: right;">
-                                    {{-- UN botón principal según el siguiente paso --}}
+                                    {{-- 12-18 (pedido del usuario): "Ver" SIEMPRE visible para revisar el estatus del caso.
+                                         Al lado, solo si hay algo que hacer: Dar VoBo / Aprobar / Autorizar alta.
+                                         Extender, solicitar/registrar alta, documentos y nómina están dentro del modal. --}}
+                                    <button type="button" class="inc-btn-main is-ver" onclick="openIncCasoModal({{ $caso['id'] }})">Ver</button>
                                     @if($paso['accion'] === 'vobo')
                                         <button type="button" class="inc-btn-main is-vobo" onclick="voboJefeInc({{ $paso['fila_id'] }}, this)">{{ $paso['boton'] }}</button>
                                     @elseif($paso['accion'] === 'aprobar')
                                         <button type="button" class="inc-btn-main is-ok" onclick="approveInc({{ $paso['fila_id'] }}, this)">{{ $paso['boton'] }}</button>
                                     @elseif($paso['accion'] === 'alta')
-                                        {{-- 12-18: RH autoriza el alta que solicitó el jefe --}}
+                                        {{-- RH autoriza el alta que solicitó el jefe --}}
                                         <button type="button" class="inc-btn-main is-ok" onclick="autorizarAltaInc({{ $caso['id'] }}, this)">{{ $paso['boton'] }}</button>
-                                    @else
-                                        <button type="button" class="inc-btn-main {{ $paso['boton'] === 'Ver' ? 'is-ver' : 'is-sec' }}" onclick="openIncCasoModal({{ $caso['id'] }})">{{ $paso['boton'] }}</button>
                                     @endif
-                                    {{-- Menú ⋯ con lo secundario (se posiciona con JS para que la tabla no lo corte).
-                                         Solo lo que el botón principal NO hace: si el botón ya abre el caso
-                                         (Ver / Extender / Registrar alta) no se repite "Ver caso" (decisión del usuario 12-17) --}}
-                                    @php
-                                        $botonAbreCaso = $paso['accion'] === 'caso';
-                                        $hayMenu = !$botonAbreCaso || $paso['puede_rechazar'];
-                                    @endphp
-                                    @if($hayMenu)
+                                    {{-- Menú ⋯: solo Rechazar (se posiciona con JS para que la tabla no lo corte) --}}
+                                    @if($paso['puede_rechazar'])
                                         <button type="button" class="inc-mas-btn" onclick="toggleIncMasMenu(this, event)" title="Más acciones">⋯</button>
                                         <div class="inc-mas-menu hidden">
-                                            @unless($botonAbreCaso)
-                                                <button type="button" onclick="cerrarIncMasMenus(); openIncCasoModal({{ $caso['id'] }})">📂 Ver caso y documentos</button>
-                                            @endunless
-                                            @if($paso['puede_rechazar'] && $paso['accion'] === 'alta')
+                                            @if($paso['accion'] === 'alta')
                                                 <button type="button" class="is-peligro" onclick="cerrarIncMasMenus(); rechazarAltaInc({{ $caso['id'] }})">✕ Rechazar alta</button>
-                                            @elseif($paso['puede_rechazar'])
+                                            @else
                                                 <button type="button" class="is-peligro" onclick="cerrarIncMasMenus(); openRejectIncModal({{ $paso['fila_id'] }})">✕ Rechazar {{ $caso['pendiente'] && $caso['pendiente']->Incapacidad_Origen_ID ? 'extensión' : 'solicitud' }}</button>
                                             @endif
                                         </div>
@@ -945,6 +937,7 @@
     #incapacidadesTable tr.inc-row-yo td { background: rgba(254, 243, 199, 0.35); }
 
     /* Botón principal (uno por fila) + menú ⋯ */
+    .inc-btn-main + .inc-btn-main { margin-left: 0.3rem; } /* Ver + acción lado a lado */
     .inc-btn-main { border: none; border-radius: 8px; padding: 0.38rem 0.8rem; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
     .inc-btn-main.is-ok { background: #10b981; color: #ffffff; }
     .inc-btn-main.is-ok:hover { background: #059669; }
