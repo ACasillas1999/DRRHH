@@ -550,15 +550,13 @@ class IncapacidadController extends Controller
         ]);
 
         $user = auth()->user();
-        $puedeGestionarNomina = $user && (
-            in_array($user->Rol, ['Admin', 'RH', 'Nominas'], true)
-            || $user->can('actions.incapacidades_aprobar')
-        );
+        // 12-18: solo quien tenga el permiso de nómina (antes rol fijo Admin/RH/Nominas o quien aprueba)
+        $puedeGestionarNomina = $user && $user->can('actions.nomina_visto');
 
         if (!$puedeGestionarNomina) {
             return response()->json([
                 'success' => false,
-                'error'   => 'Solo Admin, RH o Nóminas pueden actualizar el estatus en el sistema de nóminas.',
+                'error'   => 'No tienes permiso para marcar el visto de nóminas.',
             ], 403);
         }
 
@@ -752,7 +750,7 @@ class IncapacidadController extends Controller
                 // Nómina por periodo (12-17): la casilla se movió de la bandeja al modal del caso
                 'subido_nomina' => (bool) $inc->Subido_Nomina,
                 'nomina_info'   => $inc->Subido_Nomina
-                    ? 'Subida por ' . ($inc->Nomina_Nombre ?: 'Usuario') . ($inc->Nomina_Fecha ? ' · ' . $inc->Nomina_Fecha->format('d/m/Y H:i') : '')
+                    ? 'Vista por nóminas: ' . ($inc->Nomina_Nombre ?: 'Usuario') . ($inc->Nomina_Fecha ? ' · ' . $inc->Nomina_Fecha->format('d/m/Y H:i') : '')
                     : 'Pendiente de subir al sistema de nóminas',
             ];
         })->values();

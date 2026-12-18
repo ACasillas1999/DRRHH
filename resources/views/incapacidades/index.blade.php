@@ -261,7 +261,8 @@
                         $cuentaGrupo = $casos->countBy(fn ($c) => $c['paso']['grupo']);
                         $nMeToca = (int) ($cuentaGrupo['ME_TOCA'] ?? 0);
                         $nNominaPend = $casos->filter(fn ($c) => $c['nomina_pend'] > 0)->count();
-                        $puedeNominaBandeja = auth()->user()->can('actions.incapacidades_aprobar') || in_array(auth()->user()->Rol, ['Admin', 'RH', 'Nominas'], true);
+                        // 12-18: la pastilla la ven quien palomea (Nóminas) y quien aprueba (RH). El jefe no
+                        $puedeNominaBandeja = auth()->user()->can('actions.nomina_visto') || auth()->user()->can('actions.incapacidades_aprobar');
                     @endphp
                     <button type="button" class="inc-filter-pill inc-pill-yo {{ $nMeToca > 0 ? 'active' : '' }}" data-grupo="ME_TOCA" onclick="setIncGrupoFilter('ME_TOCA')" title="Casos donde tú tienes que hacer algo">
                         ⚡ Me toca <span class="inc-pill-n">{{ $nMeToca }}</span>
@@ -1432,9 +1433,9 @@
             if (wrap) {
                 wrap.classList.toggle('is-checked', subido);
                 const lbl = wrap.querySelector('.vac-nomina-label');
-                if (lbl) lbl.textContent = subido ? 'En Nómina' : 'Pend. Nómina';
+                if (lbl) lbl.textContent = subido ? 'Visto por nóminas' : 'Pendiente de nóminas';
                 wrap.title = subido
-                    ? `Subida a nóminas por ${payload.nomina_nombre || 'Usuario'}${payload.nomina_fecha ? ' · ' + payload.nomina_fecha : ''}`
+                    ? `Vista por nóminas: ${payload.nomina_nombre || 'Usuario'}${payload.nomina_fecha ? ' · ' + payload.nomina_fecha : ''}`
                     : 'Pendiente de subir al sistema de nóminas';
             }
             if (row) row.setAttribute('data-nomina', subido ? '1' : '0');
@@ -1543,11 +1544,10 @@
     @endphp
     const PUEDE_GESTIONAR_FASES_INC = @json(auth()->user()->can('actions.incapacidades_solicitar'));
     const PUEDE_FINALIZAR_INC = @json(auth()->user()->can('actions.incapacidades_aprobar')); // solo RH / Admin
-    @php
-        // Mismo permiso que IncapacidadController::toggleNomina (en @php porque @json se rompe con comas)
-        $puedeNominaJs = auth()->user()->can('actions.incapacidades_aprobar') || in_array(auth()->user()->Rol, ['Admin', 'RH', 'Nominas'], true);
-    @endphp
-    const PUEDE_NOMINA_INC = @json($puedeNominaJs);
+    // 12-18: PUEDE = palomea (mismo permiso que IncapacidadController::toggleNomina).
+    // VER = solo ve el estatus (RH). Sin ninguno (jefe) no se muestra nada de nómina
+    const PUEDE_NOMINA_INC = @json(auth()->user()->can('actions.nomina_visto'));
+    const VER_NOMINA_INC = @json(auth()->user()->can('actions.nomina_visto') || auth()->user()->can('actions.incapacidades_aprobar'));
     const DOCS_INICIO_INC = @json($docsInicioPorTipo);
     const ACCEPT_DOCS_INC = '.pdf,.jpg,.jpeg,.png,.doc,.docx';
     let casoIncActual = null; // última respuesta de /incapacidades/{id}/caso
@@ -1638,15 +1638,15 @@
 
     // Casilla "Subido a nómina" de un periodo aprobado (12-17: se movió de la bandeja al modal)
     function nominaHtmlInc(f) {
-        if (f.estatus !== 'APROBADO') return '';
+        if (f.estatus !== 'APROBADO' || !VER_NOMINA_INC) return '';
         if (!PUEDE_NOMINA_INC) {
-            return `<div class="caso-nomina"><span class="vac-nomina-static ${f.subido_nomina ? 'is-checked' : ''}" title="${escapeHtmlInc(f.nomina_info)}">${f.subido_nomina ? '✓ En Nómina' : '⏳ Pend. Nómina'}</span></div>`;
+            return `<div class="caso-nomina"><span class="vac-nomina-static ${f.subido_nomina ? 'is-checked' : ''}" title="${escapeHtmlInc(f.nomina_info)}">${f.subido_nomina ? '✓ Visto por nóminas' : '⏳ Pendiente de nóminas'}</span></div>`;
         }
         return `<div class="caso-nomina">
             <label class="vac-nomina-check ${f.subido_nomina ? 'is-checked' : ''}" id="inc-nomina-wrap-${f.id}" title="${escapeHtmlInc(f.nomina_info)}">
                 <input type="checkbox" ${f.subido_nomina ? 'checked' : ''} onchange="toggleIncNomina(${f.id}, this)">
                 <span class="vac-nomina-box"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.5 5 9 9.5 3.5"/></svg></span>
-                <span class="vac-nomina-label">${f.subido_nomina ? 'En Nómina' : 'Pend. Nómina'}</span>
+                <span class="vac-nomina-label">${f.subido_nomina ? 'Visto por nóminas' : 'Pendiente de nóminas'}</span>
             </label>
         </div>`;
     }

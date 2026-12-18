@@ -296,9 +296,11 @@
                     <button type="button" class="he-filter-pill" data-status="APROBADO" onclick="setHeStatusFilter('APROBADO')">
                         Aprobadas
                     </button>
-                    <button type="button" class="he-filter-pill" data-status="PEND_NOMINA" onclick="setHeStatusFilter('PEND_NOMINA')">
-                        Pend. Nómina ({{ $kpis['pendientes_nomina'] ?? 0 }})
-                    </button>
+                    @if(auth()->user()->can('actions.nomina_visto') || auth()->user()->can('actions.horas_extras_aprobar'))
+                        <button type="button" class="he-filter-pill" data-status="PEND_NOMINA" onclick="setHeStatusFilter('PEND_NOMINA')">
+                            Pend. Nómina ({{ $kpis['pendientes_nomina'] ?? 0 }})
+                        </button>
+                    @endif
                     <button type="button" class="he-filter-pill" data-status="RECHAZADO" onclick="setHeStatusFilter('RECHAZADO')">
                         Rechazadas
                     </button>
@@ -352,7 +354,9 @@
                                 $faltaVoBoJefe = ($est === 'PENDIENTE' && $jefeDirectoId !== null && $he->VoBo_Jefe_Fecha === null);
                                 $soySuJefe = ($jefeDirectoId !== null && (int) auth()->user()->ID === $jefeDirectoId);
                                 $puedeAprobarRh = auth()->user()->can('actions.horas_extras_aprobar');
-                                $puedeNomina = $puedeAprobarRh || in_array(auth()->user()->Rol, ['Admin', 'RH', 'Nominas'], true);
+                                // 12-18: palomea solo quien tiene el permiso de nómina; RH (aprueba) solo ve el estatus; el jefe nada
+                                $puedeNomina = auth()->user()->can('actions.nomina_visto');
+                                $verNomina = $puedeNomina || $puedeAprobarRh;
                                 $subidoNomina = (bool) ($he->Subido_Nomina ?? false);
 
                                 // Stepper 3 nodos
@@ -544,12 +548,14 @@
                                                 <span class="vac-nomina-box">
                                                     <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.5 5 9 9.5 3.5"/></svg>
                                                 </span>
-                                                <span class="vac-nomina-label">{{ $subidoNomina ? 'En Nómina' : 'Pend. Nómina' }}</span>
+                                                <span class="vac-nomina-label">{{ $subidoNomina ? 'Visto por nóminas' : 'Pendiente de nóminas' }}</span>
                                             </label>
-                                        @else
+                                        @elseif($verNomina)
                                             <span class="vac-nomina-static {{ $subidoNomina ? 'is-checked' : '' }}" title="{{ $nominaTip }}">
-                                                {{ $subidoNomina ? '✓ En Nómina' : '⏳ Pend. Nómina' }}
+                                                {{ $subidoNomina ? '✓ Visto por nóminas' : '⏳ Pendiente de nóminas' }}
                                             </span>
+                                        @else
+                                            <span style="color: var(--text-muted);">—</span>
                                         @endif
                                     @else
                                         <span style="color: var(--text-muted);">—</span>
@@ -1642,7 +1648,7 @@
             if (wrap) {
                 wrap.classList.toggle('is-checked', subido);
                 const lbl = wrap.querySelector('.vac-nomina-label');
-                if (lbl) lbl.textContent = subido ? 'En Nómina' : 'Pend. Nómina';
+                if (lbl) lbl.textContent = subido ? 'Visto por nóminas' : 'Pendiente de nóminas';
                 wrap.title = subido
                     ? `Subidas a nóminas por ${payload.nomina_nombre || 'Usuario'}${payload.nomina_fecha ? ' · ' + payload.nomina_fecha : ''}`
                     : 'Pendiente de subir al sistema de nóminas';
