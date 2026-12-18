@@ -127,44 +127,36 @@ class IncapacidadController extends Controller
             ->limit(500)
             ->get();
 
-        // Fases (12-17): resumen de cada caso para el stepper de fases de la bandeja (Inicio → Extensión → Alta).
-        // UNA sola consulta para todas las filas (no una por fila) para no hacer lenta la página.
-        $casoIds = $solicitudes->map(fn ($i) => (int) ($i->Incapacidad_Origen_ID ?: $i->ID))->unique()->values();
-        $casosResumen = $casoIds->isEmpty() ? collect() : Incapacidad::whereIn('ID', $casoIds)
-            ->orWhereIn('Incapacidad_Origen_ID', $casoIds)
-            ->get(['ID', 'Incapacidad_Origen_ID', 'Estatus', 'Fecha_Fin', 'Fecha_Alta'])
-            ->groupBy(fn ($i) => (int) ($i->Incapacidad_Origen_ID ?: $i->ID))
-            ->map(function ($filas) use ($hoyMx) {
-                $inicio = $filas->first(fn ($f) => !$f->Incapacidad_Origen_ID);
-                // Las extensiones rechazadas no cuentan (nunca existieron para el caso)
-                $exts = $filas->filter(fn ($f) => $f->Incapacidad_Origen_ID && $f->Estatus !== Incapacidad::ESTATUS_RECHAZADO);
-                $estatusInicio = $inicio?->Estatus ?: Incapacidad::ESTATUS_APROBADO;
-                $extPend = $exts->where('Estatus', Incapacidad::ESTATUS_PENDIENTE)->count();
-                $alta = $inicio?->Fecha_Alta?->format('d/m/Y');
-                $ultimoFin = $filas->where('Estatus', Incapacidad::ESTATUS_APROBADO)->max('Fecha_Fin');
+        // Bandeja rediseñada (opción A, 12-17): UNA fila por caso con su "siguiente paso"
+        $casos = $this->armarCasosBandeja($solicitudes, $hoyMx);
 
-                // Estado del alta (UNA sola regla para el stepper de fases y para el filtro de la bandeja):
-                // CON_ALTA = finalizado; SIN_REGISTRAR = sin alta, nada pendiente y el último periodo aprobado
-                // ya terminó (históricas u olvidos, decisión del usuario 12-17); ABIERTO = sigue en curso.
-                if ($estatusInicio === Incapacidad::ESTATUS_RECHAZADO) {
-                    $estadoAlta = 'RECHAZADO';
-                } elseif ($alta) {
-                    $estadoAlta = 'CON_ALTA';
-                } elseif ($estatusInicio === Incapacidad::ESTATUS_APROBADO && $extPend === 0
-                    && $ultimoFin !== null && substr((string) $ultimoFin, 0, 10) < $hoyMx) {
-                    $estadoAlta = 'SIN_REGISTRAR';
-                } else {
-                    $estadoAlta = 'ABIERTO';
-                }
-
-                return [
-                    'inicio'      => $estatusInicio,
-                    'ext_total'   => $exts->count(),
-                    'ext_pend'    => $extPend,
-                    'alta'        => $alta,
-                    'estado_alta' => $estadoAlta,
-                ];
-            });
+        // Excel: se sigue exportando UNA fila por periodo (inicio y cada extensión), como antes del rediseño.
+        // Se arma aquí (no leyendo la tabla) porque la tabla ahora muestra una fila por caso.
+        $exportFilas = $casos->flatMap(function (array $c) {
+            $inicio = $c['inicio'];
+            return $c['filas']->map(fn (Incapacidad $f) => [
+                'caso'        => $c['id'],
+                'emp'         => (int) $f->N_Empleado,
+                'nombre'      => $inicio->personal?->Nombre_Completo ?: 'Empleado #' . $f->N_Empleado,
+                'puesto'      => $inicio->personal?->laboral?->puesto?->Nombre_Puesto ?: '—',
+                'ubicacion'   => $inicio->personal?->laboral?->Fisica ?: '—',
+                'tipo'        => Incapacidad::etiquetaTipo($f->Descripcion) . ' (' . Incapacidad::codigoPrenomina($f->Descripcion) . ')',
+                'fase'        => $f->Incapacidad_Origen_ID ? 'Extensión' : 'Inicio',
+                'fi'          => Carbon::parse($f->Fecha_Inicio)->format('d/m/Y'),
+                'ff'          => Carbon::parse($f->Fecha_Fin)->format('d/m/Y'),
+                'dias'        => (int) $f->Total_Dias,
+                'solicitante' => $f->solicitanteUsuario?->Nombre ?: ($f->solicitanteUsuario?->Username ?: ($f->Solicitante ? 'Usuario #' . $f->Solicitante : 'Histórico')),
+                'estatus'     => strtoupper((string) ($f->Estatus ?: 'APROBADO')),
+                'vobo'        => $f->VoBo_Jefe_Nombre
+                    ? $f->VoBo_Jefe_Nombre . ($f->VoBo_Jefe_Fecha ? ' (' . $f->VoBo_Jefe_Fecha->format('d/m/Y H:i') . ')' : '')
+                    : ($inicio->personal?->laboral?->Jefe_Directo_ID ? 'Pendiente' : 'Sin Jefe (Directo a RH)'),
+                'rh'          => $f->Revisado_Nombre
+                    ? $f->Revisado_Nombre . ($f->Fecha_Revision ? ' (' . $f->Fecha_Revision->format('d/m/Y H:i') . ')' : '')
+                    : ($f->Estatus === Incapacidad::ESTATUS_APROBADO ? 'Histórico' : 'Pendiente'),
+                'nomina'      => $f->Subido_Nomina ? 'Sí' : ($f->Estatus === Incapacidad::ESTATUS_APROBADO ? 'Pendiente' : 'N/A'),
+                'alta'        => $inicio->Fecha_Alta ? $inicio->Fecha_Alta->format('d/m/Y') : '',
+            ]);
+        })->values();
 
         $baseKpi = fn () => Incapacidad::when(
             $empleadosPermitidos !== null,
@@ -193,7 +185,8 @@ class IncapacidadController extends Controller
             'subdepartamentosList',
             'puestosList',
             'solicitudes',
-            'casosResumen',
+            'casos',
+            'exportFilas',
             'kpis',
             'hoyMx',
             'anioActual',
@@ -756,6 +749,11 @@ class IncapacidadController extends Controller
                 'total_dias'   => (int) $inc->Total_Dias,
                 'motivo_rechazo' => $inc->Motivo_Rechazo ?: '',
                 'documentos'   => $docs,
+                // Nómina por periodo (12-17): la casilla se movió de la bandeja al modal del caso
+                'subido_nomina' => (bool) $inc->Subido_Nomina,
+                'nomina_info'   => $inc->Subido_Nomina
+                    ? 'Subida por ' . ($inc->Nomina_Nombre ?: 'Usuario') . ($inc->Nomina_Fecha ? ' · ' . $inc->Nomina_Fecha->format('d/m/Y H:i') : '')
+                    : 'Pendiente de subir al sistema de nóminas',
             ];
         })->values();
 
@@ -1155,6 +1153,184 @@ class IncapacidadController extends Controller
             'motivo_bloqueo'   => $motivo,
             'siguiente_inicio' => $siguienteInicio,
         ];
+    }
+
+    /**
+     * Bandeja "una fila por caso" (rediseño opción A, decisión del usuario 12-17).
+     *
+     * Junta las filas (inicio + extensiones) de cada caso y calcula, según QUIÉN está viendo:
+     *   - 'linea'  : los 3 cuadros de la línea de tiempo (Inicio → Extensión → Alta). El color dice la
+     *                aprobación de esa fase: ok (verde), rh (espera RH), jefe (espera VoBo), rech, no, gris.
+     *   - 'paso'   : el "siguiente paso" en palabras + el botón principal y el grupo del filtro
+     *                (ME_TOCA / EN_PROCESO / ACTIVA / CERRADA).
+     * Todo sale de UNA consulta (no una por caso) para no hacer lenta la página.
+     */
+    private function armarCasosBandeja(Collection $solicitudes, string $hoyMx): Collection
+    {
+        $casoIds = $solicitudes->map(fn ($i) => (int) ($i->Incapacidad_Origen_ID ?: $i->ID))->unique()->values();
+        if ($casoIds->isEmpty()) {
+            return collect();
+        }
+
+        $user = auth()->user();
+        $miId = (int) ($user?->ID ?? 0);
+        $puedeAprobarRh = (bool) $user?->can('actions.incapacidades_aprobar');
+        $puedeSolicitar = (bool) $user?->can('actions.incapacidades_solicitar');
+
+        // Todas las filas de esos casos, ordenadas por fecha, con lo que pinta la bandeja
+        $filasPorCaso = Incapacidad::with(['personal.laboral.puesto', 'personal.laboral.jefeDirecto', 'solicitanteUsuario'])
+            ->where(fn ($q) => $q->whereIn('ID', $casoIds)->orWhereIn('Incapacidad_Origen_ID', $casoIds))
+            ->orderBy('Fecha_Inicio')
+            ->orderBy('ID')
+            ->get()
+            ->groupBy(fn ($i) => (int) ($i->Incapacidad_Origen_ID ?: $i->ID));
+
+        // "17–21/12", "28/12–02/01" si cambia de mes, o "17/12" si es de 1 día
+        $periodo = function ($fi, $ff): string {
+            $a = Carbon::parse($fi);
+            $b = Carbon::parse($ff);
+            if ($a->isSameDay($b)) {
+                return $a->format('d/m'); // incapacidad de 1 día
+            }
+            return $a->format('m') === $b->format('m')
+                ? $a->format('d') . '–' . $b->format('d/m')
+                : $a->format('d/m') . '–' . $b->format('d/m');
+        };
+
+        return $casoIds->map(function (int $casoId) use ($filasPorCaso, $hoyMx, $user, $miId, $puedeAprobarRh, $puedeSolicitar, $periodo) {
+            $filas = $filasPorCaso->get($casoId, collect());
+            if ($filas->isEmpty()) {
+                return null;
+            }
+
+            // Si el legacy borró el inicio, la primera fila que quede hace de "inicio"
+            $inicio = $filas->first(fn ($f) => (int) $f->ID === $casoId) ?? $filas->first();
+            $exts = $filas->filter(fn ($f) => $f->Incapacidad_Origen_ID && $f->Estatus !== Incapacidad::ESTATUS_RECHAZADO)->values();
+            $pendiente = $filas->first(fn ($f) => $f->Estatus === Incapacidad::ESTATUS_PENDIENTE);
+            $aprobadas = $filas->where('Estatus', Incapacidad::ESTATUS_APROBADO);
+            $ultimoFin = $aprobadas->max('Fecha_Fin') ? substr((string) $aprobadas->max('Fecha_Fin'), 0, 10) : null;
+
+            $laboral = $inicio->personal?->laboral;
+            $jefeId = $laboral?->Jefe_Directo_ID ? (int) $laboral->Jefe_Directo_ID : null;
+            $jefeNombre = $laboral?->jefeDirecto?->Nombre ?: 'el jefe directo';
+            // Candado por tipo de pago: si no puede gestionar a este empleado, nunca "le toca"
+            $puedeTipoPago = $user && $user->avisoParaTipoPago($laboral?->Tipo_Pago) === null;
+
+            // Estado del alta (decisión 12-17): CON_ALTA / SIN_REGISTRAR (terminó sin alta) / ABIERTO / RECHAZADO
+            $inicioRechazado = $inicio->Estatus === Incapacidad::ESTATUS_RECHAZADO;
+            if ($inicioRechazado) {
+                $estadoAlta = 'RECHAZADO';
+            } elseif ($inicio->Fecha_Alta) {
+                $estadoAlta = 'CON_ALTA';
+            } elseif (!$pendiente && $ultimoFin !== null && $ultimoFin < $hoyMx) {
+                $estadoAlta = 'SIN_REGISTRAR';
+            } else {
+                $estadoAlta = 'ABIERTO';
+            }
+
+            // Color de una fila según su aprobación
+            $claseFila = function (Incapacidad $f) use ($jefeId): string {
+                if ($f->Estatus === Incapacidad::ESTATUS_APROBADO) {
+                    return 'ok';
+                }
+                if ($f->Estatus === Incapacidad::ESTATUS_RECHAZADO) {
+                    return 'rech';
+                }
+                return ($jefeId !== null && $f->VoBo_Jefe_Fecha === null) ? 'jefe' : 'rh';
+            };
+
+            // ---- Línea de tiempo (siempre 3 cuadros) ----
+            $nodoInicio = ['titulo' => 'Inicio', 'clase' => $claseFila($inicio), 'sub' => $periodo($inicio->Fecha_Inicio, $inicio->Fecha_Fin)];
+
+            if ($inicioRechazado) {
+                $nodoExt = ['titulo' => 'Extensión', 'clase' => 'no', 'sub' => '—'];
+            } elseif ($exts->isEmpty()) {
+                $nodoExt = ['titulo' => 'Extensión', 'clase' => 'no', 'sub' => $estadoAlta === 'ABIERTO' ? 'Si se requiere' : 'No tuvo'];
+            } else {
+                $ultimaExt = $exts->last();
+                $nodoExt = [
+                    'titulo' => $exts->count() > 1 ? 'Extensiones (' . $exts->count() . ')' : 'Extensión',
+                    // Si hay una extensión pendiente manda su color; si no, la última
+                    'clase'  => $claseFila($pendiente && $pendiente->Incapacidad_Origen_ID ? $pendiente : $ultimaExt),
+                    'sub'    => $exts->count() > 1
+                        ? 'hasta ' . Carbon::parse($ultimaExt->Fecha_Fin)->format('d/m')
+                        : $periodo($ultimaExt->Fecha_Inicio, $ultimaExt->Fecha_Fin),
+                ];
+            }
+
+            $nodoAlta = match ($estadoAlta) {
+                'CON_ALTA'      => ['titulo' => 'Alta', 'clase' => 'ok', 'sub' => $inicio->Fecha_Alta->format('d/m')],
+                'SIN_REGISTRAR' => ['titulo' => 'Alta', 'clase' => 'gris', 'sub' => 'Sin registrar'],
+                'RECHAZADO'     => ['titulo' => 'Alta', 'clase' => 'no', 'sub' => '—'],
+                default         => ['titulo' => 'Alta', 'clase' => 'no', 'sub' => 'Pendiente'],
+            };
+
+            // ---- Siguiente paso (depende de quién ve) ----
+            $paso = ['accion' => 'caso', 'boton' => 'Ver', 'fila_id' => $inicio->ID, 'puede_rechazar' => false];
+            if ($pendiente) {
+                $fase = $pendiente->Incapacidad_Origen_ID ? 'extensión' : 'inicio';
+                $faltaVobo = $jefeId !== null && $pendiente->VoBo_Jefe_Fecha === null;
+                $solicito = $pendiente->solicitanteUsuario?->Nombre ?: ($pendiente->solicitanteUsuario?->Username ?: 'Usuario #' . $pendiente->Solicitante);
+                $sub = 'Solicitó ' . $solicito . ($pendiente->Fecha_Solicitud ? ' · ' . $pendiente->Fecha_Solicitud->format('d/m H:i') : '');
+                $paso['fila_id'] = $pendiente->ID;
+                // Rechazar (va en el menú ⋯): el jefe mientras falta su VoBo, o RH / Admin
+                $paso['puede_rechazar'] = $puedeTipoPago && (($faltaVobo && $miId === $jefeId) || $puedeAprobarRh);
+
+                if ($faltaVobo && $miId === $jefeId && $puedeTipoPago) {
+                    $paso += ['grupo' => 'ME_TOCA', 'clase' => 'yo', 'texto' => "Te toca: dar VoBo al {$fase}", 'sub' => $sub];
+                    $paso['accion'] = 'vobo';
+                    $paso['boton'] = '✓ Dar VoBo';
+                } elseif ($faltaVobo) {
+                    $paso += ['grupo' => 'EN_PROCESO', 'clase' => 'esp', 'texto' => "Espera VoBo de {$jefeNombre}", 'sub' => $sub];
+                } elseif ($puedeAprobarRh && $puedeTipoPago) {
+                    $paso += ['grupo' => 'ME_TOCA', 'clase' => 'yo', 'texto' => "Te toca: aprobar {$fase}", 'sub' => $sub];
+                    $paso['accion'] = 'aprobar';
+                    $paso['boton'] = '✓ Aprobar';
+                } else {
+                    $paso += ['grupo' => 'EN_PROCESO', 'clase' => 'esp', 'texto' => 'Espera aprobación de RH', 'sub' => $sub];
+                }
+            } elseif ($inicioRechazado) {
+                $paso += ['grupo' => 'CERRADA', 'clase' => 'rech', 'texto' => 'Rechazada',
+                    'sub' => $inicio->Motivo_Rechazo ?: ($inicio->Revisado_Nombre ? 'Por ' . $inicio->Revisado_Nombre : '')];
+            } elseif ($estadoAlta === 'CON_ALTA') {
+                $paso += ['grupo' => 'CERRADA', 'clase' => 'fin', 'texto' => 'Cerrado · alta ' . $inicio->Fecha_Alta->format('d/m/Y'),
+                    'sub' => (int) $aprobadas->sum('Total_Dias') . ' día(s) en total'];
+            } elseif ($estadoAlta === 'SIN_REGISTRAR') {
+                $paso += ['grupo' => 'CERRADA', 'clase' => 'sinreg', 'texto' => 'Terminó sin alta registrada',
+                    'sub' => 'Último día: ' . Carbon::parse($ultimoFin)->format('d/m/Y')];
+                if ($puedeAprobarRh && $puedeTipoPago) {
+                    $paso['boton'] = 'Registrar alta';
+                }
+            } else {
+                $paso += ['grupo' => 'ACTIVA', 'clase' => 'act',
+                    'texto' => $ultimoFin ? 'Incapacitado hasta ' . Carbon::parse($ultimoFin)->format('d/m/Y') : 'En curso',
+                    'sub' => 'Al terminar: extender o registrar alta'];
+                if ($puedeSolicitar && $puedeTipoPago) {
+                    $paso['boton'] = 'Extender / Alta';
+                }
+            }
+
+            $orden = ['ME_TOCA' => 0, 'EN_PROCESO' => 1, 'ACTIVA' => 2, 'CERRADA' => 3][$paso['grupo']];
+
+            return [
+                'id'           => $casoId,
+                'inicio'       => $inicio,
+                'filas'        => $filas,
+                'pendiente'    => $pendiente,
+                'estado_alta'  => $estadoAlta,
+                'linea'        => [$nodoInicio, $nodoExt, $nodoAlta],
+                'paso'         => $paso,
+                'en_curso_hoy' => $aprobadas->contains(fn ($f) => $hoyMx >= substr((string) $f->Fecha_Inicio, 0, 10) && $hoyMx <= substr((string) $f->Fecha_Fin, 0, 10)),
+                'total_dias'   => (int) $aprobadas->sum('Total_Dias'),
+                // Periodos aprobados que faltan de subir a nómina (filtro "Pend. nómina")
+                'nomina_pend'  => $aprobadas->filter(fn ($f) => !$f->Subido_Nomina)->count(),
+                'orden'        => $orden,
+                'reciente'     => (int) $filas->max('ID'),
+            ];
+        })
+            ->filter()
+            ->sortBy([['orden', 'asc'], ['reciente', 'desc']])
+            ->values();
     }
 
     /** Guarda el archivo en la carpeta del legacy (RH/Incapacidades) y regresa la ruta relativa */
