@@ -224,6 +224,21 @@
                                     <div style="font-size: 0.74rem; color: var(--text-muted);">
                                         {{ $emp['departamento'] }}{{ $emp['subdepartamento'] && $emp['subdepartamento'] !== '—' ? ' · ' . $emp['subdepartamento'] : '' }}
                                     </div>
+                                    <div style="margin-top: 0.2rem;">
+                                        @if($emp['es_tarifa_personalizada'])
+                                            <span class="he-tarifa-emp-pill is-custom" title="Tarifa personalizada para este empleado (reemplaza la del puesto{{ $emp['costo_hora_puesto'] ? ': $' . number_format($emp['costo_hora_puesto'], 2) . '/hr' : '' }})">
+                                                ${{ number_format($emp['costo_hora_extra'], 2) }}/hr · Personalizada
+                                            </span>
+                                        @elseif($emp['costo_hora_extra'] !== null)
+                                            <span class="he-tarifa-emp-pill" title="Tarifa definida por su puesto">
+                                                ${{ number_format($emp['costo_hora_extra'], 2) }}/hr · Puesto
+                                            </span>
+                                        @else
+                                            <span class="he-tarifa-emp-pill is-none" title="Sin tarifa configurada en Puestos ni personalizada">
+                                                Sin tarifa
+                                            </span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td style="white-space: nowrap; font-weight: 600;">{{ $emp['sucursal'] }}</td>
                                 <td style="white-space: nowrap;">
@@ -238,13 +253,22 @@
                                     ${{ number_format($emp['importe_mes'], 2) }}
                                 </td>
                                 <td style="white-space: nowrap;">
-                                    @can('actions.horas_extras_solicitar')
-                                        <button type="button" class="btn-solicitar-row" onclick="event.stopPropagation(); openNewHeModal({{ $emp['n_empleado'] }})">
-                                            + Registrar
-                                        </button>
-                                    @else
-                                        <span style="color: var(--text-muted);">—</span>
-                                    @endcan
+                                    <div class="he-row-actions">
+                                        @can('actions.horas_extras_solicitar')
+                                            <button type="button" class="btn-solicitar-row" onclick="event.stopPropagation(); openNewHeModal({{ $emp['n_empleado'] }})">
+                                                + Registrar
+                                            </button>
+                                        @endcan
+                                        @can('actions.horas_extras_tarifa_empleado')
+                                            <button type="button" class="btn-tarifa-he-row" onclick="event.stopPropagation(); openTarifaEmpHeModal({{ $emp['n_empleado'] }})" title="Definir tarifa de hora extra específica para este empleado">
+                                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+                                                Tarifa
+                                            </button>
+                                        @endcan
+                                        @if(!auth()->user()->can('actions.horas_extras_solicitar') && !auth()->user()->can('actions.horas_extras_tarifa_empleado'))
+                                            <span style="color: var(--text-muted);">—</span>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty
@@ -563,7 +587,7 @@
             <div class="form-group-modal">
                 <label for="nhe-emp-filter">Buscar y Seleccionar Empleado:</label>
                 <input type="text" id="nhe-emp-filter" class="form-control-modal" placeholder="Escribe # EMP o nombre para filtrar..." oninput="filterHeEmpDropdown()">
-                <select id="nhe-emp-select" data-tipo-pago-check class="form-control-modal" style="margin-top: 0.35rem;">
+                <select id="nhe-emp-select" data-tipo-pago-check class="form-control-modal" style="margin-top: 0.35rem;" onchange="recalcHeImporte()">
                     <option value="">-- Selecciona un empleado --</option>
                     @foreach($empleadosActivos as $emp)
                         <option value="{{ $emp['n_empleado'] }}" data-tipo-pago="{{ $emp['tipo_pago'] }}">
@@ -573,7 +597,7 @@
                 </select>
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
                 <div class="form-group-modal">
                     <label for="nhe-fecha">Fecha:</label>
                     <input type="date" id="nhe-fecha" class="form-control-modal">
@@ -582,15 +606,20 @@
                     <label for="nhe-horas">Horas:</label>
                     <input type="number" id="nhe-horas" class="form-control-modal" min="0.5" max="24" step="0.5" value="2" oninput="recalcHeImporte()">
                 </div>
-                <div class="form-group-modal">
-                    <label for="nhe-costo">Costo / Hora ($):</label>
-                    <input type="number" id="nhe-costo" class="form-control-modal" min="0" max="10000" step="0.5" value="50" oninput="recalcHeImporte()">
-                </div>
             </div>
 
-            <div class="he-importe-preview">
-                <span>Importe estimado a pagar:</span>
-                <strong id="nhe-importe-total">$100.00</strong>
+            <div class="he-importe-preview" id="nhe-tarifa-box" style="flex-direction: column; align-items: stretch; gap: 0.35rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: var(--text-muted);">
+                    <span id="nhe-puesto-label">Puesto: selecciona un empleado</span>
+                    <span id="nhe-tarifa-label" style="font-weight: 700;">—</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+                    <span id="nhe-origen-label">Importe estimado a pagar:</span>
+                    <strong id="nhe-importe-total">$0.00</strong>
+                </div>
+                <div id="nhe-sin-tarifa-warn" class="hidden" style="font-size: 0.75rem; color: #b91c1c; font-weight: 600; margin-top: 0.15rem;">
+                    Este puesto no tiene tarifa de hora extra configurada. Pide a RH/Admin definirla en el módulo de Puestos.
+                </div>
             </div>
 
             <div class="form-group-modal">
@@ -600,9 +629,57 @@
         </div>
         <div class="modal-footer">
             <button type="button" class="btn-secondary" onclick="closeNewHeModal()">Cancelar</button>
-            <button type="button" class="btn-primary-action" onclick="submitNewHe(this)">
+            <button type="button" id="nhe-submit-btn" class="btn-primary-action" onclick="submitNewHe(this)">
                 Enviar Solicitud
             </button>
+        </div>
+    </div>
+</div>
+@endcan
+
+@can('actions.horas_extras_tarifa_empleado')
+<!-- MODAL: TARIFA PERSONALIZADA DE HORA EXTRA POR EMPLEADO -->
+<div id="tarifaEmpHeModal" class="modal-overlay hidden" onclick="if (event.target === this) closeTarifaEmpHeModal()">
+    <div class="modal-content card animate-fade-in" style="max-width: 480px;">
+        <div class="modal-header">
+            <h4 style="display: inline-flex; align-items: center; gap: 0.45rem;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+                Tarifa de Hora Extra por Empleado
+            </h4>
+            <button type="button" class="btn-close-modal" onclick="closeTarifaEmpHeModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="tehe-emp-id">
+            <div style="background: var(--bg-page); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem 0.9rem;">
+                <div id="tehe-emp-nombre" style="font-weight: 700; font-size: 0.92rem; color: var(--text-main);">—</div>
+                <div id="tehe-emp-puesto" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem;">—</div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.55rem; padding-top: 0.5rem; border-top: 1px dashed var(--border-color); font-size: 0.78rem;">
+                    <span style="color: var(--text-muted);">Tarifa actual del puesto:</span>
+                    <strong id="tehe-tarifa-puesto">—</strong>
+                </div>
+            </div>
+
+            <div class="form-group-modal">
+                <label for="tehe-costo-input">Tarifa personalizada para este empleado ($ MXN / hora):</label>
+                <input type="number" id="tehe-costo-input" class="form-control-modal" min="0" max="10000" step="0.01" placeholder="Ej. 85.00 (deja vacío para usar la del puesto)">
+                <small style="font-size: 0.73rem; color: var(--text-muted);">
+                    Si defines un monto aquí, se usará en lugar de la tarifa del puesto al registrar horas extras de este empleado.
+                </small>
+            </div>
+
+            <div class="form-group-modal">
+                <label for="tehe-motivo-input">Motivo / Observación (opcional):</label>
+                <input type="text" id="tehe-motivo-input" class="form-control-modal" maxlength="300" placeholder="Ej. Acuerdo salarial especial, certificación técnica...">
+            </div>
+        </div>
+        <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+            <button type="button" id="tehe-btn-quitar" class="btn-secondary hidden" onclick="quitarTarifaEmpHe()" style="color: #b91c1c; border-color: rgba(220, 38, 38, 0.35);">
+                Usar tarifa del puesto
+            </button>
+            <div style="display: flex; gap: 0.5rem; margin-left: auto;">
+                <button type="button" class="btn-secondary" onclick="closeTarifaEmpHeModal()">Cancelar</button>
+                <button type="button" class="btn-primary-action" onclick="guardarTarifaEmpHe(this)">Guardar Tarifa</button>
+            </div>
         </div>
     </div>
 </div>
@@ -869,11 +946,60 @@
     }
     .btn-excel-export:hover { background-color: #15803d; }
 
+    .he-row-actions {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.35rem;
+        width: 98px;
+    }
+
+    .btn-solicitar-row,
+    .btn-tarifa-he-row {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.28rem;
+        width: 100%;
+        height: 28px;
+        padding: 0 0.65rem;
+        border-radius: 7px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        cursor: pointer;
+        box-sizing: border-box;
+        line-height: 1;
+    }
+
     .btn-solicitar-row {
         background-color: rgba(2, 132, 199, 0.1); color: #0284c7; border: 1px solid rgba(2, 132, 199, 0.28);
-        border-radius: 7px; padding: 0.35rem 0.75rem; font-size: 0.76rem; font-weight: 600; cursor: pointer;
     }
     .btn-solicitar-row:hover { background-color: #0284c7; color: #ffffff; }
+
+    .btn-tarifa-he-row {
+        background-color: rgba(13, 148, 136, 0.1); color: #0f766e; border: 1px solid rgba(13, 148, 136, 0.28);
+    }
+    .btn-tarifa-he-row:hover { background-color: #0f766e; color: #ffffff; }
+    [data-theme="dark"] .btn-tarifa-he-row { background-color: rgba(20, 184, 166, 0.18); color: #5eead4; border-color: rgba(45, 212, 191, 0.35); }
+    [data-theme="dark"] .btn-tarifa-he-row:hover { background-color: #0f766e; color: #ffffff; }
+
+    .he-tarifa-emp-pill {
+        display: inline-flex; align-items: center; padding: 0.12rem 0.45rem; border-radius: 9999px;
+        font-size: 0.66rem; font-weight: 600; background-color: var(--bg-page); color: var(--text-muted);
+        border: 1px solid var(--border-color);
+    }
+    .he-tarifa-emp-pill.is-custom {
+        background-color: rgba(13, 148, 136, 0.14); color: #0f766e; border-color: rgba(13, 148, 136, 0.35); font-weight: 700;
+    }
+    [data-theme="dark"] .he-tarifa-emp-pill.is-custom {
+        background-color: rgba(20, 184, 166, 0.22); color: #5eead4; border-color: rgba(45, 212, 191, 0.4);
+    }
+    .he-tarifa-emp-pill.is-none {
+        background-color: rgba(220, 38, 38, 0.08); color: #b91c1c; border-color: rgba(220, 38, 38, 0.25);
+    }
+    [data-theme="dark"] .he-tarifa-emp-pill.is-none {
+        background-color: rgba(239, 68, 68, 0.18); color: #fca5a5;
+    }
 
     /* Stepper horizontal minimalista (idéntico a Vacaciones e Incapacidades) */
     .vac-stepper-cell { min-width: 265px; }
@@ -1176,7 +1302,6 @@
         document.getElementById('nhe-emp-select').value = preselectEmp ? String(preselectEmp) : '';
         document.getElementById('nhe-fecha').value = @json($hoyMx);
         document.getElementById('nhe-horas').value = '2';
-        document.getElementById('nhe-costo').value = '50';
         document.getElementById('nhe-motivo').value = '';
         recalcHeImporte();
         document.getElementById('newHeModal').classList.remove('hidden');
@@ -1203,20 +1328,132 @@
             }
         });
         if (cur && Array.from(select.options).some(o => o.value === cur)) select.value = cur;
+        recalcHeImporte();
     }
 
     function recalcHeImporte() {
+        const nEmp = document.getElementById('nhe-emp-select')?.value || '';
+        const emp = nEmp ? EMPLEADOS_HE_MAP[String(nEmp)] : null;
         const hrs = parseFloat(document.getElementById('nhe-horas')?.value || '0') || 0;
-        const costo = parseFloat(document.getElementById('nhe-costo')?.value || '0') || 0;
-        const el = document.getElementById('nhe-importe-total');
-        if (el) el.textContent = formatMoneyHe(hrs * costo);
+        const puestoEl = document.getElementById('nhe-puesto-label');
+        const tarifaEl = document.getElementById('nhe-tarifa-label');
+        const totalEl = document.getElementById('nhe-importe-total');
+        const warnEl = document.getElementById('nhe-sin-tarifa-warn');
+        const submitBtn = document.getElementById('nhe-submit-btn');
+
+        if (!emp) {
+            if (puestoEl) puestoEl.textContent = 'Puesto: selecciona un empleado';
+            if (tarifaEl) tarifaEl.textContent = '—';
+            if (totalEl) totalEl.textContent = formatMoneyHe(0);
+            if (warnEl) warnEl.classList.add('hidden');
+            if (submitBtn) submitBtn.disabled = false;
+            return;
+        }
+
+        const costo = emp.costo_hora_extra !== null && emp.costo_hora_extra !== undefined ? parseFloat(emp.costo_hora_extra) : null;
+        const origenEl = document.getElementById('nhe-origen-label');
+        if (puestoEl) {
+            puestoEl.textContent = emp.es_tarifa_personalizada
+                ? `Tarifa personalizada · ${emp.puesto || '—'}`
+                : `Puesto: ${emp.puesto || '—'}`;
+        }
+
+        if (costo === null || isNaN(costo) || costo <= 0) {
+            if (tarifaEl) tarifaEl.textContent = 'Sin tarifa';
+            if (origenEl) origenEl.textContent = 'Importe estimado a pagar:';
+            if (totalEl) totalEl.textContent = '—';
+            if (warnEl) warnEl.classList.remove('hidden');
+            if (submitBtn) submitBtn.disabled = true;
+        } else {
+            if (tarifaEl) tarifaEl.textContent = `${formatMoneyHe(costo)} / hr`;
+            if (origenEl) {
+                origenEl.textContent = emp.es_tarifa_personalizada
+                    ? 'Importe estimado (tarifa personalizada del empleado):'
+                    : 'Importe estimado a pagar (según puesto):';
+            }
+            if (totalEl) totalEl.textContent = formatMoneyHe(hrs * costo);
+            if (warnEl) warnEl.classList.add('hidden');
+            if (submitBtn) submitBtn.disabled = false;
+        }
+    }
+
+    function openTarifaEmpHeModal(nEmp) {
+        const emp = EMPLEADOS_HE_MAP[String(nEmp)];
+        if (!emp) return;
+        document.getElementById('tehe-emp-id').value = String(nEmp);
+        document.getElementById('tehe-emp-nombre').textContent = `#${emp.n_empleado} — ${emp.nombre}`;
+        document.getElementById('tehe-emp-puesto').textContent = `${emp.puesto || '—'} · ${emp.sucursal || '—'}`;
+        document.getElementById('tehe-tarifa-puesto').textContent = emp.costo_hora_puesto
+            ? `${formatMoneyHe(emp.costo_hora_puesto)} / hr`
+            : 'Sin tarifa en Puestos';
+        document.getElementById('tehe-costo-input').value = emp.costo_hora_empleado ? String(emp.costo_hora_empleado) : '';
+        document.getElementById('tehe-motivo-input').value = '';
+        const btnQuitar = document.getElementById('tehe-btn-quitar');
+        if (btnQuitar) btnQuitar.classList.toggle('hidden', !emp.es_tarifa_personalizada);
+        document.getElementById('tarifaEmpHeModal')?.classList.remove('hidden');
+    }
+
+    function closeTarifaEmpHeModal() {
+        document.getElementById('tarifaEmpHeModal')?.classList.add('hidden');
+    }
+
+    async function quitarTarifaEmpHe() {
+        document.getElementById('tehe-costo-input').value = '';
+        const btn = document.querySelector('#tarifaEmpHeModal .btn-primary-action');
+        await guardarTarifaEmpHe(btn, true);
+    }
+
+    async function guardarTarifaEmpHe(btnEl, quitar = false) {
+        const nEmp = document.getElementById('tehe-emp-id').value;
+        const emp = EMPLEADOS_HE_MAP[String(nEmp)];
+        const rawVal = document.getElementById('tehe-costo-input').value.trim();
+        const motivo = document.getElementById('tehe-motivo-input').value.trim();
+        const costoVal = (!quitar && rawVal !== '') ? parseFloat(rawVal) : null;
+
+        if (!quitar && rawVal !== '' && (isNaN(costoVal) || costoVal <= 0)) {
+            Swal.fire({ icon: 'warning', title: 'Monto inválido', text: 'Ingresa una tarifa mayor a 0 o deja vacío para usar la del puesto.', confirmButtonText: 'Entendido' });
+            return;
+        }
+
+        const confirmRes = await Swal.fire({
+            icon: 'question',
+            title: costoVal !== null ? '¿Guardar tarifa personalizada?' : '¿Restaurar tarifa del puesto?',
+            html: costoVal !== null
+                ? `Se asignará <strong>${formatMoneyHe(costoVal)} / hr</strong> como tarifa de hora extra para <strong>${emp?.nombre || '#' + nEmp}</strong> (en lugar de la tarifa de su puesto).`
+                : `Se quitará la tarifa personalizada de <strong>${emp?.nombre || '#' + nEmp}</strong> y volverá a usar la tarifa definida en su puesto.`,
+            showCancelButton: true,
+            confirmButtonText: 'Sí, confirmar',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#0f766e',
+            cancelButtonColor: '#64748b',
+        });
+        if (!confirmRes.isConfirmed) return;
+
+        if (btnEl) btnEl.disabled = true;
+        try {
+            const resp = await fetch(`/horas-extras/empleado/${nEmp}/tarifa`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({ costo_hora_extra: costoVal, motivo })
+            });
+            const payload = await resp.json().catch(() => ({}));
+            if (!resp.ok || !payload.success) {
+                throw new Error(payload.error || 'No se pudo actualizar la tarifa.');
+            }
+            closeTarifaEmpHeModal();
+            await Swal.fire({ icon: 'success', title: 'Tarifa actualizada', text: payload.message, confirmButtonText: 'Aceptar' });
+            window.location.reload();
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message, confirmButtonText: 'Entendido' });
+        } finally {
+            if (btnEl) btnEl.disabled = false;
+        }
     }
 
     async function submitNewHe(btnEl) {
         const nEmp = document.getElementById('nhe-emp-select').value;
         const fecha = document.getElementById('nhe-fecha').value;
         const horas = parseFloat(document.getElementById('nhe-horas').value || '0');
-        const costo = parseFloat(document.getElementById('nhe-costo').value || '0');
         const motivo = document.getElementById('nhe-motivo').value.trim();
 
         if (!nEmp) {
@@ -1227,16 +1464,22 @@
         if (detenerPorTipoPago(document.getElementById('nhe-emp-select').selectedOptions[0]?.dataset.tipoPago)) {
             return;
         }
+        const empObj = EMPLEADOS_HE_MAP[String(nEmp)];
+        if (!empObj || !empObj.costo_hora_extra || parseFloat(empObj.costo_hora_extra) <= 0) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Puesto sin tarifa',
+                text: `El puesto "${empObj?.puesto || 'del empleado'}" no tiene configurada una tarifa de hora extra en el módulo de Puestos.`,
+                confirmButtonText: 'Entendido'
+            });
+            return;
+        }
         if (!fecha) {
             Swal.fire({ icon: 'warning', title: 'Falta fecha', text: 'Selecciona la fecha en que se laboraron las horas extras.', confirmButtonText: 'Entendido' });
             return;
         }
         if (!horas || horas < 0.5 || horas > 24) {
             Swal.fire({ icon: 'warning', title: 'Horas inválidas', text: 'Ingresa una cantidad entre 0.5 y 24 horas.', confirmButtonText: 'Entendido' });
-            return;
-        }
-        if (isNaN(costo) || costo < 0) {
-            Swal.fire({ icon: 'warning', title: 'Costo inválido', text: 'Ingresa un costo por hora válido.', confirmButtonText: 'Entendido' });
             return;
         }
         if (motivo.length < 4) {
@@ -1252,7 +1495,7 @@
             const resp = await fetch(`{{ route('horas-extras.store') }}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
-                body: JSON.stringify({ n_empleado: nEmp, fecha, horas, costo_hora: costo, motivo })
+                body: JSON.stringify({ n_empleado: nEmp, fecha, horas, motivo })
             });
             const payload = await resp.json().catch(() => ({}));
             if (!resp.ok || !payload.success) {

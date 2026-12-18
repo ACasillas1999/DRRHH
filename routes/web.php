@@ -234,6 +234,11 @@ Route::middleware('auth')->group(function () {
         Route::post('/horas-extras/{id}/aprobar', [HoraExtraController::class, 'aprobar'])->name('horas-extras.aprobar');
     });
 
+    Route::middleware('can:actions.horas_extras_tarifa_empleado')->group(function () {
+        Route::post('/horas-extras/empleado/{n_empleado}/tarifa', [HoraExtraController::class, 'actualizarTarifaEmpleado'])
+            ->whereNumber('n_empleado')->name('horas-extras.tarifaEmpleado');
+    });
+
     Route::middleware('can:modules.prenomina')->group(function () {
         Route::get('/prenomina', [PrenominaController::class, 'index'])->name('prenomina.index');
         Route::get('/prenomina/eventos', [PrenominaController::class, 'eventos'])->name('prenomina.eventos');

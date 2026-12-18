@@ -600,6 +600,31 @@
     .errores { background-color: rgba(220, 38, 38, 0.1); border: 1px solid var(--baja); color: var(--baja); border-radius: 12px; padding: 1rem 1.25rem; font-size: 0.85rem; }
     .errores ul { margin-left: 1.25rem; margin-top: 0.35rem; }
 
+    .puesto-tarifa-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        align-self: flex-start;
+        padding: 0.16rem 0.55rem;
+        border-radius: 9999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        background-color: rgba(13, 148, 136, 0.12);
+        color: #0f766e;
+        border: 1px solid rgba(13, 148, 136, 0.25);
+    }
+    .puesto-tarifa-pill.sin-tarifa {
+        background-color: var(--bg-page);
+        color: var(--text-muted);
+        border-color: var(--border-color);
+        font-weight: 600;
+    }
+    [data-theme="dark"] .puesto-tarifa-pill:not(.sin-tarifa) {
+        background-color: rgba(20, 184, 166, 0.2);
+        color: #5eead4;
+        border-color: rgba(45, 212, 191, 0.35);
+    }
+
 </style>
 @endpush
 
@@ -676,6 +701,16 @@
                             @foreach($puestosList as $p)
                                 <div class="item-puesto hidden" data-sub="{{ $s }}">
                                     <span class="item-puesto-nombre">{{ $p->Nombre_Puesto }}</span>
+                                    @if($p->Costo_Hora_Extra !== null && (float) $p->Costo_Hora_Extra > 0)
+                                        <span class="puesto-tarifa-pill" title="Tarifa configurada para pago de horas extras">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                                            Hora extra: ${{ number_format((float) $p->Costo_Hora_Extra, 2) }} / hr
+                                        </span>
+                                    @else
+                                        <span class="puesto-tarifa-pill sin-tarifa" title="Edita el puesto para definir la tarifa de hora extra">
+                                            Hora extra: Sin tarifa
+                                        </span>
+                                    @endif
                                     @php
                                         // Cada renglón no vacío de la descripción es una función (igual que el legacy)
                                         $funciones = array_values(array_filter(
@@ -703,7 +738,8 @@
                                         <button type="button" class="ver-link" onclick="abrirModalPuesto(this)"
                                             data-url="{{ route('puestos.update', $p->ID) }}" data-id="{{ $p->ID }}"
                                             data-nombre="{{ $p->Nombre_Puesto }}" data-departamento="{{ $p->Departamento }}"
-                                            data-subdepartamento="{{ $p->SubDepartamento }}" data-descripcion="{{ $p->Descripcion }}">Editar</button>
+                                            data-subdepartamento="{{ $p->SubDepartamento }}" data-descripcion="{{ $p->Descripcion }}"
+                                            data-costo-hora-extra="{{ $p->Costo_Hora_Extra !== null ? number_format((float) $p->Costo_Hora_Extra, 2, '.', '') : '' }}">Editar</button>
                                         <form method="POST" action="{{ route('puestos.destroy', $p->ID) }}" data-confirm="¿Estás seguro de que deseas eliminar este puesto de trabajo?" data-confirm-ok="Eliminar" data-confirm-peligro style="display:inline;">
                                             @csrf
                                             @method('DELETE')
@@ -751,6 +787,11 @@
                 <div class="campo">
                     <label for="SubDepartamento">SubDepartamento</label>
                     <input type="text" id="SubDepartamento" name="SubDepartamento" value="{{ old('SubDepartamento') }}" maxlength="255" placeholder="Ej: NOMINAS" list="lista_subdepartamentos">
+                </div>
+                <div class="campo">
+                    <label for="Costo_Hora_Extra">Tarifa Hora Extra ($ MXN / hora)</label>
+                    <input type="number" id="Costo_Hora_Extra" name="Costo_Hora_Extra" value="{{ old('Costo_Hora_Extra') }}" min="0" max="10000" step="0.01" placeholder="Ej: 65.00">
+                    <small style="color: var(--text-muted); font-size: 0.74rem;">Se aplica automáticamente al registrar horas extras para empleados con este puesto.</small>
                 </div>
                 <div class="campo">
                     <label for="Descripcion">Descripción / Perfil del Puesto</label>
@@ -823,6 +864,7 @@
         campos['Nombre_Puesto'].value = d.nombre || '';
         campos['Departamento'].value = d.departamento || '';
         campos['SubDepartamento'].value = d.subdepartamento || '';
+        campos['Costo_Hora_Extra'].value = d.costoHoraExtra || '';
         campos['Descripcion'].value = d.descripcion || '';
         document.getElementById('erroresPuesto')?.remove();
         prepararModalPuesto(d.url || null, d.id || '');
