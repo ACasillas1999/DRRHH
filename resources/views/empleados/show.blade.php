@@ -162,6 +162,135 @@
         opacity: 0.9;
     }
 
+    .btn-reactivar {
+        background-color: #10b981;
+        color: white;
+        border: none;
+        padding: 0.55rem 1.2rem;
+        border-radius: 10px;
+        font-weight: 600;
+        font-size: 0.85rem;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        transition: opacity 0.2s ease, transform 0.15s ease;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    }
+    .btn-reactivar:hover {
+        opacity: 0.92;
+        transform: translateY(-1px);
+    }
+
+    .badge-banner-reingreso {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        margin-left: 0.5rem;
+        padding: 0.25rem 0.65rem;
+        border-radius: 9999px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        background-color: rgba(255, 255, 255, 0.2);
+        border: 1px solid rgba(255, 255, 255, 0.4);
+        color: #ffffff;
+        vertical-align: middle;
+    }
+
+    .reingreso-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.16rem 0.52rem;
+        border-radius: 9999px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        background-color: rgba(37, 99, 235, 0.12);
+        color: #1d4ed8;
+        border: 1px solid rgba(37, 99, 235, 0.25);
+        white-space: nowrap;
+    }
+    [data-theme="dark"] .reingreso-chip {
+        background-color: rgba(59, 130, 246, 0.22);
+        color: #93c5fd;
+        border-color: rgba(96, 165, 250, 0.35);
+    }
+
+    .reingreso-warn-box {
+        background-color: rgba(245, 158, 11, 0.12);
+        border: 1px solid rgba(217, 119, 6, 0.35);
+        color: #92400e;
+        border-radius: 10px;
+        padding: 0.7rem 0.85rem;
+        font-size: 0.8rem;
+        line-height: 1.4;
+        margin-top: 0.85rem;
+        display: flex;
+        align-items: flex-start;
+        gap: 0.55rem;
+    }
+    [data-theme="dark"] .reingreso-warn-box {
+        background-color: rgba(245, 158, 11, 0.16);
+        color: #fde68a;
+    }
+
+    .reingreso-contratos-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.85rem;
+        background-color: rgba(245, 158, 11, 0.1);
+        border: 1px solid rgba(217, 119, 6, 0.35);
+        border-radius: 14px;
+        padding: 0.95rem 1.25rem;
+        color: #92400e;
+    }
+    [data-theme="dark"] .reingreso-contratos-banner {
+        background-color: rgba(245, 158, 11, 0.14);
+        border-color: rgba(251, 191, 36, 0.35);
+        color: #fde68a;
+    }
+    .reingreso-contratos-btn {
+        background-color: #d97706;
+        color: #ffffff;
+        border: none;
+        padding: 0.5rem 0.95rem;
+        border-radius: 8px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        white-space: nowrap;
+        transition: opacity 0.15s ease;
+    }
+    .reingreso-contratos-btn:hover { opacity: 0.9; }
+    .badge-contrato-nuevo {
+        display: inline-flex;
+        align-items: center;
+        margin-left: 0.4rem;
+        padding: 0.12rem 0.45rem;
+        border-radius: 9999px;
+        font-size: 0.66rem;
+        font-weight: 700;
+        background-color: rgba(245, 158, 11, 0.16);
+        color: #b45309;
+        border: 1px solid rgba(217, 119, 6, 0.35);
+        vertical-align: middle;
+    }
+    [data-theme="dark"] .badge-contrato-nuevo {
+        background-color: rgba(245, 158, 11, 0.22);
+        color: #fde68a;
+    }
+    tr.contrato-reingreso-pendiente td {
+        background-color: rgba(245, 158, 11, 0.06);
+    }
+    [data-theme="dark"] tr.contrato-reingreso-pendiente td {
+        background-color: rgba(245, 158, 11, 0.1);
+    }
+
     /* Fila de Contacto (Tres Columnas) */
     .contact-row-card {
         background-color: var(--bg-card);
@@ -823,7 +952,23 @@
             <div class="banner-text">
                 <h1>{{ $empleado->Nombre_Completo }}</h1>
                 <p>{{ $laboral->puesto->Departamento ?? 'Sin Departamento' }} — {{ $laboral->puesto->Nombre_Puesto ?? 'Sin Puesto' }}</p>
-                <span class="emp-num-tag">N° Empleado: {{ $empleado->N_Empleado }}</span>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem;">
+                    <span class="emp-num-tag">N° Empleado: {{ $empleado->N_Empleado }}</span>
+                    @php
+                        $ultimoReingreso = $reingresos->first();
+                        $totalReingresos = $reingresos->count() > 0 ? $reingresos->count() : max(0, $fechasLaborales->count() - 1);
+                    @endphp
+                    @if ($totalReingresos > 0)
+                        <span class="badge-banner-reingreso" title="Empleado reactivado / reingreso registrado">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                            @if ($ultimoReingreso)
+                                Reingreso{{ $totalReingresos > 1 ? ' #' . $totalReingresos : '' }} · {{ $ultimoReingreso->Tipo_Reingreso }} ({{ $ultimoReingreso->Fecha_Reingreso?->format('d/m/Y') }})
+                            @else
+                                Reingreso{{ $totalReingresos > 1 ? ' ×' . $totalReingresos : '' }}
+                            @endif
+                        </span>
+                    @endif
+                </div>
             </div>
         </div>
 
@@ -836,6 +981,13 @@
                 <button type="button" class="btn-baja" onclick="document.getElementById('modalBaja').style.display='flex'">
                     Dar de Baja
                 </button>
+            @elseif ($laboral->Estatus === 'BAJA')
+                @can('actions.empleados_reactivar')
+                    <button type="button" class="btn-reactivar" onclick="document.getElementById('modalReactivar').style.display='flex'">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                        Reactivar Empleado
+                    </button>
+                @endcan
             @endif
         </div>
 
@@ -859,6 +1011,33 @@
             </div>
         @endif
     </div>
+
+    {{-- ALERTA DE CONTRATOS PENDIENTES TRAS REACTIVACIÓN --}}
+    @php
+        $fechaUltimoReingresoIso = $ultimoReingreso?->Fecha_Reingreso?->toDateString();
+        $contratosPendientesReingreso = ($laboral->Estatus === 'ACTIVO' && $fechaUltimoReingresoIso)
+            ? $contratos->filter(fn ($c) => empty($c->Ruta_Doc) && !empty($c->F_Inicio) && $c->F_Inicio >= $fechaUltimoReingresoIso && in_array($c->Tipo_de_Contrato, ['Determinado', 'Indeterminado', 'Convenio'], true))
+            : collect();
+    @endphp
+    @if ($contratosPendientesReingreso->isNotEmpty())
+        <div class="reingreso-contratos-banner" role="alert">
+            <div style="display: flex; align-items: center; gap: 0.75rem; flex: 1; min-width: 240px;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                <div>
+                    <div style="font-weight: 700; font-size: 0.88rem;">
+                        Contratos de reingreso pendientes de subir ({{ $contratosPendientesReingreso->count() }})
+                    </div>
+                    <div style="font-size: 0.78rem; opacity: 0.9;">
+                        Este empleado fue reactivado el <strong>{{ $ultimoReingreso->Fecha_Reingreso->format('d/m/Y') }}</strong> ({{ $ultimoReingreso->Tipo_Reingreso }}). Falta generar y/o subir {{ $contratosPendientesReingreso->count() }} documento(s) de contrato firmado(s).
+                    </div>
+                </div>
+            </div>
+            <button type="button" class="reingreso-contratos-btn" onclick="irAContratosEmpleado()">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                Ir a subir contratos
+            </button>
+        </div>
+    @endif
 
     {{-- 2. FILA DE CONTACTO (TRES COLUMNARIOS) --}}
     <div class="contact-row-card">
@@ -1474,11 +1653,22 @@
 
             {{-- Fechas Laborales --}}
             <div class="detail-card">
-                <h2>Fechas Laborales</h2>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
+                    <h2 style="margin-bottom: 0;">Fechas Laborales</h2>
+                    @if ($fechasLaborales->count() > 1)
+                        <span class="reingreso-chip">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                            {{ $fechasLaborales->count() }} períodos registrados
+                        </span>
+                    @endif
+                </div>
                 <div class="table-wrap">
                     <table class="premium-table">
                         <thead>
                             <tr>
+                                @if ($fechasLaborales->count() > 1)
+                                    <th>Etapa</th>
+                                @endif
                                 <th>Fecha Ingreso</th>
                                 <th>Fecha Egreso</th>
                                 <th>Fecha Alta IMSS</th>
@@ -1486,9 +1676,18 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @forelse($fechasLaborales as $fecha)
+                            @forelse($fechasLaborales as $idx => $fecha)
                                 {{-- Como el legacy: al hacer clic en una fecha, el calendario salta a ese día (ver script del calendario) --}}
                                 <tr>
+                                    @if ($fechasLaborales->count() > 1)
+                                        <td>
+                                            @if ($loop->last)
+                                                <span style="font-size: 0.72rem; font-weight: 600; color: var(--text-muted);">Ingreso inicial</span>
+                                            @else
+                                                <span class="reingreso-chip">Reingreso #{{ $fechasLaborales->count() - 1 - $idx }}</span>
+                                            @endif
+                                        </td>
+                                    @endif
                                     <td class="fecha-celda" data-fecha="{{ $fecha->Fecha_Ingreso }}">{{ $fecha->Fecha_Ingreso ?: '—' }}</td>
                                     <td class="fecha-celda" data-fecha="{{ $fecha->Fecha_Egreso }}">{{ $fecha->Fecha_Egreso ?: '—' }}</td>
                                     <td class="fecha-celda" data-fecha="{{ $fecha->Fecha_Alta_IMSS }}">{{ $fecha->Fecha_Alta_IMSS ?: '—' }}</td>
@@ -1503,6 +1702,51 @@
                     </table>
                 </div>
             </div>
+
+            {{-- Historial de Reactivaciones / Reingresos --}}
+            @if ($reingresos->isNotEmpty())
+            <div class="detail-card">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
+                    <h2 style="margin-bottom: 0; display: inline-flex; align-items: center; gap: 0.45rem;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                        Historial de Reactivaciones / Reingresos
+                    </h2>
+                    <span class="reingreso-chip">{{ $reingresos->count() }} {{ $reingresos->count() === 1 ? 'reactivación' : 'reactivaciones' }}</span>
+                </div>
+                <div class="table-wrap">
+                    <table class="premium-table">
+                        <thead>
+                            <tr>
+                                <th>Fecha Reingreso</th>
+                                <th>Tipo</th>
+                                <th>Baja Anterior</th>
+                                <th>Motivo / Notas</th>
+                                <th>Reactivado por</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($reingresos as $r)
+                                <tr>
+                                    <td class="font-semibold" style="white-space: nowrap;">{{ $r->Fecha_Reingreso?->format('d/m/Y') ?? '—' }}</td>
+                                    <td><span class="reingreso-chip">{{ $r->Tipo_Reingreso }}</span></td>
+                                    <td style="font-size: 0.78rem; color: var(--text-muted);">
+                                        {{ $r->Fecha_Baja_Anterior?->format('d/m/Y') ?? '—' }}
+                                        @if ($r->Motivo_Baja_Anterior)
+                                            <div style="font-size: 0.72rem;">{{ $r->Motivo_Baja_Anterior }}</div>
+                                        @endif
+                                    </td>
+                                    <td style="white-space: normal; font-size: 0.8rem;">{{ $r->Motivo }}</td>
+                                    <td style="font-size: 0.78rem;">
+                                        <div class="font-semibold">{{ $r->Usuario_Nombre ?: 'Sistema' }}</div>
+                                        <div style="font-size: 0.7rem; color: var(--text-muted);">{{ $r->created_at?->timezone('America/Mexico_City')->format('d/m/Y H:i') }}</div>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            @endif
 
             {{-- Documentos IMSS --}}
             <div class="detail-card">
@@ -1752,8 +1996,15 @@
             </div>
 
             {{-- Contratos del Empleado --}}
-            <div class="detail-card">
-                <h2>Contratos del Empleado</h2>
+            <div class="detail-card" id="card-contratos-empleado">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
+                    <h2 style="margin-bottom: 0;">Contratos del Empleado</h2>
+                    @if ($contratosPendientesReingreso->isNotEmpty())
+                        <span class="badge-contrato-nuevo" style="margin-left: 0; font-size: 0.72rem; padding: 0.2rem 0.6rem;">
+                            {{ $contratosPendientesReingreso->count() }} pendiente(s) de reingreso
+                        </span>
+                    @endif
+                </div>
                 <div class="table-wrap" style="margin-bottom: 1rem;">
                     <table class="premium-table">
                         <thead>
@@ -1770,12 +2021,19 @@
                             @php
                                 // Tipo de contrato → generador del legacy (Determinado.php, GenerarDoc.php, Convenio.php)
                                 $generarContrato = ['Determinado' => 'determinado', 'Indeterminado' => 'indeterminado', 'Convenio' => 'convenio'];
+                                $idsContratosPendReingreso = $contratosPendientesReingreso->pluck('ID')->all();
                             @endphp
 
                             @forelse($contratos as $con)
-                                <tr>
+                                @php $esPendienteReingreso = in_array($con->ID, $idsContratosPendReingreso, true); @endphp
+                                <tr class="{{ $esPendienteReingreso ? 'contrato-reingreso-pendiente' : '' }}">
                                     <td>{{ $con->ID }}</td>
-                                    <td class="font-semibold">{{ $con->Tipo_de_Contrato }}</td>
+                                    <td class="font-semibold">
+                                        {{ $con->Tipo_de_Contrato }}
+                                        @if ($esPendienteReingreso)
+                                            <span class="badge-contrato-nuevo">Nuevo · Pendiente</span>
+                                        @endif
+                                    </td>
                                     <td>{{ \App\Support\Fecha::formato($con->F_Inicio) }}</td>
                                     {{-- Fecha cero (0000-00-00) = sin vencimiento, igual que null --}}
                                     <td>{{ \App\Support\Fecha::formato($con->F_Vence, 'd/m/Y', 'Indeterminado') }}</td>
@@ -1909,6 +2167,72 @@
             </form>
         </div>
     </div>
+@endif
+
+{{-- MODAL: REACTIVAR EMPLEADO (REINGRESO / TEMPORADA) --}}
+@if ($laboral->Estatus === 'BAJA')
+    @can('actions.empleados_reactivar')
+        @php
+            $ultimaFechaBajaModal = $fechasLaborales->first();
+            $noRecontratable = $ultimaFechaBajaModal && strtolower(trim((string) $ultimaFechaBajaModal->recontratable)) === 'no';
+        @endphp
+        <div id="modalReactivar" class="modal-overlay">
+            <div class="modal-box">
+                <h2 style="display: flex; align-items: center; gap: 0.5rem;">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                    Reactivar Empleado (Reingreso)
+                </h2>
+                <p style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.35rem;">
+                    El empleado volverá a estatus <strong>ACTIVO</strong>, se agregará un nuevo período en Fechas Laborales y se generarán sus <strong>nuevos contratos pendientes de subir</strong>.
+                </p>
+
+                @if ($noRecontratable)
+                    <div class="reingreso-warn-box">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:1px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                        <div>
+                            <strong>Aviso:</strong> En la baja anterior este empleado fue marcado como <strong>No recontratable</strong>
+                            @if ($ultimaFechaBajaModal->motivo_baja)
+                                (Motivo: {{ $ultimaFechaBajaModal->motivo_baja }})
+                            @endif
+                            . Verifica antes de confirmar.
+                        </div>
+                    </div>
+                @endif
+
+                <form id="formReactivarEmpleado" method="POST" action="{{ route('empleados.reactivar', $empleado->N_Empleado) }}">
+                    @csrf
+                    <div class="campo" style="margin-top: 1rem;">
+                        <label for="fecha_reingreso" class="detail-label">Fecha de Reingreso</label>
+                        <input type="date" id="fecha_reingreso" name="fecha_reingreso" value="{{ now('America/Mexico_City')->toDateString() }}" required>
+                    </div>
+                    <div class="campo" style="margin-top: 0.75rem;">
+                        <label for="tipo_reingreso" class="detail-label">Tipo de Reingreso</label>
+                        <select id="tipo_reingreso" name="tipo_reingreso" required>
+                            <option value="Temporada vacacional">Temporada vacacional</option>
+                            <option value="Por temporada / proyecto">Por temporada / proyecto</option>
+                            <option value="Reingreso definitivo">Reingreso definitivo</option>
+                            <option value="Otro">Otro</option>
+                        </select>
+                    </div>
+                    <div class="campo" style="margin-top: 0.75rem;">
+                        <label for="tipo_contrato_reingreso" class="detail-label">Tipo de Nuevo Contrato</label>
+                        <select id="tipo_contrato_reingreso" name="tipo_contrato" required>
+                            <option value="Determinado">Determinado (3 determinados + indeterminado + convenio)</option>
+                            <option value="Indeterminado">Indeterminado (indeterminado + convenio)</option>
+                        </select>
+                    </div>
+                    <div class="campo" style="margin-top: 0.75rem;">
+                        <label for="motivo_reactivacion" class="detail-label">Motivo / Comentarios de Reactivación</label>
+                        <textarea id="motivo_reactivacion" name="motivo" maxlength="500" rows="3" placeholder="Ej. Reingreso para temporada vacacional de invierno, apoyo en sucursal..." style="width:100%; padding:0.5rem; border-radius:8px; border:1px solid var(--border-color); background-color:var(--bg-page); color:var(--text-main); font-family:inherit; font-size:0.85rem; margin-top:0.25rem;" required></textarea>
+                    </div>
+                    <div style="display:flex; gap:0.75rem; margin-top:1.5rem; justify-content: flex-end;">
+                        <button type="button" class="btn-cancelar" onclick="document.getElementById('modalReactivar').style.display='none'">Cancelar</button>
+                        <button type="button" class="btn-primary-modal" style="background-color: #10b981;" onclick="confirmarReactivacionEmpleado()">Confirmar Reactivación</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endcan
 @endif
 
 {{-- MODAL: SUBIR DOCUMENTO (PRE-RELLENADO DINÁMICAMENTE) --}}
@@ -2769,15 +3093,80 @@
         document.getElementById('documentPreviewModal').style.display = 'none';
     }
 
+    function irAContratosEmpleado() {
+        const card = document.getElementById('card-contratos-empleado');
+        if (card) {
+            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            card.style.boxShadow = '0 0 0 3px rgba(217, 119, 6, 0.45)';
+            setTimeout(() => { card.style.boxShadow = ''; }, 2400);
+        }
+    }
+
+    @if (session('contratos_reactivacion_pendientes'))
+    document.addEventListener('DOMContentLoaded', function() {
+        Swal.fire({
+            icon: 'info',
+            title: 'Empleado reactivado — Subir nuevos contratos',
+            html: 'Se generaron <strong>{{ (int) session('contratos_reactivacion_pendientes') }} contrato(s) nuevo(s)</strong> para este reingreso.<br>Recuerda generarlos y subir los documentos firmados en la sección <strong>Contratos del Empleado</strong>.',
+            confirmButtonText: 'Ir a subir contratos',
+            showCancelButton: true,
+            cancelButtonText: 'Después',
+            confirmButtonColor: '#d97706',
+            cancelButtonColor: '#64748b',
+        }).then((res) => {
+            if (res.isConfirmed) {
+                irAContratosEmpleado();
+            }
+        });
+    });
+    @endif
+
+    function confirmarReactivacionEmpleado() {
+        const form = document.getElementById('formReactivarEmpleado');
+        const fecha = document.getElementById('fecha_reingreso')?.value;
+        const tipo = document.getElementById('tipo_reingreso')?.value;
+        const tipoContrato = document.getElementById('tipo_contrato_reingreso')?.value;
+        const motivo = (document.getElementById('motivo_reactivacion')?.value || '').trim();
+
+        if (!fecha || !tipo || !tipoContrato || motivo.length < 3) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Campos incompletos',
+                text: 'Indica la fecha de reingreso, tipo de reingreso, tipo de contrato y un motivo de al menos 3 caracteres.',
+                confirmButtonText: 'Entendido',
+            });
+            return;
+        }
+
+        Swal.fire({
+            icon: 'question',
+            title: '¿Reactivar empleado?',
+            html: `El empleado <strong>{{ addslashes($empleado->Nombre_Completo) }}</strong> volverá a estatus <strong>ACTIVO</strong> y se generarán sus nuevos contratos (<strong>${tipoContrato}</strong>) pendientes de subir.<br><small>Tipo: ${tipo} · Fecha: ${fecha}</small>`,
+            showCancelButton: true,
+            confirmButtonText: 'Sí, reactivar',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#10b981',
+            cancelButtonColor: '#64748b',
+        }).then((res) => {
+            if (res.isConfirmed && form) {
+                form.submit();
+            }
+        });
+    }
+
     // Cerrar modales si se hace clic fuera del contenido
     window.addEventListener('click', function(event) {
         const modalBaja = document.getElementById('modalBaja');
+        const modalReactivar = document.getElementById('modalReactivar');
         const uploadModal = document.getElementById('uploadModal');
         const photoModal = document.getElementById('photoModal');
         const expedienteUploadModal = document.getElementById('expedienteUploadModal');
         const documentPreviewModal = document.getElementById('documentPreviewModal');
         if (event.target === modalBaja) {
             modalBaja.style.display = 'none';
+        }
+        if (modalReactivar && event.target === modalReactivar) {
+            modalReactivar.style.display = 'none';
         }
         if (event.target === uploadModal) {
             closeUploadModal();
