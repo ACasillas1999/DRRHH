@@ -87,11 +87,11 @@
 
     thead th {
         text-align: left;
-        font-size: 0.75rem;
+        font-size: 0.72rem;
         text-transform: uppercase;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.04em;
         color: var(--text-muted);
-        padding: 0.7rem 1rem; /* más compacto para que quepan más filas en pantalla */
+        padding: 0.65rem 0.65rem; /* compacto para que quepan todas las columnas sin recortar */
         border-bottom: 1px solid var(--border-color);
         white-space: nowrap;
         cursor: pointer;
@@ -100,10 +100,16 @@
     thead th:hover { color: var(--primary); }
 
     tbody td {
-        padding: 0.5rem 1rem; /* filas compactas */
+        padding: 0.5rem 0.65rem; /* filas compactas */
         border-bottom: 1px solid var(--border-color);
-        font-size: 0.85rem;
+        font-size: 0.82rem;
         white-space: nowrap;
+    }
+    tbody td:nth-child(2),
+    tbody td:nth-child(3) {
+        white-space: normal;
+        max-width: 230px;
+        line-height: 1.25;
     }
 
     tbody tr:last-child td { border-bottom: none; }
@@ -187,6 +193,26 @@
         transition: opacity 0.15s ease;
     }
     .btn-hik-sync:hover { opacity: 0.9; }
+    .badge-reingreso-list {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.2rem;
+        margin-left: 0.28rem;
+        padding: 0.1rem 0.42rem;
+        border-radius: 9999px;
+        font-size: 0.64rem;
+        font-weight: 700;
+        background-color: rgba(37, 99, 235, 0.12);
+        color: #1d4ed8;
+        border: 1px solid rgba(37, 99, 235, 0.25);
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+    [data-theme="dark"] .badge-reingreso-list {
+        background-color: rgba(59, 130, 246, 0.22);
+        color: #93c5fd;
+        border-color: rgba(96, 165, 250, 0.35);
+    }
 </style>
 @endpush
 
@@ -257,6 +283,13 @@
                 </select>
             </div>
             <div class="campo">
+                <label for="reingreso">Reingresos</label>
+                <select name="reingreso" id="reingreso" onchange="document.getElementById('formFiltros').submit()">
+                    <option value="">Todos</option>
+                    <option value="1" @selected(($filtros['reingreso'] ?? '') === '1')>Solo reactivados</option>
+                </select>
+            </div>
+            <div class="campo">
                 <label for="buscarTabla">Buscar</label>
                 {{-- Como el legacy: busca en vivo en todas las columnas de la tabla (sin name, no se envía con los filtros) --}}
                 <input type="text" id="buscarTabla" onkeyup="buscarEnTabla()" placeholder="Buscar en todos los campos...">
@@ -291,6 +324,13 @@
                         $claseEstatus = $esPendiente
                             ? 'estatus-pendiente'
                             : ($empleado->Estatus === 'ACTIVO' ? 'estatus-activo' : ($empleado->Estatus === 'BAJA' ? 'estatus-baja' : ''));
+                        $infoReingreso = $reingresosMap[(int) $empleado->N_Empleado] ?? null;
+                        $vecesReingreso = $infoReingreso
+                            ? (int) $infoReingreso['count']
+                            : max(0, ((int) ($empleado->periodos_count ?? 1)) - 1);
+                        $tooltipReingreso = $infoReingreso
+                            ? 'Reactivado' . ($infoReingreso['ultima_fecha'] ? ' el ' . $infoReingreso['ultima_fecha'] : '') . ($infoReingreso['ultimo_tipo'] ? ' (' . $infoReingreso['ultimo_tipo'] . ')' : '')
+                            : 'Empleado con reingreso registrado en fechas laborales';
                     @endphp
                     <tr>
                         <td>{{ $empleado->N_Empleado }}</td>
@@ -300,7 +340,15 @@
                         <td>{{ $empleado->Nomeclatura }}</td>
                         <td>{{ $empleado->Fisica }}</td>
                         <td>{{ $empleado->Fecha_Ingreso }}</td>
-                        <td class="{{ $claseEstatus }}">{{ $empleado->Estatus }}</td>
+                        <td class="{{ $claseEstatus }}" style="white-space: nowrap;">
+                            {{ $empleado->Estatus }}
+                            @if($vecesReingreso > 0)
+                                <span class="badge-reingreso-list" title="{{ $tooltipReingreso }}">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                                    Reingreso{{ $vecesReingreso > 1 ? ' ×' . $vecesReingreso : '' }}
+                                </span>
+                            @endif
+                        </td>
                         <td><a class="ver-link" href="{{ route('empleados.show', $empleado->N_Empleado) }}">Ver Detalles</a></td>
                     </tr>
                 @empty

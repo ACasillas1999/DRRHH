@@ -111,4 +111,9 @@ class Personal extends Model
     {
         return $this->hasMany(Incapacidad::class, 'N_Empleado', 'N_Empleado');
     }
+
+    public function reingresos(): HasMany
+    {
+        return $this->hasMany(EmpleadoReingreso::class, 'N_Empleado', 'N_Empleado');
+    }
 }

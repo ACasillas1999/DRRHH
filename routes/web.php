@@ -74,6 +74,9 @@ Route::middleware('auth')->group(function () {
         Route::post('/empleados', [EmpleadoCrearController::class, 'store'])->name('empleados.store');
         Route::get('/empleados/{n_empleado}', [EmpleadoController::class, 'show'])->name('empleados.show');
         Route::post('/empleados/{n_empleado}/baja', [EmpleadoBajaController::class, 'store'])->name('empleados.baja');
+        Route::post('/empleados/{n_empleado}/reactivar', [EmpleadoBajaController::class, 'reactivar'])
+            ->middleware('can:actions.empleados_reactivar')
+            ->name('empleados.reactivar');
         Route::post('/empleados/{n_empleado}/foto', [EmpleadoFotoController::class, 'store'])->name('empleados.foto');
         Route::get('/empleados/{n_empleado}/personales/editar', [EmpleadoPersonalesController::class, 'edit'])->name('empleados.personales.edit');
         Route::put('/empleados/{n_empleado}/personales', [EmpleadoPersonalesController::class, 'update'])->name('empleados.personales.update');

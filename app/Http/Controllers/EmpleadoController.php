@@ -6,6 +6,7 @@ use App\Models\AsignacionProducto;
 use App\Models\DocumentoBaja;
 use App\Models\DocumentoGenerado;
 use App\Models\DocumentoImss;
+use App\Models\EmpleadoReingreso;
 use App\Models\FechaLaboral;
 use App\Models\HoraExtra;
 use App\Models\Incapacidad;
@@ -17,12 +18,14 @@ use App\Models\Responsable;
 use App\Models\RutaDocumento;
 use App\Models\Vacacion;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class EmpleadoController extends Controller
 {
     public function index(Request $request)
     {
-        $filtros = $request->only(['sucursal', 'sucursalFisica', 'estado', 'puesto', 'departamento', 'busqueda']);
+        $filtros = $request->only(['sucursal', 'sucursalFisica', 'estado', 'puesto', 'departamento', 'reingreso', 'busqueda']);
 
         $sucursales = LaboralEmpleado::query()->whereNotNull('Nomeclatura')->where('Nomeclatura', '!=', '')->distinct()->orderBy('Nomeclatura')->pluck('Nomeclatura');
         $sucursalesFisicas = LaboralEmpleado::query()->whereNotNull('Fisica')->where('Fisica', '!=', '')->distinct()->orderBy('Fisica')->pluck('Fisica');
@@ -42,11 +45,18 @@ class EmpleadoController extends Controller
             ->pluck('N_Empleado')
             ->all();
 
+        // Tomar únicamente la fila más reciente de fechas_laborales por empleado (evita duplicados cuando hay reingresos)
+        $ultimasFechasSub = DB::table('fechas_laborales')
+            ->selectRaw('N_Empleado, MAX(ID) as max_id, COUNT(*) as periodos_count')
+            ->groupBy('N_Empleado');
+
         $query = Personal::query()
             ->join('laborales_empleado', 'laborales_empleado.N_Empleado', '=', 'personales.N_Empleado')
             ->join('puestos', 'puestos.ID', '=', 'laborales_empleado.ID_Puesto')
-            // JOIN (no LEFT JOIN) como el legacy: un empleado sin fila en fechas_laborales no aparece en la lista
-            ->join('fechas_laborales', 'fechas_laborales.N_Empleado', '=', 'personales.N_Empleado')
+            ->joinSub($ultimasFechasSub, 'fl_latest', function ($join) {
+                $join->on('fl_latest.N_Empleado', '=', 'personales.N_Empleado');
+            })
+            ->join('fechas_laborales', 'fechas_laborales.ID', '=', 'fl_latest.max_id')
             ->select([
                 'personales.N_Empleado',
                 'personales.Nombre_Completo',
@@ -56,7 +66,30 @@ class EmpleadoController extends Controller
                 'laborales_empleado.Fisica',
                 'laborales_empleado.Estatus',
                 'fechas_laborales.Fecha_Ingreso',
+                'fl_latest.periodos_count',
             ]);
+
+        // Mapa de reingresos registrados para mostrar badge y filtrar "Solo reactivados"
+        $reingresosMap = [];
+        if (Schema::hasTable('empleado_reingresos')) {
+            $reingresosRows = EmpleadoReingreso::query()
+                ->orderByDesc('Fecha_Reingreso')
+                ->orderByDesc('id')
+                ->get(['N_Empleado', 'Fecha_Reingreso', 'Tipo_Reingreso', 'Usuario_Nombre']);
+
+            foreach ($reingresosRows as $r) {
+                $empId = (int) $r->N_Empleado;
+                if (!isset($reingresosMap[$empId])) {
+                    $reingresosMap[$empId] = [
+                        'count'         => 0,
+                        'ultima_fecha'  => $r->Fecha_Reingreso ? $r->Fecha_Reingreso->format('d/m/Y') : null,
+                        'ultimo_tipo'   => $r->Tipo_Reingreso,
+                        'usuario'       => $r->Usuario_Nombre,
+                    ];
+                }
+                $reingresosMap[$empId]['count']++;
+            }
+        }
 
         if (!empty($filtros['sucursal'])) {
             $query->where('laborales_empleado.Nomeclatura', $filtros['sucursal']);
@@ -72,6 +105,15 @@ class EmpleadoController extends Controller
         }
         if (!empty($filtros['departamento'])) {
             $query->where('puestos.Departamento', $filtros['departamento']);
+        }
+        if (($filtros['reingreso'] ?? '') === '1') {
+            $empConReingreso = array_keys($reingresosMap);
+            $query->where(function ($q) use ($empConReingreso) {
+                $q->where('fl_latest.periodos_count', '>', 1);
+                if (!empty($empConReingreso)) {
+                    $q->orWhereIn('personales.N_Empleado', $empConReingreso);
+                }
+            });
         }
         if (!empty($filtros['busqueda'])) {
             $busqueda = $filtros['busqueda'];
@@ -95,7 +137,8 @@ class EmpleadoController extends Controller
             'estados',
             'puestos',
             'departamentos',
-            'pendientes'
+            'pendientes',
+            'reingresosMap'
         ));
     }
 
@@ -158,11 +201,19 @@ class EmpleadoController extends Controller
                 ->value('Responsable');
         }
 
+        $reingresos = Schema::hasTable('empleado_reingresos')
+            ? EmpleadoReingreso::where('N_Empleado', $n_empleado)
+                ->orderByDesc('Fecha_Reingreso')
+                ->orderByDesc('id')
+                ->get()
+            : collect();
+
         return view('empleados.show', compact(
             'empleado',
             'laboral',
             'rutaDocumento',
             'fechasLaborales',
+            'reingresos',
             'documentosImss',
             'asignaciones',
             'pagos',
