@@ -87,6 +87,12 @@ class UsuarioController extends Controller
             'departamento' => ['nullable', 'string', 'max:150'],
             // "Responsable" ya no viene del modal (12-09): se calcula solo (abajo)
             'subdepartamento' => ['nullable', 'string', 'max:255'],
+            // 12-18: cambiar contraseña desde el modal. nullable = vacío no la cambia.
+            // confirmed = debe coincidir con el campo password_confirmation
+            'password' => ['nullable', 'string', 'min:6', 'confirmed'],
+        ], [
+            'password.min' => 'La nueva contraseña debe tener al menos 6 caracteres.',
+            'password.confirmed' => 'La nueva contraseña y su confirmación no coinciden.',
         ]);
 
         // Para el historial: columnas que se reportan y cómo estaban ANTES de guardar. Se toma aquí porque
@@ -119,6 +125,15 @@ class UsuarioController extends Controller
             $valorDespues = trim((string) $nuevoValor) ?: '(vacío)';
             $detalle[] = "{$etiquetas[$columna]}: {$valorAntes} → {$valorDespues}";
         }
+        // 12-18: contraseña nueva (solo si escribieron una). Se guarda cifrada con bcrypt igual que en
+        // store(); el login del legacy la acepta porque usa password_verify(). Se guarda aparte del
+        // update de arriba para que nunca aparezca en el detalle del historial.
+        if (!empty($data['password'])) {
+            $usuario->update(['Password' => bcrypt($data['password'])]);
+            // En el historial solo QUE se cambió, jamás el valor
+            $detalle[] = 'Contraseña cambiada';
+        }
+
         if ($detalle) {
             $this->registrarHistorial(
                 "Actualización del usuario {$usuario->Username}: " . implode('; ', $detalle)

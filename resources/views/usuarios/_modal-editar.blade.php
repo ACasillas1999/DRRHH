@@ -10,6 +10,15 @@
       $rolesEditar    Roles que se pueden escoger
 --}}
 
+@push('styles')
+<style>
+    /* 12-18: bloque "Cambiar contraseña" separado del resto con una línea */
+    .seccion-password { margin-top: 1rem; padding-top: 0.85rem; border-top: 1px dashed var(--border-color); }
+    .seccion-password-titulo { font-size: 0.8rem; font-weight: 700; margin-bottom: 0.6rem; }
+    .seccion-password-titulo span { font-weight: 400; color: var(--text-muted); }
+</style>
+@endpush
+
 <div id="modalEditar" class="modal-overlay">
     <div class="modal-box">
         <h3>Editar Usuario</h3>
@@ -47,6 +56,17 @@
                     <option value="">Seleccione un departamento primero</option>
                 </select>
             </div>
+            {{-- 12-18: cambiar contraseña. OPCIONAL: vacío = se queda la que tiene.
+                 autocomplete="new-password": evita que el navegador rellene solo la contraseña guardada
+                 (si lo hiciera, se cambiaría sin querer al guardar). --}}
+            <div class="seccion-password">
+                <div class="seccion-password-titulo">Cambiar contraseña <span>(opcional, déjalo vacío para no cambiarla)</span></div>
+                <div class="campo"><label>Nueva contraseña</label>
+                    <input type="password" name="password" id="editarPassword" minlength="6" autocomplete="new-password"></div>
+                {{-- name="password_confirmation": Laravel lo compara solo con la regla "confirmed" --}}
+                <div class="campo" style="margin-top:0.75rem;"><label>Confirmar contraseña</label>
+                    <input type="password" name="password_confirmation" id="editarPasswordConfirmar" minlength="6" autocomplete="new-password"></div>
+            </div>
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Guardar</button>
                 <button type="button" class="btn btn-secundario" onclick="cerrarModalEditar()">Cancelar</button>
@@ -67,6 +87,9 @@
         document.getElementById('editarCorreo').value = usuario.Correo || '';
         document.getElementById('editarTelefono').value = usuario.Telefono || '';
         document.getElementById('editarRol').value = usuario.Rol || '';
+        // Contraseña siempre vacía al abrir (nunca se manda la actual al navegador)
+        document.getElementById('editarPassword').value = '';
+        document.getElementById('editarPasswordConfirmar').value = '';
 
         // Si su departamento actual no está en la lista, se agrega como opción: así guardar
         // sin tocar nada NUNCA borra el Departamento (antes el select quedaba vacío y se perdía)
