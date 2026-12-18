@@ -389,17 +389,24 @@
                                     @else
                                         <button type="button" class="inc-btn-main {{ $paso['boton'] === 'Ver' ? 'is-ver' : 'is-sec' }}" onclick="openIncCasoModal({{ $caso['id'] }})">{{ $paso['boton'] }}</button>
                                     @endif
-                                    {{-- Menú ⋯ con lo secundario (se posiciona con JS para que la tabla no lo corte) --}}
-                                    <button type="button" class="inc-mas-btn" onclick="toggleIncMasMenu(this, event)" title="Más acciones">⋯</button>
-                                    <div class="inc-mas-menu hidden">
-                                        <button type="button" onclick="cerrarIncMasMenus(); openIncCasoModal({{ $caso['id'] }})">📂 Ver caso y documentos</button>
-                                        @if($caso['nomina_pend'] > 0 && $puedeNominaBandeja)
-                                            <button type="button" onclick="cerrarIncMasMenus(); openIncCasoModal({{ $caso['id'] }})">🧾 Marcar nómina ({{ $caso['nomina_pend'] }} pend.)</button>
-                                        @endif
-                                        @if($paso['puede_rechazar'])
-                                            <button type="button" class="is-peligro" onclick="cerrarIncMasMenus(); openRejectIncModal({{ $paso['fila_id'] }})">✕ Rechazar {{ $caso['pendiente'] && $caso['pendiente']->Incapacidad_Origen_ID ? 'extensión' : 'solicitud' }}</button>
-                                        @endif
-                                    </div>
+                                    {{-- Menú ⋯ con lo secundario (se posiciona con JS para que la tabla no lo corte).
+                                         Solo lo que el botón principal NO hace: si el botón ya abre el caso
+                                         (Ver / Extender / Registrar alta) no se repite "Ver caso" (decisión del usuario 12-17) --}}
+                                    @php
+                                        $botonAbreCaso = $paso['accion'] === 'caso';
+                                        $hayMenu = !$botonAbreCaso || $paso['puede_rechazar'];
+                                    @endphp
+                                    @if($hayMenu)
+                                        <button type="button" class="inc-mas-btn" onclick="toggleIncMasMenu(this, event)" title="Más acciones">⋯</button>
+                                        <div class="inc-mas-menu hidden">
+                                            @unless($botonAbreCaso)
+                                                <button type="button" onclick="cerrarIncMasMenus(); openIncCasoModal({{ $caso['id'] }})">📂 Ver caso y documentos</button>
+                                            @endunless
+                                            @if($paso['puede_rechazar'])
+                                                <button type="button" class="is-peligro" onclick="cerrarIncMasMenus(); openRejectIncModal({{ $paso['fila_id'] }})">✕ Rechazar {{ $caso['pendiente'] && $caso['pendiente']->Incapacidad_Origen_ID ? 'extensión' : 'solicitud' }}</button>
+                                            @endif
+                                        </div>
+                                    @endif
                                 </td>
                             </tr>
                         @empty
