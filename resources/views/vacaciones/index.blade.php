@@ -601,9 +601,10 @@
             </div>
 
             <div class="form-group-modal">
-                <label for="nv-emp-filter">Buscar y Seleccionar Empleado:</label>
-                <input type="text" id="nv-emp-filter" class="form-control-modal" placeholder="Escribe # EMP o nombre para filtrar..." oninput="filterEmpDropdown()">
-                <select id="nv-emp-select" data-tipo-pago-check class="form-control-modal" style="margin-top: 0.35rem;" onchange="onEmpSelected()">
+                <label for="nv-emp-buscar">Buscar y Seleccionar Empleado:</label>
+                {{-- 12-18: UN solo campo (escribir + lista). data-combo-empleado = lo arma el JS del layout;
+                     este select queda oculto y sigue guardando el empleado elegido (y su onchange pinta el saldo) --}}
+                <select id="nv-emp-select" data-tipo-pago-check data-combo-empleado data-combo-input-id="nv-emp-buscar" class="form-control-modal" onchange="onEmpSelected()">
                     <option value="">-- Selecciona un empleado --</option>
                     @foreach($empleadosActivos as $emp)
                         <option value="{{ $emp['n_empleado'] }}" data-tipo-pago="{{ $emp['tipo_pago'] }}">
@@ -2210,9 +2211,8 @@
 
     // --- MODAL NUEVA SOLICITUD ---
     function openNewVacacionModal(preselectEmp = null) {
-        document.getElementById('nv-emp-filter').value = '';
-        filterEmpDropdown();
         document.getElementById('nv-emp-select').value = preselectEmp ? String(preselectEmp) : '';
+        syncComboEmpleado('nv-emp-select'); // muestra en el buscador al empleado (o lo deja vacío)
         document.getElementById('nv-fecha-inicial').value = @json($hoyMx);
         document.getElementById('nv-fecha-final').value = @json($hoyMx);
         document.getElementById('nv-tomadas').value = 1;
@@ -2228,28 +2228,6 @@
 
     function closeNewVacacionModal() {
         document.getElementById('newVacacionModal').classList.add('hidden');
-    }
-
-    function filterEmpDropdown() {
-        const q = (document.getElementById('nv-emp-filter')?.value || '').toLowerCase().trim();
-        const select = document.getElementById('nv-emp-select');
-        if (!select) return;
-        const currentVal = select.value;
-
-        select.innerHTML = '<option value="">-- Selecciona un empleado --</option>';
-        EMPLEADOS_VAC.forEach(emp => {
-            const label = `#${emp.n_empleado} — ${emp.nombre} (Disp: ${emp.disponibles} días)`;
-            if (q === '' || label.toLowerCase().includes(q) || (emp.sucursal || '').toLowerCase().includes(q)) {
-                const opt = document.createElement('option');
-                opt.value = emp.n_empleado;
-                opt.dataset.tipoPago = emp.tipo_pago || ''; // conservar tipo de pago para el aviso Quincenal/Semanal (el buscador recrea las opciones)
-                opt.textContent = label;
-                select.appendChild(opt);
-            }
-        });
-        if (currentVal && Array.from(select.options).some(o => o.value === currentVal)) {
-            select.value = currentVal;
-        }
     }
 
     function onEmpSelected() {

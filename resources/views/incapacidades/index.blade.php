@@ -438,9 +438,10 @@
             </div>
 
             <div class="form-group-modal">
-                <label for="ni-emp-filter">Buscar y Seleccionar Empleado:</label>
-                <input type="text" id="ni-emp-filter" class="form-control-modal" placeholder="Escribe # EMP o nombre para filtrar..." oninput="filterIncEmpDropdown()">
-                <select id="ni-emp-select" data-tipo-pago-check class="form-control-modal" style="margin-top: 0.35rem;">
+                <label for="ni-emp-buscar">Buscar y Seleccionar Empleado:</label>
+                {{-- 12-18: UN solo campo (escribir + lista). data-combo-empleado = lo arma el JS del layout;
+                     este select queda oculto y sigue guardando el empleado elegido --}}
+                <select id="ni-emp-select" data-tipo-pago-check data-combo-empleado data-combo-input-id="ni-emp-buscar" class="form-control-modal">
                     <option value="">-- Selecciona un empleado --</option>
                     @foreach($empleadosActivos as $emp)
                         <option value="{{ $emp['n_empleado'] }}" data-tipo-pago="{{ $emp['tipo_pago'] }}">
@@ -1199,9 +1200,8 @@
 
     // --- NUEVA INCAPACIDAD ---
     function openNewIncapModal(preselectEmp = null) {
-        document.getElementById('ni-emp-filter').value = '';
-        filterIncEmpDropdown();
         document.getElementById('ni-emp-select').value = preselectEmp ? String(preselectEmp) : '';
+        syncComboEmpleado('ni-emp-select'); // muestra en el buscador al empleado (o lo deja vacío)
         document.getElementById('ni-fecha-inicio').value = @json($hoyMx);
         document.getElementById('ni-fecha-fin').value = @json($hoyMx);
         document.getElementById('ni-total-dias').value = 1;
@@ -1212,25 +1212,6 @@
 
     function closeNewIncapModal() {
         document.getElementById('newIncapModal')?.classList.add('hidden');
-    }
-
-    function filterIncEmpDropdown() {
-        const q = (document.getElementById('ni-emp-filter')?.value || '').toLowerCase().trim();
-        const select = document.getElementById('ni-emp-select');
-        if (!select) return;
-        const cur = select.value;
-        select.innerHTML = '<option value="">-- Selecciona un empleado --</option>';
-        EMPLEADOS_INC.forEach(emp => {
-            const label = `#${emp.n_empleado} — ${emp.nombre} (${emp.sucursal})`;
-            if (q === '' || label.toLowerCase().includes(q)) {
-                const opt = document.createElement('option');
-                opt.value = emp.n_empleado;
-                opt.dataset.tipoPago = emp.tipo_pago || ''; // conservar tipo de pago para el aviso Quincenal/Semanal (el buscador recrea las opciones)
-                opt.textContent = label;
-                select.appendChild(opt);
-            }
-        });
-        if (cur && Array.from(select.options).some(o => o.value === cur)) select.value = cur;
     }
 
     function recalcIncDays() {

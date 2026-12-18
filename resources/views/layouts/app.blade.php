@@ -734,6 +734,27 @@
         .confirm-btn-ok { background-color: var(--primary); color: white; }
         .confirm-btn-ok.confirm-btn-peligro { background-color: var(--baja); }
 
+        /* ===== Buscador de empleado en UN solo campo (12-18) =====
+           Lo arma el JS "combo empleado" de abajo sobre cualquier <select data-combo-empleado>. */
+        .combo-emp { position: relative; }
+        .combo-emp-input { padding-right: 2rem !important; }
+        .combo-emp-limpiar {
+            position: absolute; right: 0.45rem; top: 50%; transform: translateY(-50%);
+            border: none; background: none; color: var(--text-muted); font-size: 1rem; line-height: 1;
+            cursor: pointer; padding: 0.2rem 0.35rem; border-radius: 6px;
+        }
+        .combo-emp-limpiar:hover { color: var(--baja); background-color: var(--bg-page); }
+        .combo-emp-lista {
+            position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60;
+            max-height: 240px; overflow-y: auto; margin: 0; padding: 0.25rem; list-style: none;
+            background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px;
+            box-shadow: var(--shadow-lg);
+        }
+        .combo-emp-item { padding: 0.45rem 0.6rem; border-radius: 7px; font-size: 0.84rem; cursor: pointer; color: var(--text-main); }
+        .combo-emp-item.activo, .combo-emp-item:hover { background-color: var(--primary-light); color: var(--primary); }
+        .combo-emp-item.elegido { font-weight: 700; }
+        .combo-emp-vacio { padding: 0.55rem 0.6rem; font-size: 0.82rem; color: var(--text-muted); }
+
     </style>
     @stack('styles')
 </head>
@@ -1424,6 +1445,146 @@
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             }
         }, true);
+    </script>
+
+    {{-- ===== Buscador de empleado en UN solo campo (12-18, pedido del usuario) =====
+         Antes eran 2 controles: un cuadro para escribir y DEBAJO un desplegable. Ahora es uno solo:
+         escribes y se abre la lista con los que coinciden; clic (o flechas + Enter) y queda elegido.
+         Uso: poner data-combo-empleado en el <select>. El select se queda OCULTO y sigue siendo el
+         dato real: el valor elegido se guarda ahí y se dispara 'change', así siguen funcionando sin
+         cambios el envío, el candado de tipo de pago (data-tipo-pago-check) y sus onchange.
+         Si la página cambia el select por código (select.value = ...), debe llamar
+         syncComboEmpleado('id-del-select') para que el texto visible se actualice. --}}
+    <script>
+        (function () {
+            const MAX_RESULTADOS = 50; // pintar 400+ filas en cada tecla se siente lento
+
+            // Minúsculas y sin acentos: "garcía" encuentra "GARCIA"
+            const normalizar = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+
+            function iniciar(select) {
+                if (select.dataset.comboListo) return;
+                select.dataset.comboListo = '1';
+
+                const caja = document.createElement('div');
+                caja.className = 'combo-emp';
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.className = (select.className || '') + ' combo-emp-input';
+                input.placeholder = select.dataset.comboPlaceholder || 'Escribe # EMP o nombre, o elige de la lista...';
+                input.autocomplete = 'off'; // sin la lista de historial del navegador encima
+                if (select.dataset.comboInputId) input.id = select.dataset.comboInputId; // para el <label for>
+                const limpiar = document.createElement('button');
+                limpiar.type = 'button';
+                limpiar.className = 'combo-emp-limpiar';
+                limpiar.title = 'Quitar empleado';
+                limpiar.textContent = '✕';
+                const lista = document.createElement('ul');
+                lista.className = 'combo-emp-lista';
+                lista.hidden = true;
+
+                select.parentNode.insertBefore(caja, select);
+                caja.append(input, limpiar, lista, select);
+                select.style.display = 'none';
+
+                let visibles = [];   // opciones que se ven en la lista ahora
+                let activo = -1;     // cuál está resaltada con las flechas
+
+                const textoDe = (opt) => (opt?.textContent || '').replace(/\s+/g, ' ').trim();
+
+                // Pone en el cuadro el texto del que está elegido en el select (o vacío)
+                function sincronizar() {
+                    const opt = select.value ? select.options[select.selectedIndex] : null;
+                    input.value = opt ? textoDe(opt) : '';
+                    limpiar.hidden = !opt;
+                }
+
+                function pintar() {
+                    // Si el texto es el del elegido (recién abierto), se muestra la lista completa
+                    const elegido = select.value ? textoDe(select.options[select.selectedIndex]) : '';
+                    const q = input.value === elegido ? '' : normalizar(input.value);
+                    const todas = Array.from(select.options).filter(o => o.value !== '');
+                    const coinciden = q === '' ? todas : todas.filter(o => normalizar(o.textContent).includes(q));
+                    // # EMP exacto primero: escribir "10" pone al #10 arriba y no al #1001
+                    coinciden.sort((a, b) => (b.value === q) - (a.value === q));
+                    visibles = coinciden.slice(0, MAX_RESULTADOS);
+                    activo = visibles.length ? 0 : -1;
+
+                    lista.innerHTML = '';
+                    if (!visibles.length) {
+                        lista.innerHTML = '<li class="combo-emp-vacio">Sin coincidencias</li>';
+                    }
+                    visibles.forEach((o, i) => {
+                        const li = document.createElement('li');
+                        li.className = 'combo-emp-item' + (i === activo ? ' activo' : '') + (o.value === select.value ? ' elegido' : '');
+                        li.textContent = textoDe(o);
+                        // mousedown (no click): se dispara ANTES de que el cuadro pierda el foco y cierre la lista
+                        li.addEventListener('mousedown', (e) => { e.preventDefault(); elegir(o.value); });
+                        lista.appendChild(li);
+                    });
+                    if (coinciden.length > MAX_RESULTADOS) {
+                        lista.insertAdjacentHTML('beforeend',
+                            `<li class="combo-emp-vacio">… y ${coinciden.length - MAX_RESULTADOS} más. Escribe más para afinar.</li>`);
+                    }
+                    lista.hidden = false;
+                }
+
+                function resaltar(i) {
+                    const items = lista.querySelectorAll('.combo-emp-item');
+                    if (!items.length) return;
+                    activo = (i + items.length) % items.length;
+                    items.forEach((li, k) => li.classList.toggle('activo', k === activo));
+                    items[activo].scrollIntoView({ block: 'nearest' });
+                }
+
+                function cerrar() { lista.hidden = true; }
+
+                // Guarda en el select y avisa con 'change' (candado de tipo de pago, saldo de vacaciones, etc.)
+                function elegir(valor) {
+                    select.value = valor;
+                    cerrar();
+                    sincronizar();
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+
+                input.addEventListener('focus', pintar);
+                input.addEventListener('click', () => { if (lista.hidden) pintar(); });
+                input.addEventListener('input', () => {
+                    // Al escribir se suelta al que estaba elegido: el dato real queda vacío hasta elegir otro
+                    if (select.value) {
+                        select.value = '';
+                        limpiar.hidden = true;
+                        select.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    pintar();
+                });
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'ArrowDown') { e.preventDefault(); lista.hidden ? pintar() : resaltar(activo + 1); }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); resaltar(activo - 1); }
+                    else if (e.key === 'Enter') {
+                        // Enter elige el resaltado (y NO envía ningún formulario)
+                        if (!lista.hidden && visibles[activo]) { e.preventDefault(); elegir(visibles[activo].value); }
+                    } else if (e.key === 'Escape' && !lista.hidden) { e.stopPropagation(); cerrar(); sincronizar(); }
+                });
+                // Al salir del cuadro: se cierra la lista y, si no eligió a nadie, se borra lo escrito
+                input.addEventListener('blur', () => { cerrar(); sincronizar(); });
+
+                limpiar.addEventListener('click', () => { elegir(''); input.focus(); });
+
+                // Si alguien más cambia el select (p. ej. el candado de tipo de pago lo limpia), se refleja
+                select.addEventListener('change', sincronizar);
+                select._syncCombo = sincronizar;
+                sincronizar();
+            }
+
+            // Para cuando la página cambia el select por código (abrir modal con un empleado ya elegido)
+            window.syncComboEmpleado = function (id) {
+                const select = document.getElementById(id);
+                if (select && select._syncCombo) select._syncCombo();
+            };
+
+            document.querySelectorAll('select[data-combo-empleado]').forEach(iniciar);
+        })();
     </script>
     @stack('scripts')
 </body>
