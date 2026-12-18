@@ -247,10 +247,14 @@ class PuestoController extends Controller
             'Departamento' => ['required', 'string', 'max:255'],
             'SubDepartamento' => ['nullable', 'string', 'max:255'],
             'Descripcion' => ['nullable', 'string'],
+            'Costo_Hora_Extra' => ['nullable', 'numeric', 'min:0', 'max:10000'],
         ]);
 
         $data['SubDepartamento'] = $data['SubDepartamento'] ?? '';
         $data['Descripcion'] = $data['Descripcion'] ?? '';
+        $data['Costo_Hora_Extra'] = ($data['Costo_Hora_Extra'] !== null && $data['Costo_Hora_Extra'] !== '')
+            ? round((float) $data['Costo_Hora_Extra'], 2)
+            : null;
         $data = $this->normalizarYValidarDuplicado($data);
 
         Puesto::create($data);
@@ -277,10 +281,14 @@ class PuestoController extends Controller
             'Departamento' => ['required', 'string', 'max:255'],
             'SubDepartamento' => ['nullable', 'string', 'max:255'],
             'Descripcion' => ['nullable', 'string'],
+            'Costo_Hora_Extra' => ['nullable', 'numeric', 'min:0', 'max:10000'],
         ]);
 
         $data['SubDepartamento'] = $data['SubDepartamento'] ?? '';
         $data['Descripcion'] = $data['Descripcion'] ?? '';
+        $data['Costo_Hora_Extra'] = ($data['Costo_Hora_Extra'] !== null && $data['Costo_Hora_Extra'] !== '')
+            ? round((float) $data['Costo_Hora_Extra'], 2)
+            : null;
         $data = $this->normalizarYValidarDuplicado($data, $puesto->ID);
 
         $puesto->update($data);

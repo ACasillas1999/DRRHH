@@ -55,9 +55,11 @@ class HoraExtraController extends Controller
                 'laborales_empleado.Nomeclatura',
                 'laborales_empleado.Tipo_Pago',
                 'laborales_empleado.Jefe_Directo_ID',
+                'laborales_empleado.Costo_Hora_Extra as Costo_Hora_Extra_Emp',
                 'puestos.Nombre_Puesto',
                 'puestos.Departamento',
                 'puestos.SubDepartamento',
+                'puestos.Costo_Hora_Extra',
             ])
             ->orderBy('personales.Nombre_Completo')
             ->get()
@@ -76,12 +78,24 @@ class HoraExtraController extends Controller
                 }
 
                 $resMes = $mesPorEmp->get($nEmp);
+                $tarifaPuesto = ($emp->Costo_Hora_Extra !== null && (float) $emp->Costo_Hora_Extra > 0)
+                    ? round((float) $emp->Costo_Hora_Extra, 2)
+                    : null;
+                $tarifaEmpleado = ($emp->Costo_Hora_Extra_Emp !== null && (float) $emp->Costo_Hora_Extra_Emp > 0)
+                    ? round((float) $emp->Costo_Hora_Extra_Emp, 2)
+                    : null;
+                $esPersonalizada = $tarifaEmpleado !== null;
+                $tarifaEfectiva = $esPersonalizada ? $tarifaEmpleado : $tarifaPuesto;
 
                 return [
-                    'n_empleado'      => $nEmp,
-                    'nombre'          => $emp->Nombre_Completo,
-                    'puesto'          => $emp->Nombre_Puesto ?: '—',
-                    'departamento'    => $emp->Departamento ?: '—',
+                    'n_empleado'              => $nEmp,
+                    'nombre'                  => $emp->Nombre_Completo,
+                    'puesto'                  => $emp->Nombre_Puesto ?: '—',
+                    'costo_hora_puesto'       => $tarifaPuesto,
+                    'costo_hora_empleado'     => $tarifaEmpleado,
+                    'costo_hora_extra'        => $tarifaEfectiva,
+                    'es_tarifa_personalizada' => $esPersonalizada,
+                    'departamento'            => $emp->Departamento ?: '—',
                     'subdepartamento' => $emp->SubDepartamento ?: '—',
                     'sucursal'        => $emp->Fisica ?: '—',
                     'razon_social'    => $emp->Nomeclatura ?: '—',
@@ -169,7 +183,6 @@ class HoraExtraController extends Controller
             'n_empleado' => ['required', 'integer'],
             'fecha'      => ['required', 'date'],
             'horas'      => ['required', 'numeric', 'min:0.5', 'max:24'],
-            'costo_hora' => ['required', 'numeric', 'min:0', 'max:10000'],
             'motivo'     => ['required', 'string', 'min:4', 'max:1000'],
         ], [
             'n_empleado.required' => 'Selecciona un empleado.',
@@ -177,8 +190,6 @@ class HoraExtraController extends Controller
             'horas.required'      => 'Ingresa la cantidad de horas extras.',
             'horas.min'           => 'La cantidad mínima es de 0.5 horas.',
             'horas.max'           => 'No se pueden registrar más de 24 horas en un solo día.',
-            'costo_hora.required' => 'Ingresa el costo por hora.',
-            'costo_hora.min'      => 'El costo por hora no puede ser negativo.',
             'motivo.required'     => 'Ingresa el motivo o actividad realizada.',
             'motivo.min'          => 'El motivo debe tener al menos 4 caracteres.',
         ]);
@@ -191,8 +202,6 @@ class HoraExtraController extends Controller
         }
         $fecha     = $validated['fecha'];
         $horas     = round((float) $validated['horas'], 2);
-        $costoHora = round((float) $validated['costo_hora'], 2);
-        $importe   = round($horas * $costoHora, 2);
         $motivo    = trim($validated['motivo']);
 
         $empleadosPermitidos = auth()->user()?->empleadosACargoIds();
@@ -203,13 +212,33 @@ class HoraExtraController extends Controller
             ], 403);
         }
 
-        $laboral = LaboralEmpleado::where('N_Empleado', $nEmpleado)->first();
+        $laboral = LaboralEmpleado::with('puesto')->where('N_Empleado', $nEmpleado)->first();
         if (!$laboral) {
             return response()->json([
                 'success' => false,
                 'error'   => "No se encontraron datos laborales para el empleado #{$nEmpleado}.",
             ], 404);
         }
+
+        // Prioridad de tarifa: 1) tarifa personalizada del empleado; 2) tarifa del puesto
+        $puesto = $laboral->puesto;
+        $tarifaEmpleado = ($laboral->Costo_Hora_Extra !== null && (float) $laboral->Costo_Hora_Extra > 0)
+            ? round((float) $laboral->Costo_Hora_Extra, 2)
+            : null;
+        $tarifaPuesto = ($puesto && $puesto->Costo_Hora_Extra !== null && (float) $puesto->Costo_Hora_Extra > 0)
+            ? round((float) $puesto->Costo_Hora_Extra, 2)
+            : null;
+
+        $costoHora = $tarifaEmpleado ?? $tarifaPuesto;
+        if ($costoHora === null) {
+            $nombrePuesto = $puesto?->Nombre_Puesto ?: 'Sin puesto asignado';
+            return response()->json([
+                'success' => false,
+                'error'   => "El puesto «{$nombrePuesto}» no tiene configurada una tarifa de hora extra ni el empleado tiene tarifa personalizada. Pide a RH/Admin configurarla.",
+            ], 422);
+        }
+
+        $importe = round($horas * $costoHora, 2);
 
         $user = auth()->user();
         $ahoraMx = now('America/Mexico_City');
@@ -562,6 +591,69 @@ class HoraExtraController extends Controller
                 'total_importe_aprobado' => $totalImporteAprobado,
             ],
             'historial' => $historial,
+        ]);
+    }
+
+    /**
+     * Asigna o quita una tarifa de hora extra específica para un empleado (override sobre la tarifa del puesto).
+     * Requiere permiso configurable: actions.horas_extras_tarifa_empleado.
+     */
+    public function actualizarTarifaEmpleado(Request $request, int $n_empleado): JsonResponse
+    {
+        if ($bloqueo = $this->bloqueoTipoPago($n_empleado)) {
+            return $bloqueo;
+        }
+
+        $validated = $request->validate([
+            'costo_hora_extra' => ['nullable', 'numeric', 'min:0', 'max:10000'],
+            'motivo'           => ['nullable', 'string', 'max:300'],
+        ], [
+            'costo_hora_extra.numeric' => 'Ingresa un monto numérico válido.',
+            'costo_hora_extra.min'     => 'El monto no puede ser negativo.',
+            'costo_hora_extra.max'     => 'El monto excede el límite permitido.',
+        ]);
+
+        $laboral = LaboralEmpleado::with('puesto')->where('N_Empleado', $n_empleado)->first();
+        if (!$laboral) {
+            return response()->json([
+                'success' => false,
+                'error'   => "No se encontraron datos laborales para el empleado #{$n_empleado}.",
+            ], 404);
+        }
+
+        $anterior = $laboral->Costo_Hora_Extra !== null ? round((float) $laboral->Costo_Hora_Extra, 2) : null;
+        $rawNuevo = $validated['costo_hora_extra'] ?? null;
+        $nuevo = ($rawNuevo !== null && $rawNuevo !== '' && (float) $rawNuevo > 0)
+            ? round((float) $rawNuevo, 2)
+            : null;
+        $motivo = trim((string) ($validated['motivo'] ?? ''));
+
+        $laboral->update(['Costo_Hora_Extra' => $nuevo]);
+
+        $descAnterior = $anterior !== null ? '$' . number_format($anterior, 2) . '/hr' : 'Tarifa de puesto';
+        $descNuevo = $nuevo !== null ? '$' . number_format($nuevo, 2) . '/hr (personalizada)' : 'Tarifa de puesto';
+        $detalle = "Tarifa hora extra empleado #{$n_empleado}: {$descAnterior} → {$descNuevo}" . ($motivo !== '' ? " | Motivo: {$motivo}" : '');
+
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => $n_empleado,
+            'Cambio'     => $detalle,
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
+        $tarifaPuesto = ($laboral->puesto && $laboral->puesto->Costo_Hora_Extra !== null && (float) $laboral->puesto->Costo_Hora_Extra > 0)
+            ? round((float) $laboral->puesto->Costo_Hora_Extra, 2)
+            : null;
+
+        return response()->json([
+            'success'                 => true,
+            'message'                 => $nuevo !== null
+                ? 'Tarifa personalizada de hora extra guardada ($' . number_format($nuevo, 2) . ' / hr).'
+                : 'Se quitó la tarifa personalizada. El empleado usará la tarifa de su puesto.',
+            'costo_hora_empleado'     => $nuevo,
+            'costo_hora_puesto'       => $tarifaPuesto,
+            'costo_hora_extra'        => $nuevo ?? $tarifaPuesto,
+            'es_tarifa_personalizada' => $nuevo !== null,
         ]);
     }
 }
