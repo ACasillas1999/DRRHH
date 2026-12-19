@@ -42,10 +42,14 @@ return [
         'incidencias_editar'      => ['label' => 'Editar incidencias',      'desc' => 'Sincronizar checadas y desactivar incidencias del historial'],
         'incidencias_solicitar' => ['label' => 'Solicitar incidencias', 'desc' => 'Enviar solicitudes para justificar o cambiar el estado de una asistencia'],
         'incidencias_aprobar'   => ['label' => 'Aprobar incidencias',   'desc' => 'Aprobar o rechazar solicitudes de incidencias (RH / Admin)'],
-        'vacaciones_solicitar'  => ['label' => 'Solicitar vacaciones',  'desc' => 'Crear solicitudes de vacaciones para empleados'],
-        'vacaciones_aprobar'      => ['label' => 'Aprobar vacaciones',      'desc' => 'Aprobar o rechazar solicitudes de vacaciones (RH / Admin)'],
-        'horas_extras_solicitar'  => ['label' => 'Solicitar horas extras',  'desc' => 'Registrar solicitudes de horas extras para empleados'],
-        'horas_extras_aprobar'    => ['label' => 'Aprobar horas extras',    'desc' => 'Aprobar o rechazar solicitudes de horas extras (RH / Admin)'],
+        'vacaciones_solicitar'          => ['label' => 'Solicitar vacaciones',  'desc' => 'Crear solicitudes de vacaciones para empleados'],
+        'vacaciones_aprobar'            => ['label' => 'Aprobar vacaciones',      'desc' => 'Aprobar o rechazar solicitudes de vacaciones (RH / Admin)'],
+        'vacaciones_notificar_rh'       => ['label' => 'Notif. Vacaciones — Aprobación RH', 'desc' => 'Recibir alertas en la campanita cuando una solicitud de vacaciones está lista para aprobación de RH'],
+        'vacaciones_notificar_nomina'   => ['label' => 'Notif. Vacaciones — Carga en Nómina', 'desc' => 'Recibir alertas en la campanita cuando unas vacaciones aprobadas están pendientes de subir a Nómina'],
+        'horas_extras_solicitar'        => ['label' => 'Solicitar horas extras',  'desc' => 'Registrar solicitudes de horas extras para empleados'],
+        'horas_extras_aprobar'          => ['label' => 'Aprobar horas extras',    'desc' => 'Aprobar o rechazar solicitudes de horas extras (RH / Admin)'],
+        'horas_extras_tarifa_empleado'  => ['label' => 'Definir tarifa de hora extra por empleado', 'desc' => 'Asignar un monto por hora extra específico a un empleado en lugar del definido por su puesto'],
+        'empleados_reactivar'           => ['label' => 'Reactivar empleados',     'desc' => 'Reactivar empleados dados de baja (reingresos y personal de temporada)'],
         // Alcance por tipo de pago (12-15): en Vacaciones, Incapacidades, Incidencias, Horas Extras y Checadores
         // solo pueden editar/avanzar el proceso del grupo prendido aquí. NO cambian a quién se ve (eso lo da el
         // rol o los permisos de aprobar; un Jefe Directo sigue viendo solo a su gente).

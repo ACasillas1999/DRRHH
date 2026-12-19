@@ -1231,11 +1231,89 @@
                         }
 
                         let html = '<div style="display: flex; flex-direction: column; gap: 0.85rem; padding: 0.25rem 0;">';
+                        let hasPrevSection = false;
+                        const escNotif = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+                        // 1. Alertas de Vacaciones (Jefe Directo / RH / Nóminas)
+                        if (data.vacacionesAlertas && data.vacacionesAlertas.length > 0) {
+                            hasPrevSection = true;
+                            html += `
+                                <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                                    <div style="font-weight: 600; color: #0f766e; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.15rem;">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><path d="M9 16l2 2 4-4"></path></svg>
+                                        Vacaciones Pendientes (${data.vacacionesAlertas.length})
+                                    </div>
+                                    <div style="display: flex; flex-direction: column; gap: 0.35rem;">
+                            `;
+                            data.vacacionesAlertas.forEach(v => {
+                                const tagBg = v.etapa === 'JEFE'
+                                    ? 'rgba(245,158,11,0.14)'
+                                    : (v.etapa === 'RH' ? 'rgba(37,99,235,0.12)' : 'rgba(13,148,136,0.14)');
+                                const tagColor = v.etapa === 'JEFE'
+                                    ? '#b45309'
+                                    : (v.etapa === 'RH' ? '#1d4ed8' : '#0f766e');
+                                html += `
+                                    <a href="${escNotif(v.url)}" style="color: var(--text-main); text-decoration: none; display: flex; flex-direction: column; gap: 0.2rem; padding: 0.5rem 0.6rem; border-radius: 8px; background-color: var(--bg-page); border: 1px solid var(--border-color); transition: all 0.2s ease;">
+                                        <div style="display: flex; justify-content: space-between; font-size: 0.75rem; font-weight: 600; align-items: center; gap: 0.4rem;">
+                                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escNotif(v.titulo)}</span>
+                                            <span style="font-size: 0.64rem; color: ${tagColor}; font-weight: 700; background-color: ${tagBg}; padding: 1px 6px; border-radius: 4px; flex-shrink: 0;">${escNotif(v.tag)}</span>
+                                        </div>
+                                        <div style="font-size: 0.67rem; color: var(--text-muted);">${escNotif(v.sub)}</div>
+                                    </a>
+                                `;
+                            });
+                            html += `
+                                    </div>
+                                </div>
+                            `;
+                        }
+
+                        // 2. Seguimiento de tus solicitudes (cambios de estatus al solicitante)
+                        if (data.notificacionesUsuario && data.notificacionesUsuario.length > 0) {
+                            const borderTopSeg = hasPrevSection ? 'border-top: 1px solid var(--border-color); padding-top: 0.75rem; margin-top: 0.25rem;' : '';
+                            hasPrevSection = true;
+                            html += `
+                                <div style="display: flex; flex-direction: column; gap: 0.4rem; ${borderTopSeg}">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; margin-bottom: 0.15rem;">
+                                        <div style="font-weight: 600; color: var(--primary); font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem;">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+                                            Actualizaciones de tus Solicitudes
+                                        </div>
+                                        <button type="button" onclick="window.marcarTodasNotifsLeidas()" style="background:none; border:none; color:var(--text-muted); font-size:0.68rem; font-weight:600; cursor:pointer; text-decoration:underline; padding:0;">
+                                            Marcar leídas
+                                        </button>
+                                    </div>
+                                    <div style="display: flex; flex-direction: column; gap: 0.35rem;">
+                            `;
+                            data.notificacionesUsuario.forEach(n => {
+                                const isRech = n.tipo === 'RECHAZADO';
+                                const isAprob = n.tipo === 'APROBADO';
+                                const tagBg = isRech ? 'rgba(220,38,38,0.12)' : (isAprob ? 'rgba(22,163,74,0.12)' : 'rgba(37,99,235,0.12)');
+                                const tagColor = isRech ? '#dc2626' : (isAprob ? '#15803d' : '#1d4ed8');
+                                const tagTxt = isRech ? 'Rechazada' : (isAprob ? 'Aprobada' : 'VoBo Jefe');
+                                html += `
+                                    <a href="${escNotif(n.url)}" onclick="window.marcarNotifLeida(${n.id})" style="color: var(--text-main); text-decoration: none; display: flex; flex-direction: column; gap: 0.2rem; padding: 0.5rem 0.6rem; border-radius: 8px; background-color: var(--bg-page); border: 1px solid var(--border-color); transition: all 0.2s ease;">
+                                        <div style="display: flex; justify-content: space-between; font-size: 0.74rem; font-weight: 600; align-items: center; gap: 0.4rem;">
+                                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escNotif(n.titulo)}</span>
+                                            <span style="font-size: 0.63rem; color: ${tagColor}; font-weight: 700; background-color: ${tagBg}; padding: 1px 6px; border-radius: 4px; flex-shrink: 0;">${tagTxt}</span>
+                                        </div>
+                                        <div style="font-size: 0.67rem; color: var(--text-muted); line-height: 1.35;">${escNotif(n.mensaje)}</div>
+                                        ${n.fecha ? `<div style="font-size: 0.62rem; color: var(--text-muted); opacity: 0.8;">${escNotif(n.fecha)}</div>` : ''}
+                                    </a>
+                                `;
+                            });
+                            html += `
+                                    </div>
+                                </div>
+                            `;
+                        }
 
                         // Alertas de Prenómina (Correcciones y Listas para Nóminas)
                         if (data.prenominaAlertas && data.prenominaAlertas.length > 0) {
+                            const borderTopPnHead = hasPrevSection ? 'border-top: 1px solid var(--border-color); padding-top: 0.75rem; margin-top: 0.25rem;' : '';
+                            hasPrevSection = true;
                             html += `
-                                <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                                <div style="display: flex; flex-direction: column; gap: 0.4rem; ${borderTopPnHead}">
                                     <div style="font-weight: 600; color: #1d4ed8; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.15rem;">
                                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
                                         Alertas de Prenómina
@@ -1265,8 +1343,8 @@
 
                         // Cumpleaños
                         if (data.cumpleanos && data.cumpleanos.length > 0) {
-                            const hasPn = data.prenominaAlertas && data.prenominaAlertas.length > 0;
-                            const borderTopPn = hasPn ? 'border-top: 1px solid var(--border-color); padding-top: 0.75rem; margin-top: 0.25rem;' : '';
+                            const borderTopPn = hasPrevSection ? 'border-top: 1px solid var(--border-color); padding-top: 0.75rem; margin-top: 0.25rem;' : '';
+                            hasPrevSection = true;
                             html += `
                                 <div style="display: flex; flex-direction: column; gap: 0.4rem; ${borderTopPn}">
                                     <div style="font-weight: 600; color: #db2777; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.15rem;">
@@ -1290,8 +1368,8 @@
 
                         // Contratos por Vencer
                         if (data.contratosVencer && data.contratosVencer.length > 0) {
-                            const hasBday = data.cumpleanos && data.cumpleanos.length > 0;
-                            const borderTop = hasBday ? 'border-top: 1px solid var(--border-color); padding-top: 0.75rem; margin-top: 0.25rem;' : '';
+                            const borderTop = hasPrevSection ? 'border-top: 1px solid var(--border-color); padding-top: 0.75rem; margin-top: 0.25rem;' : '';
+                            hasPrevSection = true;
                             html += `
                                 <div style="display: flex; flex-direction: column; gap: 0.4rem; ${borderTop}">
                                     <div style="font-weight: 600; color: #d97706; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.15rem;">
@@ -1328,15 +1406,37 @@
                     });
             }
 
-            // Consultar inicialmente para pintar el indicador dot
-            fetch('/notificaciones')
-                .then(res => res.json())
-                .then(data => {
-                    const dot = document.querySelector('.top-btn-dot');
-                    if (dot) {
-                        dot.style.display = data.total > 0 ? 'block' : 'none';
-                    }
-                }).catch(e => console.error(e));
+            // Marcar notificaciones de seguimiento como leídas
+            window.marcarNotifLeida = function(id) {
+                fetch(`/notificaciones/${id}/leer`, {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' },
+                    keepalive: true
+                }).catch(() => {});
+            };
+
+            window.marcarTodasNotifsLeidas = function() {
+                fetch('/notificaciones/leer-todas', {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' }
+                }).then(() => fetchNotifications()).catch(() => {});
+            };
+
+            function refreshNotifDot() {
+                if (document.visibilityState === 'hidden') return;
+                fetch('/notificaciones')
+                    .then(res => res.json())
+                    .then(data => {
+                        const dot = document.querySelector('.top-btn-dot');
+                        if (dot) {
+                            dot.style.display = data.total > 0 ? 'block' : 'none';
+                        }
+                    }).catch(() => {});
+            }
+
+            // Consultar inicialmente y refrescar en vivo cada 30s
+            refreshNotifDot();
+            setInterval(refreshNotifDot, 30000);
         });
 
         // Control de Sub-Menús del Sidebar

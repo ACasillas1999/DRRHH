@@ -11,6 +11,7 @@ use App\Models\FechaLaboral;
 use App\Models\HoraExtra;
 use App\Models\Incapacidad;
 use App\Models\LaboralEmpleado;
+use App\Models\NotificacionUsuario;
 use App\Models\PagoMensual;
 use App\Models\Personal;
 use App\Models\Puesto;
@@ -289,11 +290,152 @@ class EmpleadoController extends Controller
             }
         }
 
+        // --- Alertas de Vacaciones en cadena: Jefe Directo -> RH -> Nóminas ---
+        $vacacionesAlertas = [];
+        if ($user) {
+            $vacUrl = route('vacaciones.index', ['tab' => 'vac-solicitudes-tab']);
+            $puedeTipoPago = function (?string $tipoPago) use ($user): bool {
+                // Si el método existe en Usuario, respetamos su filtro Quincenal/Semanal
+                if (method_exists($user, 'avisoParaTipoPago')) {
+                    return $user->avisoParaTipoPago($tipoPago) === null;
+                }
+                return true;
+            };
+
+            // 1. Jefe Directo: solicitudes PENDIENTE de su gente sin VoBo_Jefe_Fecha
+            $vacJefe = Vacacion::with(['personal.laboral'])
+                ->where('Estatus', Vacacion::ESTATUS_PENDIENTE)
+                ->whereNull('VoBo_Jefe_Fecha')
+                ->whereHas('personal.laboral', fn ($q) => $q->where('Jefe_Directo_ID', (int) $user->ID))
+                ->orderByDesc('ID')
+                ->limit(15)
+                ->get();
+
+            foreach ($vacJefe as $v) {
+                $tipoPago = $v->personal?->laboral?->Tipo_Pago;
+                if (!$puedeTipoPago($tipoPago)) continue;
+                $fi = \Carbon\Carbon::parse($v->Fecha_Inicial)->format('d/m/Y');
+                $ff = \Carbon\Carbon::parse($v->Fecha_Final)->format('d/m/Y');
+                $vacacionesAlertas[] = [
+                    'id'     => $v->ID,
+                    'etapa'  => 'JEFE',
+                    'tag'    => 'VoBo Jefe',
+                    'titulo' => $v->personal?->Nombre_Completo ?: 'Empleado #' . $v->N_Empleado,
+                    'sub'    => "{$fi} al {$ff} ({$v->Tomadas} día(s)) · Requiere tu visto bueno",
+                    'url'    => $vacUrl,
+                ];
+            }
+
+            // 2. RH: roles con permiso actions.vacaciones_notificar_rh (ya tienen VoBo de Jefe o empleado sin jefe)
+            if ($user->can('actions.vacaciones_notificar_rh')) {
+                $vacRh = Vacacion::with(['personal.laboral'])
+                    ->where('Estatus', Vacacion::ESTATUS_PENDIENTE)
+                    ->where(function ($q) {
+                        $q->whereNotNull('VoBo_Jefe_Fecha')
+                            ->orWhereHas('personal.laboral', fn ($lq) => $lq->whereNull('Jefe_Directo_ID'));
+                    })
+                    ->orderByDesc('ID')
+                    ->limit(15)
+                    ->get();
+
+                foreach ($vacRh as $v) {
+                    $tipoPago = $v->personal?->laboral?->Tipo_Pago;
+                    if (!$puedeTipoPago($tipoPago)) continue;
+                    $fi = \Carbon\Carbon::parse($v->Fecha_Inicial)->format('d/m/Y');
+                    $ff = \Carbon\Carbon::parse($v->Fecha_Final)->format('d/m/Y');
+                    $vacacionesAlertas[] = [
+                        'id'     => $v->ID,
+                        'etapa'  => 'RH',
+                        'tag'    => 'Aprobar RH',
+                        'titulo' => $v->personal?->Nombre_Completo ?: 'Empleado #' . $v->N_Empleado,
+                        'sub'    => "{$fi} al {$ff} ({$v->Tomadas} día(s)) · Lista para aprobación final de RH",
+                        'url'    => $vacUrl,
+                    ];
+                }
+            }
+
+            // 3. Nóminas: roles con permiso actions.vacaciones_notificar_nomina (APROBADO y pendiente de subir a nómina)
+            if ($user->can('actions.vacaciones_notificar_nomina')) {
+                $vacNomina = Vacacion::with(['personal.laboral'])
+                    ->where('Estatus', Vacacion::ESTATUS_APROBADO)
+                    ->where(fn ($q) => $q->whereNull('Subido_Nomina')->orWhere('Subido_Nomina', 0))
+                    ->orderByDesc('Fecha_Revision')
+                    ->orderByDesc('ID')
+                    ->limit(15)
+                    ->get();
+
+                foreach ($vacNomina as $v) {
+                    $tipoPago = $v->personal?->laboral?->Tipo_Pago;
+                    if (!$puedeTipoPago($tipoPago)) continue;
+                    $fi = \Carbon\Carbon::parse($v->Fecha_Inicial)->format('d/m/Y');
+                    $ff = \Carbon\Carbon::parse($v->Fecha_Final)->format('d/m/Y');
+                    $vacacionesAlertas[] = [
+                        'id'     => $v->ID,
+                        'etapa'  => 'NOMINA',
+                        'tag'    => 'Subir Nómina',
+                        'titulo' => $v->personal?->Nombre_Completo ?: 'Empleado #' . $v->N_Empleado,
+                        'sub'    => "{$fi} al {$ff} ({$v->Tomadas} día(s)) · Aprobada, pendiente de cargar en nómina",
+                        'url'    => $vacUrl,
+                    ];
+                }
+            }
+        }
+
+        // --- Notificaciones de seguimiento al solicitante (no leídas) ---
+        $notificacionesUsuario = [];
+        if ($user && Schema::hasTable('notificaciones_usuario')) {
+            $notificacionesUsuario = NotificacionUsuario::where('Usuario_ID', (int) $user->ID)
+                ->whereNull('Leida_At')
+                ->orderByDesc('id')
+                ->limit(15)
+                ->get()
+                ->map(fn ($n) => [
+                    'id'      => $n->id,
+                    'modulo'  => $n->Modulo,
+                    'tipo'    => $n->Tipo,
+                    'titulo'  => $n->Titulo,
+                    'mensaje' => $n->Mensaje,
+                    'url'     => $n->Url ?: route('vacaciones.index', ['tab' => 'vac-solicitudes-tab']),
+                    'fecha'   => $n->created_at ? $n->created_at->timezone('America/Mexico_City')->format('d/m H:i') : '',
+                ])
+                ->values()
+                ->all();
+        }
+
         return response()->json([
-            'cumpleanos'       => $cumpleanos,
-            'contratosVencer'  => $contratosVencer,
-            'prenominaAlertas' => $prenominaAlertas,
-            'total'            => $cumpleanos->count() + $contratosVencer->count() + count($prenominaAlertas),
+            'cumpleanos'            => $cumpleanos,
+            'contratosVencer'       => $contratosVencer,
+            'prenominaAlertas'      => $prenominaAlertas,
+            'vacacionesAlertas'     => $vacacionesAlertas,
+            'notificacionesUsuario' => $notificacionesUsuario,
+            'total'                 => $cumpleanos->count()
+                + $contratosVencer->count()
+                + count($prenominaAlertas)
+                + count($vacacionesAlertas)
+                + count($notificacionesUsuario),
         ]);
+    }
+
+    public function marcarNotificacionLeida(int $id)
+    {
+        if (Schema::hasTable('notificaciones_usuario')) {
+            NotificacionUsuario::where('id', $id)
+                ->where('Usuario_ID', (int) auth()->id())
+                ->whereNull('Leida_At')
+                ->update(['Leida_At' => now()]);
+        }
+
+        return response()->json(['success' => true]);
+    }
+
+    public function marcarTodasNotificacionesLeidas()
+    {
+        if (Schema::hasTable('notificaciones_usuario')) {
+            NotificacionUsuario::where('Usuario_ID', (int) auth()->id())
+                ->whereNull('Leida_At')
+                ->update(['Leida_At' => now()]);
+        }
+
+        return response()->json(['success' => true]);
     }
 }
