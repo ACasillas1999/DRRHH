@@ -9,15 +9,15 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-page: #f1f5f9;
+            --bg-page: #f8fafc;
             --bg-card: #ffffff;
+            --bg-subtle: #f1f5f9;
             --primary: #1d4ed8;
             --primary-hover: #1e40af;
-            --primary-light: #dbeafe;
+            --primary-light: #eff6ff;
             --text-main: #0f172a;
             --text-muted: #64748b;
             --border-color: #e2e8f0;
-            --shadow-lg: 0 12px 30px -8px rgba(15, 23, 42, 0.08);
             --ok: #059669;
             --ok-bg: rgba(16, 185, 129, 0.12);
             --warn: #d97706;
@@ -26,135 +26,274 @@
         }
         [data-theme="dark"] {
             --bg-page: #0b0f19;
-            --bg-card: #151f32;
+            --bg-card: #111827;
+            --bg-subtle: #1a2438;
             --primary: #3b82f6;
             --primary-hover: #2563eb;
-            --primary-light: #1e293b;
+            --primary-light: rgba(59, 130, 246, 0.16);
             --text-main: #f8fafc;
             --text-muted: #94a3b8;
             --border-color: #24324a;
-            --shadow-lg: 0 14px 32px -8px rgba(0, 0, 0, 0.5);
             --ok: #34d399;
             --ok-bg: rgba(16, 185, 129, 0.18);
             --warn: #fbbf24;
             --warn-bg: rgba(245, 158, 11, 0.18);
             --err: #f87171;
         }
+
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
+        html, body {
+            height: 100%;
             font-family: 'Outfit', sans-serif;
-            background-color: var(--bg-page);
+            background-color: var(--bg-card);
             color: var(--text-main);
+        }
+
+        /* Layout Split Corporativo 42 / 58 */
+        .kiosk-split {
+            display: grid;
+            grid-template-columns: minmax(340px, 42%) 1fr;
             min-height: 100vh;
-            padding: 1.5rem 1rem 2.5rem;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-        }
-
-        .kiosk-shell {
             width: 100%;
-            max-width: 680px;
-            display: flex;
-            flex-direction: column;
-            gap: 1.15rem;
         }
 
-        .kiosk-topbar {
+        /* Panel Izquierdo Corporativo */
+        .kiosk-hero {
+            background: linear-gradient(155deg, #0f2557 0%, #1e3a8a 42%, #1d4ed8 100%);
+            color: #ffffff;
+            padding: 2.5rem 2.75rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+            overflow: hidden;
+        }
+        .kiosk-hero::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+            background-size: 24px 24px;
+            opacity: 0.55;
+            pointer-events: none;
+        }
+        .kiosk-hero::after {
+            content: '';
+            position: absolute;
+            width: 380px;
+            height: 380px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(96, 165, 250, 0.25) 0%, transparent 70%);
+            bottom: -120px;
+            right: -100px;
+            pointer-events: none;
+        }
+        .hero-inner {
+            position: relative;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            gap: 2.25rem;
+        }
+
+        .hero-brand {
+            display: flex;
+            align-items: center;
+            gap: 0.9rem;
+        }
+        .hero-logo {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 1.2rem;
+            letter-spacing: -0.02em;
+            flex-shrink: 0;
+        }
+        .hero-brand-title {
+            font-size: 1.2rem;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        .hero-brand-sub {
+            font-size: 0.82rem;
+            color: rgba(219, 234, 254, 0.85);
+            margin-top: 0.1rem;
+        }
+
+        .hero-clock-block {
+            padding: 1.35rem 1.5rem;
+            border-radius: 18px;
+            background: rgba(255, 255, 255, 0.09);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            backdrop-filter: blur(6px);
+        }
+        .hero-date {
+            font-size: 0.82rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #bfdbfe;
+        }
+        .hero-time {
+            font-size: 2.9rem;
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            line-height: 1.1;
+            margin-top: 0.2rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .hero-steps-title {
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #bfdbfe;
+            margin-bottom: 1rem;
+        }
+        .hero-steps {
+            display: flex;
+            flex-direction: column;
+            gap: 1.05rem;
+        }
+        .hero-step {
+            display: flex;
+            align-items: flex-start;
+            gap: 0.85rem;
+            opacity: 0.72;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+        .hero-step.is-active {
+            opacity: 1;
+        }
+        .hero-step-num {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            font-weight: 800;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+        .hero-step.is-active .hero-step-num {
+            background: #ffffff;
+            color: #1e3a8a;
+            border-color: #ffffff;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+        }
+        .hero-step.is-done .hero-step-num {
+            background: #10b981;
+            border-color: #10b981;
+            color: #ffffff;
+        }
+        .hero-step-text {
+            font-size: 0.9rem;
+            line-height: 1.45;
+            color: #eff6ff;
+        }
+        .hero-step-text strong {
+            display: block;
+            font-size: 0.94rem;
+            color: #ffffff;
+        }
+
+        .hero-footer {
+            position: relative;
+            z-index: 2;
+            padding-top: 1.5rem;
+            margin-top: 1.5rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.16);
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 0.75rem;
             flex-wrap: wrap;
         }
-        .kiosk-brand {
+        .hero-footer-actions {
             display: flex;
             align-items: center;
-            gap: 0.75rem;
+            gap: 0.5rem;
         }
-        .kiosk-logo {
-            width: 44px;
-            height: 44px;
-            border-radius: 12px;
-            background: linear-gradient(135deg, var(--primary) 0%, #4f46e5 100%);
-            color: #ffffff;
-            font-weight: 800;
-            font-size: 1.1rem;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-        }
-        .kiosk-brand h1 {
-            font-size: 1.25rem;
-            font-weight: 700;
-            letter-spacing: -0.02em;
-            line-height: 1.2;
-        }
-        .kiosk-brand p {
-            font-size: 0.8rem;
-            color: var(--text-muted);
-        }
-        .btn-back-login {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.4rem;
-            padding: 0.55rem 0.95rem;
-            border-radius: 10px;
-            border: 1px solid var(--border-color);
-            background-color: var(--bg-card);
-            color: var(--text-main);
-            font-size: 0.82rem;
-            font-weight: 600;
-            text-decoration: none;
-            transition: all 0.15s ease;
-        }
-        .btn-back-login:hover {
-            border-color: var(--primary);
-            color: var(--primary);
-        }
-
-        .kiosk-card {
-            background-color: var(--bg-card);
-            border: 1px solid var(--border-color);
-            border-radius: 20px;
-            box-shadow: var(--shadow-lg);
-            padding: 1.6rem;
-            display: flex;
-            flex-direction: column;
-            gap: 1.2rem;
-        }
-
-        .step-badge {
+        .btn-hero-ghost {
             display: inline-flex;
             align-items: center;
             gap: 0.45rem;
-            font-size: 0.75rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            color: var(--primary);
-            margin-bottom: 0.35rem;
-        }
-        .step-num {
-            width: 22px;
-            height: 22px;
-            border-radius: 50%;
-            background-color: var(--primary);
+            padding: 0.55rem 0.95rem;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.14);
+            border: 1px solid rgba(255, 255, 255, 0.25);
             color: #ffffff;
+            font-family: inherit;
+            font-size: 0.82rem;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+        .btn-hero-ghost:hover {
+            background: rgba(255, 255, 255, 0.24);
+        }
+
+        /* Panel Derecho de Trabajo */
+        .kiosk-workspace {
+            background-color: var(--bg-card);
+            padding: 2.5rem 3rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            overflow-y: auto;
+        }
+        .workspace-inner {
+            width: 100%;
+            max-width: 560px;
+            display: flex;
+            flex-direction: column;
+            gap: 1.35rem;
+        }
+
+        .ws-kicker {
             display: inline-flex;
             align-items: center;
-            justify-content: center;
-            font-size: 0.72rem;
+            gap: 0.45rem;
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--primary);
+        }
+        .ws-title {
+            font-size: 1.75rem;
             font-weight: 800;
+            letter-spacing: -0.025em;
+            margin-top: 0.3rem;
+            line-height: 1.18;
+        }
+        .ws-desc {
+            font-size: 0.92rem;
+            color: var(--text-muted);
+            margin-top: 0.35rem;
+            line-height: 1.45;
         }
 
         .search-wrap {
             position: relative;
         }
-        .search-wrap svg {
+        .search-wrap .search-icon {
             position: absolute;
-            left: 1rem;
+            left: 1.15rem;
             top: 50%;
             transform: translateY(-50%);
             color: var(--text-muted);
@@ -162,36 +301,55 @@
         }
         .search-input {
             width: 100%;
-            padding: 0.88rem 1rem 0.88rem 2.8rem;
-            border-radius: 12px;
-            border: 1.5px solid var(--border-color);
+            padding: 1.05rem 3rem 1.05rem 3.15rem;
+            border-radius: 14px;
+            border: 2px solid var(--border-color);
             background-color: var(--bg-page);
             color: var(--text-main);
             font-family: inherit;
-            font-size: 1rem;
-            transition: border-color 0.15s ease;
+            font-size: 1.05rem;
+            font-weight: 500;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
         }
         .search-input:focus {
             outline: none;
             border-color: var(--primary);
+            box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.12);
         }
+        .btn-clear-search {
+            position: absolute;
+            right: 0.85rem;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: none;
+            background: var(--bg-subtle);
+            color: var(--text-muted);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .btn-clear-search:hover { color: var(--text-main); }
 
         .results-list {
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
-            margin-top: 0.75rem;
-            max-height: 300px;
+            gap: 0.6rem;
+            max-height: 360px;
             overflow-y: auto;
+            padding-right: 0.15rem;
         }
         .result-item {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 0.75rem;
-            padding: 0.85rem 1rem;
-            border-radius: 12px;
-            border: 1px solid var(--border-color);
+            gap: 0.85rem;
+            padding: 0.95rem 1.1rem;
+            border-radius: 14px;
+            border: 1.5px solid var(--border-color);
             background-color: var(--bg-page);
             cursor: pointer;
             text-align: left;
@@ -203,20 +361,21 @@
         .result-item:hover {
             border-color: var(--primary);
             background-color: var(--primary-light);
+            transform: translateY(-1px);
         }
         .result-name {
             font-weight: 700;
-            font-size: 0.94rem;
+            font-size: 0.96rem;
         }
         .result-meta {
-            font-size: 0.78rem;
+            font-size: 0.8rem;
             color: var(--text-muted);
-            margin-top: 0.15rem;
+            margin-top: 0.18rem;
         }
         .result-days {
-            font-size: 0.78rem;
+            font-size: 0.8rem;
             font-weight: 700;
-            padding: 0.28rem 0.65rem;
+            padding: 0.32rem 0.72rem;
             border-radius: 9999px;
             background-color: var(--ok-bg);
             color: var(--ok);
@@ -224,14 +383,28 @@
             flex-shrink: 0;
         }
 
-        .selected-emp-card {
+        .ws-info-strip {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            padding: 0.85rem 1rem;
+            border-radius: 12px;
             background-color: var(--bg-page);
             border: 1px solid var(--border-color);
-            border-radius: 14px;
-            padding: 1rem 1.15rem;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+
+        /* Paso 2 */
+        .selected-emp-card {
+            background-color: var(--bg-page);
+            border: 1.5px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.1rem 1.2rem;
             display: flex;
             flex-direction: column;
-            gap: 0.85rem;
+            gap: 0.95rem;
         }
         .selected-emp-head {
             display: flex;
@@ -241,41 +414,76 @@
             flex-wrap: wrap;
         }
         .btn-change-emp {
-            background: none;
+            background: var(--bg-card);
             border: 1px solid var(--border-color);
-            color: var(--text-muted);
-            padding: 0.38rem 0.75rem;
-            border-radius: 8px;
+            color: var(--text-main);
+            padding: 0.42rem 0.8rem;
+            border-radius: 9px;
             font-size: 0.78rem;
             font-weight: 600;
             cursor: pointer;
             font-family: inherit;
+            transition: all 0.15s ease;
         }
         .btn-change-emp:hover {
             border-color: var(--primary);
             color: var(--primary);
         }
+
         .emp-stats-grid {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 0.6rem;
+            gap: 0.65rem;
         }
         .emp-stat-box {
             background-color: var(--bg-card);
             border: 1px solid var(--border-color);
-            border-radius: 10px;
-            padding: 0.65rem 0.75rem;
+            border-radius: 12px;
+            padding: 0.7rem 0.8rem;
         }
         .emp-stat-label {
             font-size: 0.68rem;
             font-weight: 700;
             text-transform: uppercase;
+            letter-spacing: 0.04em;
             color: var(--text-muted);
         }
         .emp-stat-val {
-            font-size: 0.92rem;
+            font-size: 0.96rem;
+            font-weight: 800;
+            margin-top: 0.18rem;
+        }
+
+        .presets-row {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+        .presets-label {
+            font-size: 0.74rem;
             font-weight: 700;
-            margin-top: 0.15rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            margin-right: 0.25rem;
+        }
+        .preset-chip {
+            padding: 0.42rem 0.82rem;
+            border-radius: 9px;
+            border: 1.5px solid var(--border-color);
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            font-family: inherit;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .preset-chip:hover,
+        .preset-chip.active {
+            border-color: var(--primary);
+            background-color: var(--primary);
+            color: #ffffff;
         }
 
         .form-grid-2 {
@@ -285,23 +493,24 @@
         }
         .campo label {
             display: block;
-            font-size: 0.78rem;
+            font-size: 0.74rem;
             font-weight: 700;
             color: var(--text-muted);
             text-transform: uppercase;
-            letter-spacing: 0.03em;
+            letter-spacing: 0.04em;
             margin-bottom: 0.4rem;
         }
         .campo input,
         .campo textarea {
             width: 100%;
-            padding: 0.75rem 0.9rem;
-            border-radius: 10px;
+            padding: 0.78rem 0.95rem;
+            border-radius: 11px;
             border: 1.5px solid var(--border-color);
             background-color: var(--bg-page);
             color: var(--text-main);
             font-family: inherit;
             font-size: 0.95rem;
+            transition: border-color 0.15s ease;
         }
         .campo input:focus,
         .campo textarea:focus {
@@ -315,12 +524,12 @@
             justify-content: space-between;
             flex-wrap: wrap;
             gap: 0.65rem;
-            padding: 0.85rem 1rem;
+            padding: 0.9rem 1.05rem;
             border-radius: 12px;
             background-color: var(--ok-bg);
             border: 1px solid rgba(16, 185, 129, 0.3);
             color: var(--ok);
-            font-size: 0.88rem;
+            font-size: 0.9rem;
             font-weight: 600;
         }
         .days-summary-bar.is-warn {
@@ -331,8 +540,8 @@
 
         .btn-submit-kiosk {
             width: 100%;
-            padding: 0.95rem 1.25rem;
-            border-radius: 12px;
+            padding: 1rem 1.25rem;
+            border-radius: 13px;
             border: none;
             background-color: var(--primary);
             color: #ffffff;
@@ -343,134 +552,245 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 0.5rem;
-            transition: background-color 0.15s ease;
+            gap: 0.55rem;
+            box-shadow: 0 8px 20px -6px rgba(29, 78, 216, 0.45);
+            transition: background-color 0.15s ease, transform 0.15s ease;
         }
-        .btn-submit-kiosk:hover { background-color: var(--primary-hover); }
-        .btn-submit-kiosk:disabled { opacity: 0.55; cursor: not-allowed; }
+        .btn-submit-kiosk:hover {
+            background-color: var(--primary-hover);
+            transform: translateY(-1px);
+        }
+        .btn-submit-kiosk:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 
         .kiosk-hint {
-            font-size: 0.8rem;
+            font-size: 0.82rem;
             color: var(--text-muted);
             text-align: center;
-            line-height: 1.4;
+            line-height: 1.45;
         }
         .hidden { display: none !important; }
 
-        @media (max-width: 600px) {
-            body { padding: 1rem 0.75rem 2rem; }
-            .kiosk-card { padding: 1.15rem; border-radius: 16px; }
+        /* Responsive tablet vertical y móvil */
+        @media (max-width: 900px) {
+            .kiosk-split {
+                grid-template-columns: 1fr;
+                min-height: 100vh;
+            }
+            .kiosk-hero {
+                padding: 1.4rem 1.25rem;
+            }
+            .hero-inner { gap: 1.15rem; }
+            .hero-clock-block {
+                padding: 0.85rem 1rem;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+            }
+            .hero-time { font-size: 1.65rem; margin-top: 0; }
+            .hero-steps-wrap { display: none; }
+            .hero-footer { margin-top: 1rem; padding-top: 0.9rem; }
+            .kiosk-workspace {
+                padding: 1.5rem 1.15rem 2.5rem;
+                justify-content: flex-start;
+            }
+            .ws-title { font-size: 1.35rem; }
             .emp-stats-grid { grid-template-columns: 1fr; }
             .form-grid-2 { grid-template-columns: 1fr; }
         }
     </style>
 </head>
 <body data-theme="light">
-    <div class="kiosk-shell">
-        <div class="kiosk-topbar">
-            <div class="kiosk-brand">
-                <div class="kiosk-logo">AS</div>
-                <div>
-                    <h1>Kiosko de Vacaciones</h1>
-                    <p>Grupo Ascencio · Solicitud directa a tu Jefe Directo</p>
-                </div>
-            </div>
-            <a href="{{ route('login') }}" class="btn-back-login">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
-                Iniciar Sesión
-            </a>
-        </div>
-
-        <!-- PASO 1: BUSCAR EMPLEADO -->
-        <div class="kiosk-card" id="stepSearchCard">
-            <div>
-                <div class="step-badge"><span class="step-num">1</span> Búscate en el sistema</div>
-                <p style="font-size: 0.86rem; color: var(--text-muted);">
-                    Escribe tu <strong>número de empleado</strong> o tu <strong>nombre</strong> y selecciónate en la lista.
-                </p>
-            </div>
-
-            <div class="search-wrap">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                <input type="text" id="kioskSearchInput" class="search-input" placeholder="Ej. 1020 o Juan Pérez..." autocomplete="off" autofocus>
-            </div>
-
-            <div id="kioskSearchStatus" class="kiosk-hint hidden"></div>
-            <div id="kioskResultsList" class="results-list hidden"></div>
-        </div>
-
-        <!-- PASO 2: FORMULARIO DE SOLICITUD -->
-        <div class="kiosk-card hidden" id="stepFormCard">
-            <div>
-                <div class="step-badge"><span class="step-num">2</span> Completa tu solicitud de vacaciones</div>
-            </div>
-
-            <div class="selected-emp-card">
-                <div class="selected-emp-head">
+    <div class="kiosk-split">
+        <!-- PANEL IZQUIERDO CORPORATIVO -->
+        <aside class="kiosk-hero">
+            <div class="hero-inner">
+                <div class="hero-brand">
+                    <div class="hero-logo">AS</div>
                     <div>
-                        <div id="selEmpNombre" style="font-weight: 800; font-size: 1.05rem;">—</div>
-                        <div id="selEmpMeta" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.15rem;">—</div>
+                        <div class="hero-brand-title">Grupo Ascencio</div>
+                        <div class="hero-brand-sub">Kiosko de Autoservicio · Recursos Humanos</div>
                     </div>
-                    <button type="button" class="btn-change-emp" onclick="resetKiosk()">Cambiar empleado</button>
                 </div>
 
-                <div class="emp-stats-grid">
-                    <div class="emp-stat-box">
-                        <div class="emp-stat-label">Días disponibles</div>
-                        <div class="emp-stat-val" id="selEmpDisp" style="color: var(--ok);">—</div>
-                    </div>
-                    <div class="emp-stat-box">
-                        <div class="emp-stat-label">Jefe Directo</div>
-                        <div class="emp-stat-val" id="selEmpJefe" style="font-size: 0.82rem;">—</div>
-                    </div>
-                    <div class="emp-stat-box">
-                        <div class="emp-stat-label">Jornada</div>
-                        <div class="emp-stat-val" id="selEmpJornada" style="font-size: 0.82rem;">—</div>
+                <div class="hero-clock-block">
+                    <div class="hero-date" id="heroLiveDate">—</div>
+                    <div class="hero-time" id="heroLiveTime">--:--</div>
+                </div>
+
+                <div class="hero-steps-wrap">
+                    <div class="hero-steps-title">¿Cómo solicitar tus vacaciones?</div>
+                    <div class="hero-steps">
+                        <div class="hero-step is-active" id="heroStep1">
+                            <span class="hero-step-num" id="heroStep1Num">1</span>
+                            <div class="hero-step-text">
+                                <strong>Búscate en el sistema</strong>
+                                Escribe tu número de empleado o nombre completo y selecciónate.
+                            </div>
+                        </div>
+                        <div class="hero-step" id="heroStep2">
+                            <span class="hero-step-num">2</span>
+                            <div class="hero-step-text">
+                                <strong>Elige tus fechas</strong>
+                                Confirma tu identidad, selecciona el periodo y verifica tus días hábiles.
+                            </div>
+                        </div>
+                        <div class="hero-step" id="heroStep3">
+                            <span class="hero-step-num">3</span>
+                            <div class="hero-step-text">
+                                <strong>Seguimiento por WhatsApp</strong>
+                                Tu jefe directo recibe el aviso al instante y te notificamos cada avance.
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <div class="campo hidden" id="campoFnacWrap">
-                <label for="kioskFnac">Confirma tu fecha de nacimiento (verificación de identidad)</label>
-                <input type="date" id="kioskFnac">
+            <div class="hero-footer">
+                <span style="font-size: 0.78rem; color: rgba(219, 234, 254, 0.8);">Portal de Empleados</span>
+                <div class="hero-footer-actions">
+                    <button type="button" class="btn-hero-ghost" onclick="toggleKioskTheme()" title="Cambiar tema claro/oscuro">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+                    </button>
+                    <a href="{{ route('login') }}" class="btn-hero-ghost">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+                        Iniciar Sesión
+                    </a>
+                </div>
+            </div>
+        </aside>
+
+        <!-- PANEL DERECHO DE TRABAJO -->
+        <main class="kiosk-workspace">
+            <!-- PASO 1: BUSCAR EMPLEADO -->
+            <div class="workspace-inner" id="stepSearchCard">
+                <div>
+                    <div class="ws-kicker">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                        Paso 1 de 2 · Kiosko de Vacaciones
+                    </div>
+                    <h1 class="ws-title">Encuentra tu expediente</h1>
+                    <p class="ws-desc">
+                        Escribe tu <strong>número de empleado</strong> o tu <strong>nombre</strong> para consultar tus días disponibles y enviar tu solicitud.
+                    </p>
+                </div>
+
+                <div class="search-wrap">
+                    <svg class="search-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    <input type="text" id="kioskSearchInput" class="search-input" placeholder="Ej. 1020 o Juan Pérez..." autocomplete="off" autofocus>
+                    <button type="button" id="btnClearSearch" class="btn-clear-search hidden" onclick="clearSearchInput()" title="Limpiar búsqueda">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                </div>
+
+                <div id="kioskSearchStatus" class="kiosk-hint hidden"></div>
+                <div id="kioskResultsList" class="results-list hidden"></div>
+
+                <div class="ws-info-strip">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; color: var(--primary);"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                    <span>Si no apareces en la búsqueda o tus días disponibles no coinciden, acude con <strong>Recursos Humanos</strong> para actualizar tu expediente.</span>
+                </div>
             </div>
 
-            <div class="form-grid-2">
+            <!-- PASO 2: FORMULARIO DE SOLICITUD -->
+            <div class="workspace-inner hidden" id="stepFormCard">
+                <div>
+                    <div class="ws-kicker">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                        Paso 2 de 2 · Completa tu solicitud
+                    </div>
+                    <h1 class="ws-title">Selecciona tus fechas</h1>
+                </div>
+
+                <div class="selected-emp-card">
+                    <div class="selected-emp-head">
+                        <div>
+                            <div id="selEmpNombre" style="font-weight: 800; font-size: 1.05rem;">—</div>
+                            <div id="selEmpMeta" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.15rem;">—</div>
+                        </div>
+                        <button type="button" class="btn-change-emp" onclick="resetKiosk()">Cambiar empleado</button>
+                    </div>
+
+                    <div class="emp-stats-grid">
+                        <div class="emp-stat-box">
+                            <div class="emp-stat-label">Disponibles</div>
+                            <div class="emp-stat-val" id="selEmpDisp" style="color: var(--ok);">—</div>
+                        </div>
+                        <div class="emp-stat-box">
+                            <div class="emp-stat-label">Jefe Directo</div>
+                            <div class="emp-stat-val" id="selEmpJefe" style="font-size: 0.84rem;">—</div>
+                        </div>
+                        <div class="emp-stat-box">
+                            <div class="emp-stat-label">Jornada</div>
+                            <div class="emp-stat-val" id="selEmpJornada" style="font-size: 0.84rem;">—</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="campo hidden" id="campoFnacWrap">
+                    <label for="kioskFnac">Confirma tu fecha de nacimiento (verificación de identidad)</label>
+                    <input type="date" id="kioskFnac">
+                </div>
+
+                <div class="presets-row">
+                    <span class="presets-label">Atajos:</span>
+                    <button type="button" class="preset-chip" onclick="applyPresetDays(1, this)">1 día</button>
+                    <button type="button" class="preset-chip" onclick="applyPresetDays(3, this)">3 días</button>
+                    <button type="button" class="preset-chip" onclick="applyPresetDays(5, this)">5 días</button>
+                    <button type="button" class="preset-chip" onclick="applyPresetDays(6, this)">6 días</button>
+                </div>
+
+                <div class="form-grid-2">
+                    <div class="campo">
+                        <label for="kioskFechaIni">Fecha de inicio</label>
+                        <input type="date" id="kioskFechaIni" min="{{ $hoyMx }}" value="{{ $hoyMx }}" onchange="clearPresetActive(); recalcKioskDays()">
+                    </div>
+                    <div class="campo">
+                        <label for="kioskFechaFin">Fecha final</label>
+                        <input type="date" id="kioskFechaFin" min="{{ $hoyMx }}" value="{{ $hoyMx }}" onchange="clearPresetActive(); recalcKioskDays()">
+                    </div>
+                </div>
+
+                <div class="days-summary-bar" id="kioskDaysSummary">
+                    <span>Días hábiles a solicitar: <strong id="kioskDaysCount">0</strong></span>
+                    <span>Saldo estimado: <strong id="kioskSaldoEst">—</strong></span>
+                </div>
+
                 <div class="campo">
-                    <label for="kioskFechaIni">Fecha de inicio</label>
-                    <input type="date" id="kioskFechaIni" min="{{ $hoyMx }}" value="{{ $hoyMx }}" onchange="recalcKioskDays()">
+                    <label for="kioskConcepto">Motivo o comentario</label>
+                    <textarea id="kioskConcepto" rows="2" maxlength="500" placeholder="Ej. Vacaciones familiares, descanso programado..."></textarea>
                 </div>
-                <div class="campo">
-                    <label for="kioskFechaFin">Fecha final</label>
-                    <input type="date" id="kioskFechaFin" min="{{ $hoyMx }}" value="{{ $hoyMx }}" onchange="recalcKioskDays()">
-                </div>
+
+                <button type="button" id="btnEnviarKiosk" class="btn-submit-kiosk" onclick="submitKioskVacacion()">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                    Enviar Solicitud de Vacaciones
+                </button>
             </div>
-
-            <div class="days-summary-bar" id="kioskDaysSummary">
-                <span>Días hábiles a solicitar: <strong id="kioskDaysCount">0</strong></span>
-                <span>Saldo estimado: <strong id="kioskSaldoEst">—</strong></span>
-            </div>
-
-            <div class="campo">
-                <label for="kioskConcepto">Motivo o comentario</label>
-                <textarea id="kioskConcepto" rows="3" maxlength="500" placeholder="Ej. Vacaciones familiares, descanso programado..."></textarea>
-            </div>
-
-            <button type="button" id="btnEnviarKiosk" class="btn-submit-kiosk" onclick="submitKioskVacacion()">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-                Enviar Solicitud de Vacaciones
-            </button>
-
-            <p class="kiosk-hint">
-                Tu solicitud llegará primero a tu <strong>Jefe Directo</strong> para su visto bueno y después a <strong>Recursos Humanos</strong>. Recibirás aviso por WhatsApp en cada cambio de estatus.
-            </p>
-        </div>
+        </main>
     </div>
 
     <script src="{{ asset('vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
     <script>
         const savedTheme = localStorage.getItem('theme');
         if (savedTheme) document.body.setAttribute('data-theme', savedTheme);
+
+        function toggleKioskTheme() {
+            const next = document.body.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            document.body.setAttribute('data-theme', next);
+            localStorage.setItem('theme', next);
+        }
+
+        // Reloj en vivo para el panel izquierdo del kiosko
+        function updateHeroClock() {
+            const now = new Date();
+            const dateStr = now.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+            const timeStr = now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true });
+            const dEl = document.getElementById('heroLiveDate');
+            const tEl = document.getElementById('heroLiveTime');
+            if (dEl) dEl.textContent = dateStr;
+            if (tEl) tEl.textContent = timeStr;
+        }
+        updateHeroClock();
+        setInterval(updateHeroClock, 15000);
 
         const HOY_MX = @json($hoyMx);
         const CSRF_TOKEN = @json(csrf_token());
@@ -481,11 +801,39 @@
             return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         }
 
+        function setHeroStep(stepNum) {
+            const s1 = document.getElementById('heroStep1');
+            const s1Num = document.getElementById('heroStep1Num');
+            const s2 = document.getElementById('heroStep2');
+            if (stepNum === 1) {
+                s1?.classList.add('is-active');
+                s1?.classList.remove('is-done');
+                if (s1Num) s1Num.textContent = '1';
+                s2?.classList.remove('is-active');
+            } else {
+                s1?.classList.remove('is-active');
+                s1?.classList.add('is-done');
+                if (s1Num) s1Num.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+                s2?.classList.add('is-active');
+            }
+        }
+
+        function clearSearchInput() {
+            const inp = document.getElementById('kioskSearchInput');
+            inp.value = '';
+            document.getElementById('btnClearSearch').classList.add('hidden');
+            document.getElementById('kioskResultsList').classList.add('hidden');
+            document.getElementById('kioskResultsList').innerHTML = '';
+            document.getElementById('kioskSearchStatus').classList.add('hidden');
+            inp.focus();
+        }
+
         document.getElementById('kioskSearchInput').addEventListener('input', function () {
             clearTimeout(searchTimer);
             const q = this.value.trim();
             const listEl = document.getElementById('kioskResultsList');
             const statusEl = document.getElementById('kioskSearchStatus');
+            document.getElementById('btnClearSearch').classList.toggle('hidden', q.length === 0);
 
             if (q.length < 2) {
                 listEl.classList.add('hidden');
@@ -517,7 +865,7 @@
                         <button type="button" class="result-item" data-idx="${idx}">
                             <div>
                                 <div class="result-name">#${emp.n_empleado} — ${escHtml(emp.nombre)}</div>
-                                <div class="result-meta">${escHtml(emp.puesto)} · ${escHtml(emp.sucursal)}</div>
+                                <div class="result-meta">${escHtml(emp.puesto)} · ${escHtml(emp.sucursal)} · Jefe: ${escHtml(emp.jefe_directo)}</div>
                             </div>
                             <span class="result-days">${emp.disponibles} día(s)</span>
                         </button>
@@ -532,7 +880,7 @@
                 } catch (e) {
                     statusEl.textContent = 'Error al buscar. Intenta nuevamente.';
                 }
-            }, 260);
+            }, 240);
         });
 
         function selectEmployee(emp) {
@@ -551,9 +899,11 @@
             document.getElementById('kioskFechaIni').value = HOY_MX;
             document.getElementById('kioskFechaFin').value = HOY_MX;
             document.getElementById('kioskConcepto').value = '';
+            clearPresetActive();
 
             document.getElementById('stepSearchCard').classList.add('hidden');
             document.getElementById('stepFormCard').classList.remove('hidden');
+            setHeroStep(2);
             recalcKioskDays();
         }
 
@@ -561,12 +911,40 @@
             selectedEmp = null;
             document.getElementById('stepFormCard').classList.add('hidden');
             document.getElementById('stepSearchCard').classList.remove('hidden');
-            const inp = document.getElementById('kioskSearchInput');
-            inp.value = '';
-            document.getElementById('kioskResultsList').classList.add('hidden');
-            document.getElementById('kioskResultsList').innerHTML = '';
-            document.getElementById('kioskSearchStatus').classList.add('hidden');
-            inp.focus();
+            setHeroStep(1);
+            clearSearchInput();
+        }
+
+        function clearPresetActive() {
+            document.querySelectorAll('.preset-chip').forEach(b => b.classList.remove('active'));
+        }
+
+        // Calcula la fecha final para cubrir exactamente N días laborales según la jornada del empleado
+        function applyPresetDays(targetWorkingDays, btnEl) {
+            if (!selectedEmp) return;
+            clearPresetActive();
+            if (btnEl) btnEl.classList.add('active');
+
+            const iniInput = document.getElementById('kioskFechaIni');
+            const finInput = document.getElementById('kioskFechaFin');
+            const iniStr = iniInput.value || HOY_MX;
+            const diasLab = selectedEmp.dias_laborales || [1, 2, 3, 4, 5];
+
+            const cur = new Date(iniStr + 'T00:00:00');
+            let counted = 0;
+            let guard = 0;
+            while (counted < targetWorkingDays && guard < 60) {
+                const isoDay = cur.getDay() === 0 ? 7 : cur.getDay();
+                if (diasLab.includes(isoDay)) counted++;
+                if (counted < targetWorkingDays) cur.setDate(cur.getDate() + 1);
+                guard++;
+            }
+
+            const y = cur.getFullYear();
+            const m = String(cur.getMonth() + 1).padStart(2, '0');
+            const d = String(cur.getDate()).padStart(2, '0');
+            finInput.value = `${y}-${m}-${d}`;
+            recalcKioskDays();
         }
 
         function calcWorkingDays(iniStr, finStr, diasLab) {
