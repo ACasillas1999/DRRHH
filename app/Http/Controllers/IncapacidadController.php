@@ -158,6 +158,56 @@ class IncapacidadController extends Controller
             ]);
         })->values();
 
+        // Pestaña "Nóminas" (12-18): SOLO para quien palomea (permiso nomina_visto). Casos con al menos
+        // un periodo APROBADO; cada periodo trae su check. La vista pinta una fila por periodo.
+        // Sale de $casos (los mismos 500 más recientes de la bandeja), sin consultas extra.
+        $nominaCasos = collect();
+        $userActual = auth()->user();
+        if ($userActual?->can('actions.nomina_visto')) {
+            $nominaCasos = $casos->map(function (array $c) use ($userActual) {
+                $inicio = $c['inicio'];
+                $nExt = 0; // misma numeración que el modal (cuenta también extensiones rechazadas)
+                $periodos = $c['filas']->map(function (Incapacidad $f) use (&$nExt) {
+                    $titulo = $f->Incapacidad_Origen_ID ? 'Extensión ' . (++$nExt) : 'Inicio';
+                    if ($f->Estatus !== Incapacidad::ESTATUS_APROBADO) {
+                        return null;
+                    }
+                    return [
+                        'id'     => (int) $f->ID,
+                        'fase'   => $titulo,
+                        'fi'     => Carbon::parse($f->Fecha_Inicio)->format('d/m/Y'),
+                        'ff'     => Carbon::parse($f->Fecha_Fin)->format('d/m/Y'),
+                        'fi_iso' => Carbon::parse($f->Fecha_Inicio)->toDateString(), // para ordenar
+                        'dias'   => (int) $f->Total_Dias,
+                        'subido' => (bool) $f->Subido_Nomina,
+                        'info'   => $f->Subido_Nomina
+                            ? ($f->Nomina_Nombre ?: 'Usuario') . ($f->Nomina_Fecha ? ' · ' . $f->Nomina_Fecha->format('d/m/Y H:i') : '')
+                            : '',
+                    ];
+                })->filter()->values();
+
+                if ($periodos->isEmpty()) {
+                    return null;
+                }
+
+                return [
+                    'id'         => $c['id'],
+                    'emp'        => (int) $inicio->N_Empleado,
+                    'nombre'     => $inicio->personal?->Nombre_Completo ?: 'Empleado #' . $inicio->N_Empleado,
+                    'sucursal'   => $inicio->personal?->laboral?->Fisica ?: '—',
+                    'tipo_label' => Incapacidad::etiquetaTipo($inicio->Descripcion),
+                    'tipo_code'  => Incapacidad::codigoPrenomina($inicio->Descripcion),
+                    'periodos'   => $periodos,
+                    'pend'       => $periodos->where('subido', false)->count(),
+                    // Candado tipo de pago (12-15): si no puede, el check sale bloqueado con este aviso
+                    'bloqueo'    => $userActual->avisoParaTipoPago($inicio->personal?->laboral?->Tipo_Pago),
+                ];
+            })
+                ->filter()
+                ->sortBy([['pend', 'desc'], ['id', 'desc']]) // primero los que tienen pendientes
+                ->values();
+        }
+
         $baseKpi = fn () => Incapacidad::when(
             $empleadosPermitidos !== null,
             fn ($q) => $q->whereIn('N_Empleado', $empleadosPermitidos)
@@ -187,6 +237,7 @@ class IncapacidadController extends Controller
             'solicitudes',
             'casos',
             'exportFilas',
+            'nominaCasos',
             'kpis',
             'hoyMx',
             'anioActual',

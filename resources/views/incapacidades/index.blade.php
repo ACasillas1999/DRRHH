@@ -80,6 +80,18 @@
                 <span class="inc-tab-badge-pending">{{ $kpis['pendientes'] }}</span>
             @endif
         </button>
+        {{-- Pestaña Nóminas (12-18): exclusiva de quien palomea "Visto por nóminas" --}}
+        @can('actions.nomina_visto')
+            @php $nNomPendPeriodos = $nominaCasos->sum('pend'); @endphp
+            <button type="button" class="inc-tab-btn" data-tab="inc-nomina-tab" onclick="switchIncTab('inc-nomina-tab')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+                    <line x1="2" y1="10" x2="22" y2="10"></line>
+                </svg>
+                Nóminas
+                <span class="inc-tab-badge-pending {{ $nNomPendPeriodos > 0 ? '' : 'hidden' }}" id="nom-tab-badge">{{ $nNomPendPeriodos }}</span>
+            </button>
+        @endcan
     </div>
 
     <!-- PESTAÑA 1: PERSONAL -->
@@ -420,6 +432,87 @@
             </div>
         </div>
     </div>
+
+    @can('actions.nomina_visto')
+    <!-- PESTAÑA 3: NÓMINAS (12-18). Solo periodos APROBADOS; el check es el mismo que en el modal del caso -->
+    <div id="inc-nomina-tab" class="inc-tab-panel">
+        <div class="table-container-card">
+            <div class="table-header-toolbar flex-between">
+                <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                    <h3 class="table-toolbar-title" style="margin-right: 0.5rem;">Visto por nóminas</h3>
+                    <button type="button" class="inc-filter-pill active" data-nomfiltro="PEND" onclick="setNomFiltro('PEND')" title="Periodos aprobados que faltan de palomear">
+                        ⏳ Pendientes <span class="inc-pill-n" id="nom-n-PEND">0</span>
+                    </button>
+                    <button type="button" class="inc-filter-pill" data-nomfiltro="VISTOS" onclick="setNomFiltro('VISTOS')" title="Periodos ya palomeados por nóminas">
+                        ✓ Vistos <span class="inc-pill-n" id="nom-n-VISTOS">0</span>
+                    </button>
+                    <button type="button" class="inc-filter-pill" data-nomfiltro="ALL" onclick="setNomFiltro('ALL')">
+                        Todos <span class="inc-pill-n" id="nom-n-ALL">0</span>
+                    </button>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+                    <div class="search-input-box">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="search-icon">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="text" id="nomSearch" oninput="applyNomFilter()" placeholder="Buscar empleado, # o tipo...">
+                    </div>
+                </div>
+            </div>
+
+            {{-- Una fila por periodo (inicio o extensión aprobada). Decisión del usuario 12-18: solo esta vista --}}
+            <div class="table-responsive" id="nom-wrap-periodo">
+                <table class="premium-table">
+                    <thead>
+                        <tr><th>Empleado</th><th>Tipo</th><th>Fase</th><th>Periodo</th><th>Días</th><th>Nómina</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @php
+                            // Pendientes primero; dentro de cada grupo, lo más reciente arriba
+                            $nomPeriodos = $nominaCasos
+                                ->flatMap(fn ($c) => $c['periodos']->map(fn ($p) => $p + ['caso' => $c]))
+                                ->sortBy([['subido', 'asc'], ['fi_iso', 'desc']])
+                                ->values();
+                        @endphp
+                        @foreach($nomPeriodos as $p)
+                            @php $c = $p['caso']; @endphp
+                            <tr class="nom-row-periodo" data-periodo="{{ $p['id'] }}" data-caso="{{ $c['id'] }}"
+                                data-subido="{{ $p['subido'] ? '1' : '0' }}"
+                                data-search="#{{ $c['emp'] }} {{ $c['nombre'] }} {{ $c['tipo_label'] }} {{ $c['tipo_code'] }} {{ $c['sucursal'] }}">
+                                <td>
+                                    <div class="font-semibold">#{{ $c['emp'] }} — {{ $c['nombre'] }}</div>
+                                    <div class="nom-sub">{{ $c['sucursal'] }}</div>
+                                </td>
+                                <td style="white-space: nowrap;"><span class="badge-inc-code" title="{{ $c['tipo_label'] }}">{{ $c['tipo_code'] }}</span> <span style="font-size: 0.78rem; font-weight: 600;">{{ $c['tipo_label'] }}</span></td>
+                                <td style="white-space: nowrap;">{{ $p['fase'] }} <span class="nom-sub">#{{ $p['id'] }}</span></td>
+                                <td style="white-space: nowrap;">{{ $p['fi'] }} → {{ $p['ff'] }}</td>
+                                <td>{{ $p['dias'] }}</td>
+                                <td>
+                                    @if($c['bloqueo'])
+                                        {{-- Candado tipo de pago (12-15): se ve el estatus pero no se puede palomear --}}
+                                        <span class="vac-nomina-static {{ $p['subido'] ? 'is-checked' : '' }}" title="{{ $c['bloqueo'] }}">🔒 {{ $p['subido'] ? 'Visto por nóminas' : 'Pendiente de nóminas' }}</span>
+                                    @else
+                                        <label class="vac-nomina-check {{ $p['subido'] ? 'is-checked' : '' }}" data-nom-id="{{ $p['id'] }}"
+                                               title="{{ $p['subido'] ? 'Vista por nóminas: ' . $p['info'] : 'Pendiente de nóminas' }}">
+                                            <input type="checkbox" {{ $p['subido'] ? 'checked' : '' }} onchange="toggleNominaTab({{ $p['id'] }}, this)">
+                                            <span class="vac-nomina-box"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.5 5 9 9.5 3.5"/></svg></span>
+                                            <span class="vac-nomina-label">{{ $p['subido'] ? 'Visto por nóminas' : 'Pendiente de nóminas' }}</span>
+                                        </label>
+                                    @endif
+                                    <div class="nom-sub" data-nom-info="{{ $p['id'] }}">{{ $p['info'] }}</div>
+                                </td>
+                                <td><button type="button" class="inc-btn-main is-ver" onclick="openIncCasoModal({{ $c['id'] }})">Ver</button></td>
+                            </tr>
+                        @endforeach
+                        <tr class="nom-empty hidden"><td colspan="7" class="no-records-row">No hay periodos en este filtro. 🎉</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+        </div>
+    </div>
+    @endcan
 </div>
 
 @can('actions.incapacidades_solicitar')
@@ -939,6 +1032,9 @@
 
     /* Botón principal (uno por fila) + menú ⋯ */
     .inc-btn-main + .inc-btn-main { margin-left: 0.3rem; } /* Ver + acción lado a lado */
+    /* Pestaña Nóminas (12-18) */
+    .nom-sub { font-size: 0.72rem; color: var(--text-muted); }
+    #inc-nomina-tab .vac-nomina-check, #inc-nomina-tab .vac-nomina-static { white-space: nowrap; }
     .inc-btn-main { border: none; border-radius: 8px; padding: 0.38rem 0.8rem; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
     .inc-btn-main.is-ok { background: #10b981; color: #ffffff; }
     .inc-btn-main.is-ok:hover { background: #059669; }
@@ -1548,6 +1644,8 @@
     // VER = solo ve el estatus (RH). Sin ninguno (jefe) no se muestra nada de nómina
     const PUEDE_NOMINA_INC = @json(auth()->user()->can('actions.nomina_visto'));
     const VER_NOMINA_INC = @json(auth()->user()->can('actions.nomina_visto') || auth()->user()->can('actions.incapacidades_aprobar'));
+    // Quien palomea y NO aprueba (usuario de Nóminas) abre directo la pestaña Nóminas
+    const ABRIR_NOMINA_INC = @json(auth()->user()->can('actions.nomina_visto') && !auth()->user()->can('actions.incapacidades_aprobar'));
     const DOCS_INICIO_INC = @json($docsInicioPorTipo);
     const ACCEPT_DOCS_INC = '.pdf,.jpg,.jpeg,.png,.doc,.docx';
     let casoIncActual = null; // última respuesta de /incapacidades/{id}/caso
@@ -2119,11 +2217,123 @@
         downloadIncExcel(headers, data, `Incapacidades_Personal_${@json($hoyMx)}.xls`);
     }
 
+    // ===================== Pestaña Nóminas (12-18) =====================
+    // Filtro (Pendientes / Vistos / Todos) + buscador. Una fila por periodo: está vista o pendiente
+    let nomFiltro = 'PEND';
+    const normNom = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+    function setNomFiltro(filtro) {
+        nomFiltro = filtro;
+        document.querySelectorAll('[data-nomfiltro]').forEach(b => b.classList.toggle('active', b.dataset.nomfiltro === filtro));
+        applyNomFilter();
+    }
+
+    function applyNomFilter() {
+        const wrap = document.getElementById('nom-wrap-periodo');
+        if (!wrap) return; // sin permiso nomina_visto la pestaña no existe
+        const q = normNom(document.getElementById('nomSearch')?.value.trim());
+        const cuenta = { PEND: 0, VISTOS: 0, ALL: 0 };
+        let visibles = 0;
+
+        wrap.querySelectorAll('.nom-row-periodo').forEach(row => {
+            const pendiente = row.dataset.subido === '0';
+            const pasaBusqueda = !q || normNom(row.dataset.search).includes(q);
+            if (pasaBusqueda) {
+                cuenta.ALL++;
+                cuenta[pendiente ? 'PEND' : 'VISTOS']++;
+            }
+            const ver = pasaBusqueda && (nomFiltro === 'ALL' || (nomFiltro === 'PEND') === pendiente);
+            row.style.display = ver ? '' : 'none';
+            if (ver) visibles++;
+        });
+
+        Object.entries(cuenta).forEach(([k, n]) => {
+            const el = document.getElementById(`nom-n-${k}`);
+            if (el) el.textContent = n;
+        });
+        wrap.querySelector('.nom-empty')?.classList.toggle('hidden', visibles > 0);
+    }
+
+    // Palomea / despalomea un periodo desde la pestaña. Mismo endpoint que el check del modal
+    async function toggleNominaTab(id, checkboxEl) {
+        const subido = Boolean(checkboxEl.checked);
+        const confirmRes = await Swal.fire({
+            icon: 'question',
+            title: subido ? '¿Marcar como visto por nóminas?' : '¿Regresar a pendiente de nóminas?',
+            text: subido
+                ? 'Confirma que este periodo de incapacidad ya fue capturado en el sistema de nóminas.'
+                : 'Se marcará nuevamente como pendiente de nóminas.',
+            showCancelButton: true,
+            confirmButtonText: subido ? 'Sí, ya está visto' : 'Sí, marcar pendiente',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: subido ? '#10b981' : '#d97706',
+            cancelButtonColor: '#64748b'
+        });
+        if (!confirmRes.isConfirmed) {
+            checkboxEl.checked = !subido;
+            return;
+        }
+
+        checkboxEl.disabled = true;
+        try {
+            const resp = await fetch(`/incapacidades/${id}/nomina`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({ subido })
+            });
+            const payload = await resp.json().catch(() => ({}));
+            if (!resp.ok || !payload.success) throw new Error(payload.error || 'No se pudo actualizar.');
+
+            const info = subido ? `${payload.nomina_nombre || 'Usuario'}${payload.nomina_fecha ? ' · ' + payload.nomina_fecha : ''}` : '';
+
+            document.querySelectorAll(`[data-nom-id="${id}"]`).forEach(w => {
+                w.classList.toggle('is-checked', subido);
+                const inp = w.querySelector('input');
+                if (inp) inp.checked = subido;
+                const lbl = w.querySelector('.vac-nomina-label');
+                if (lbl) lbl.textContent = subido ? 'Visto por nóminas' : 'Pendiente de nóminas';
+                w.title = subido ? `Vista por nóminas: ${info}` : 'Pendiente de nóminas';
+            });
+            document.querySelectorAll(`[data-nom-info="${id}"]`).forEach(el => { el.textContent = info; });
+
+            const filaPeriodo = document.querySelector(`.nom-row-periodo[data-periodo="${id}"]`);
+            if (filaPeriodo) {
+                filaPeriodo.dataset.subido = subido ? '1' : '0';
+                const casoId = filaPeriodo.dataset.caso;
+                const delta = subido ? -1 : 1;
+                // La bandeja usa data-nomina-pend para su pastilla "Pend. nómina"
+                const filaBandeja = document.getElementById(`inc-caso-${casoId}`);
+                if (filaBandeja) filaBandeja.setAttribute('data-nomina-pend', Math.max(0, parseInt(filaBandeja.getAttribute('data-nomina-pend') || '0', 10) + delta));
+            }
+
+            const badge = document.getElementById('nom-tab-badge');
+            if (badge) {
+                const n = document.querySelectorAll('.nom-row-periodo[data-subido="0"]').length;
+                badge.textContent = n;
+                badge.classList.toggle('hidden', n === 0);
+            }
+
+            Swal.fire({ toast: true, position: 'top-end', icon: subido ? 'success' : 'info', title: payload.message, showConfirmButton: false, timer: 2000 });
+            applyNomFilter();
+        } catch (err) {
+            checkboxEl.checked = !subido;
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message, confirmButtonText: 'Entendido' });
+        } finally {
+            checkboxEl.disabled = false;
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         const urlTab = new URLSearchParams(window.location.search).get('tab');
-        if (urlTab === 'inc-solicitudes-tab' || urlTab === 'inc-personal-tab') switchIncTab(urlTab);
+        const tabsValidas = ['inc-solicitudes-tab', 'inc-personal-tab', 'inc-nomina-tab'];
+        if (tabsValidas.includes(urlTab) && document.getElementById(urlTab)) {
+            switchIncTab(urlTab);
+        } else if (ABRIR_NOMINA_INC) {
+            switchIncTab('inc-nomina-tab'); // Nóminas (sin aprobar) entra directo a su pestaña
+        }
         applyIncEmpTableView();
         applyIncFilter();
+        applyNomFilter();
     });
 </script>
 @endpush
