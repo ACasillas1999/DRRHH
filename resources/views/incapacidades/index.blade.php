@@ -1045,7 +1045,8 @@
     .inc-btn-main + .inc-btn-main { margin-left: 0.3rem; } /* Ver + acción lado a lado */
     /* Pestaña Nóminas (12-18) */
     .nom-sub { font-size: 0.72rem; color: var(--text-muted); }
-    .nom-caso { display: inline-block; padding: 0.1rem 0.55rem; border-radius: 7px; background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.4); color: #8b5cf6; font-size: 0.76rem; font-weight: 800; white-space: nowrap; }
+    /* Número de caso: solo texto (pedido 12-18). --text-main = blanco en tema oscuro, oscuro en tema claro */
+    .nom-caso { color: var(--text-main); font-size: 0.82rem; font-weight: 800; white-space: nowrap; }
     .nom-emp { min-width: 230px; }
     #inc-nomina-tab .vac-nomina-check, #inc-nomina-tab .vac-nomina-static { white-space: nowrap; }
     .inc-btn-main { border: none; border-radius: 8px; padding: 0.38rem 0.8rem; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
