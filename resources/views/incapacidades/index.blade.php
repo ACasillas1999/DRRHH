@@ -1109,6 +1109,22 @@
     .swal-inc-form { display: flex; flex-direction: column; gap: 0.45rem; text-align: left; font-size: 0.85rem; }
     .swal-inc-form label { font-size: 0.78rem; font-weight: 600; color: #64748b; margin-top: 0.3rem; }
     .swal-inc-hint { font-size: 0.76rem; color: #64748b; }
+    /* SweetAlert en tema oscuro (12-19): el popup venía blanco fijo y los campos oscuros (usan variables del tema).
+       Solo en esta página; el tema claro no cambia. */
+    [data-theme="dark"] .swal2-popup { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-color); }
+    [data-theme="dark"] .swal2-title,
+    [data-theme="dark"] .swal2-html-container { color: var(--text-main); }
+    [data-theme="dark"] .swal-inc-form label,
+    [data-theme="dark"] .swal-inc-hint,
+    [data-theme="dark"] .swal2-input-label { color: var(--text-muted); }
+    [data-theme="dark"] .swal2-input,
+    [data-theme="dark"] .swal2-textarea,
+    [data-theme="dark"] .swal2-select { background: var(--bg-page); color: var(--text-main); border-color: var(--border-color); }
+    [data-theme="dark"] .swal2-validation-message { background: var(--bg-page); color: var(--text-main); }
+    /* El icono ✓ de éxito trae pedazos blancos que tapan el fondo */
+    [data-theme="dark"] .swal2-success-circular-line-left,
+    [data-theme="dark"] .swal2-success-circular-line-right,
+    [data-theme="dark"] .swal2-success-fix { background-color: var(--bg-card) !important; }
     .swal-inc-warn { font-size: 0.78rem; color: #b45309; }
 
     /* ===== RESPONSIVE MÓVIL (TARJETAS) ===== */
