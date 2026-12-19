@@ -303,7 +303,7 @@
                             <circle cx="11" cy="11" r="8"></circle>
                             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                         </svg>
-                        <input type="text" id="incSearch" onkeyup="applyIncFilter()" placeholder="Buscar empleado, puesto, tipo...">
+                        <input type="text" id="incSearch" onkeyup="applyIncFilter()" placeholder="Buscar caso, empleado, puesto, tipo...">
                     </div>
                     <button type="button" class="btn-excel-export" onclick="exportIncSolicitudesToExcel()">
                         <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -321,6 +321,7 @@
                 <table class="premium-table" id="incapacidadesTable">
                     <thead>
                         <tr>
+                            <th class="th-sortable" onclick="sortIncSolicitudesTable('caso', 'num', this)" title="Número de caso: el inicio y sus extensiones comparten el mismo">Caso <span class="sort-icon">⇅</span></th>
                             <th class="th-sortable" onclick="sortIncSolicitudesTable('empleado', 'text', this)">Empleado <span class="sort-icon">⇅</span></th>
                             <th class="th-sortable" onclick="sortIncSolicitudesTable('tipo', 'text', this)">Tipo <span class="sort-icon">⇅</span></th>
                             <th>Caso</th>
@@ -350,11 +351,14 @@
                                 data-nomina-pend="{{ $caso['nomina_pend'] }}"
                                 data-hoy="{{ $caso['en_curso_hoy'] ? '1' : '0' }}"
                                 data-rech="{{ $caso['estado_alta'] === 'RECHAZADO' ? '1' : '0' }}"
+                                data-sort-caso="{{ $caso['id'] }}"
                                 data-sort-empleado="{{ $nombreEmp }}"
                                 data-sort-tipo="{{ $tipoLabel }}"
                                 data-sort-dias="{{ $caso['total_dias'] }}"
                                 data-sort-paso="{{ $caso['orden'] }}">
-                                <td>
+                                {{-- Columna Caso (12-18): mismo número que la pestaña Nóminas y el modal --}}
+                                <td><span class="nom-caso" title="Caso #{{ $caso['id'] }}">#{{ $caso['id'] }}</span></td>
+                                <td class="nom-emp">
                                     <div class="font-semibold">
                                         #{{ $inc->N_Empleado }} — {{ $nombreEmp }}
                                         @if($caso['en_curso_hoy'])
@@ -365,9 +369,10 @@
                                         {{ $inc->personal->laboral->puesto->Nombre_Puesto ?? '—' }} · {{ $inc->personal->laboral->Fisica ?? '—' }}
                                     </div>
                                 </td>
-                                <td style="white-space: nowrap;">
+                                {{-- Tipo en dos líneas (12-18) para que quepa la columna Caso sin sacar el botón Ver --}}
+                                <td>
                                     <span class="badge-inc-code" title="{{ $tipoLabel }}">{{ $tipoCode }}</span>
-                                    <span style="font-size: 0.78rem; font-weight: 600;">{{ $tipoLabel }}</span>
+                                    <div class="nom-sub">{{ $tipoLabel }}</div>
                                 </td>
                                 <td>
                                     {{-- Línea de tiempo del caso: el color de cada cuadro = aprobación de esa fase --}}
@@ -421,11 +426,11 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="no-records-row">No hay incapacidades registradas.</td>
+                                <td colspan="7" class="no-records-row">No hay incapacidades registradas.</td>
                             </tr>
                         @endforelse
                         <tr id="inc-empty-filtered" class="hidden">
-                            <td colspan="6" class="no-records-row">No hay casos en este filtro. 🎉</td>
+                            <td colspan="7" class="no-records-row">No hay casos en este filtro. 🎉</td>
                         </tr>
                     </tbody>
                 </table>
@@ -1147,10 +1152,10 @@
         #incEmpleadosTable tr.inc-emp-row td:last-child { padding-top: 0.45rem; border-top: 1px solid var(--border-color); justify-content: flex-end; }
 
         /* Rediseño A (12-17): en celular la línea de tiempo va centrada y el botón principal a lo ancho */
-        #incapacidadesTable tr.inc-row td:nth-child(3) {
+        #incapacidadesTable tr.inc-row td:nth-child(4) { /* línea de tiempo (col. 4 desde que Caso es la 1ª) */
             justify-content: center; padding: 0.45rem 0; border-top: 1px dashed var(--border-color); border-bottom: 1px dashed var(--border-color);
         }
-        #incapacidadesTable tr.inc-row td:nth-child(4) { display: none; }
+        #incapacidadesTable tr.inc-row td:nth-child(5) { display: none; } /* días */
         #incapacidadesTable tr.inc-row td:last-child { padding-top: 0.35rem; justify-content: flex-end; flex-wrap: nowrap; }
         #incapacidadesTable tr.inc-row td:last-child .inc-btn-main { flex: 1 1 auto; }
         .inc-tl-f { width: 64px; }
