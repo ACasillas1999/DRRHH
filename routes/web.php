@@ -19,6 +19,7 @@ use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\EstimadoController;
 use App\Http\Controllers\DiarioController;
 use App\Http\Controllers\VacacionController;
+use App\Http\Controllers\KioskoVacacionController;
 use App\Http\Controllers\IncapacidadController;
 use App\Http\Controllers\HoraExtraController;
 use App\Http\Controllers\PrenominaController;
@@ -38,6 +39,15 @@ use App\Models\FechaLaboral;
 Route::get('/login', [LoginController::class, 'showForm'])->name('login')->middleware('guest');
 Route::post('/login', [LoginController::class, 'login'])->middleware(['guest', 'throttle:5,1']);
 Route::post('/logout', [LoginController::class, 'logout'])->name('logout')->middleware('auth');
+
+// Kiosko público de Vacaciones (accesible sin login para que los empleados soliciten vacaciones a su jefe directo)
+Route::get('/kiosko/vacaciones', [KioskoVacacionController::class, 'index'])->name('kiosko.vacaciones.index');
+Route::get('/kiosko/vacaciones/buscar', [KioskoVacacionController::class, 'buscar'])
+    ->middleware('throttle:30,1')
+    ->name('kiosko.vacaciones.buscar');
+Route::post('/kiosko/vacaciones', [KioskoVacacionController::class, 'store'])
+    ->middleware('throttle:15,1')
+    ->name('kiosko.vacaciones.store');
 
 // Recibe eventos push de los checadores en modo HTTP Listening (sin auth, el dispositivo no tiene sesión)
 Route::post('/webhooks/checador', [ChecadorWebhookController::class, 'receive']);

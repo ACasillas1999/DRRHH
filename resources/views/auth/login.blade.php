@@ -68,30 +68,66 @@
             background-color: var(--baja-bg); border: 1px solid var(--baja); color: var(--baja);
             border-radius: 10px; padding: 0.7rem 0.9rem; font-size: 0.8rem; margin-bottom: 1rem;
         }
+        .login-stack {
+            width: 100%;
+            max-width: 380px;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        .btn-kiosko-link {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.55rem;
+            width: 100%;
+            padding: 0.85rem 1.1rem;
+            border-radius: 14px;
+            border: 1px solid var(--border-color);
+            background-color: var(--bg-card);
+            color: var(--text-main);
+            font-weight: 600;
+            font-size: 0.88rem;
+            text-decoration: none;
+            box-shadow: var(--shadow-lg);
+            transition: all 0.18s ease;
+        }
+        .btn-kiosko-link:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+            transform: translateY(-1px);
+        }
     </style>
 </head>
 <body data-theme="light">
-    <div class="login-card">
-        <div class="logo-box">AS</div>
-        <h1>Grupo Ascencio</h1>
-        <p class="subtitle">Recursos Humanos</p>
+    <div class="login-stack">
+        <div class="login-card">
+            <div class="logo-box">AS</div>
+            <h1>Grupo Ascencio</h1>
+            <p class="subtitle">Recursos Humanos</p>
 
-        @if ($errors->any())
-            <div class="error-msg">{{ $errors->first() }}</div>
-        @endif
+            @if ($errors->any())
+                <div class="error-msg">{{ $errors->first() }}</div>
+            @endif
 
-        <form method="POST" action="{{ route('login') }}">
-            @csrf
-            <div class="campo">
-                <label for="username">Usuario</label>
-                <input type="text" id="username" name="username" value="{{ old('username') }}" required autofocus>
-            </div>
-            <div class="campo">
-                <label for="password">Contraseña</label>
-                <input type="password" id="password" name="password" required>
-            </div>
-            <button type="submit" class="btn-login">Iniciar Sesión</button>
-        </form>
+            <form method="POST" action="{{ route('login') }}">
+                @csrf
+                <div class="campo">
+                    <label for="username">Usuario</label>
+                    <input type="text" id="username" name="username" value="{{ old('username') }}" required autofocus>
+                </div>
+                <div class="campo">
+                    <label for="password">Contraseña</label>
+                    <input type="password" id="password" name="password" required>
+                </div>
+                <button type="submit" class="btn-login">Iniciar Sesión</button>
+            </form>
+        </div>
+
+        <a href="{{ route('kiosko.vacaciones.index') }}" class="btn-kiosko-link">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><path d="M9 16l2 2 4-4"></path></svg>
+            Solicitar Vacaciones (Kiosko de Empleados)
+        </a>
     </div>
 
     <script>

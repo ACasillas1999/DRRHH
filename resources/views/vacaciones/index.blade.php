@@ -331,7 +331,11 @@
                         @php
                             $est = strtoupper((string) ($vac->Estatus ?: 'PENDIENTE'));
                             $esHoy = $est === 'APROBADO' && $hoyMx >= $vac->Fecha_Inicial && $hoyMx <= $vac->Fecha_Final;
-                            $solicitanteNombre = $vac->solicitanteUsuario?->Nombre ?: ($vac->solicitanteUsuario?->Username ?: ($vac->Solicitante ? 'Usuario #' . $vac->Solicitante : '—'));
+                            $solicitanteNombre = $vac->solicitanteUsuario?->Nombre
+                                ?: ($vac->solicitanteUsuario?->Username
+                                    ?: ($vac->Solicitante === 'Kiosko'
+                                        ? 'Kiosko (Empleado)'
+                                        : ($vac->Solicitante ? 'Usuario #' . $vac->Solicitante : '—')));
                             $solicitanteRol = $vac->solicitanteUsuario?->Rol ?: '';
 
                             $jefeDirectoId = $vac->personal?->laboral?->Jefe_Directo_ID ? (int) $vac->personal->laboral->Jefe_Directo_ID : null;
