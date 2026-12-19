@@ -456,7 +456,7 @@
                             <circle cx="11" cy="11" r="8"></circle>
                             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                         </svg>
-                        <input type="text" id="nomSearch" oninput="applyNomFilter()" placeholder="Buscar empleado, # o tipo...">
+                        <input type="text" id="nomSearch" oninput="applyNomFilter()" placeholder="Buscar caso, empleado, # o tipo...">
                     </div>
                 </div>
             </div>
@@ -465,7 +465,7 @@
             <div class="table-responsive" id="nom-wrap-periodo">
                 <table class="premium-table">
                     <thead>
-                        <tr><th>Empleado</th><th>Tipo</th><th>Fase</th><th>Periodo</th><th>Días</th><th>Nómina</th><th></th></tr>
+                        <tr><th title="Número de caso: el inicio y sus extensiones comparten el mismo">Caso</th><th>Empleado</th><th>Tipo</th><th>Fase</th><th>Periodo</th><th>Días</th><th>Nómina</th><th></th></tr>
                     </thead>
                     <tbody>
                         @php
@@ -479,13 +479,19 @@
                             @php $c = $p['caso']; @endphp
                             <tr class="nom-row-periodo" data-periodo="{{ $p['id'] }}" data-caso="{{ $c['id'] }}"
                                 data-subido="{{ $p['subido'] ? '1' : '0' }}"
-                                data-search="#{{ $c['emp'] }} {{ $c['nombre'] }} {{ $c['tipo_label'] }} {{ $c['tipo_code'] }} {{ $c['sucursal'] }}">
-                                <td>
+                                data-search="caso #{{ $c['id'] }} #{{ $c['emp'] }} {{ $c['nombre'] }} {{ $c['tipo_label'] }} {{ $c['tipo_code'] }} {{ $c['sucursal'] }}">
+                                {{-- Columna Caso (pedido 12-18, opción A): mismo número en el inicio y sus extensiones --}}
+                                <td><span class="nom-caso" title="Caso #{{ $c['id'] }}">#{{ $c['id'] }}</span></td>
+                                <td class="nom-emp">
                                     <div class="font-semibold">#{{ $c['emp'] }} — {{ $c['nombre'] }}</div>
                                     <div class="nom-sub">{{ $c['sucursal'] }}</div>
                                 </td>
-                                <td style="white-space: nowrap;"><span class="badge-inc-code" title="{{ $c['tipo_label'] }}">{{ $c['tipo_code'] }}</span> <span style="font-size: 0.78rem; font-weight: 600;">{{ $c['tipo_label'] }}</span></td>
-                                <td style="white-space: nowrap;">{{ $p['fase'] }} <span class="nom-sub">#{{ $p['id'] }}</span></td>
+                                <td>
+                                    <span class="badge-inc-code" title="{{ $c['tipo_label'] }}">{{ $c['tipo_code'] }}</span>
+                                    <div class="nom-sub">{{ $c['tipo_label'] }}</div>
+                                </td>
+                                {{-- El # del periodo va en el tooltip para no confundirlo con el # de caso --}}
+                                <td style="white-space: nowrap;" title="Periodo #{{ $p['id'] }}">{{ $p['fase'] }}</td>
                                 <td style="white-space: nowrap;">{{ $p['fi'] }} → {{ $p['ff'] }}</td>
                                 <td>{{ $p['dias'] }}</td>
                                 <td>
@@ -505,7 +511,7 @@
                                 <td><button type="button" class="inc-btn-main is-ver" onclick="openIncCasoModal({{ $c['id'] }})">Ver</button></td>
                             </tr>
                         @endforeach
-                        <tr class="nom-empty hidden"><td colspan="7" class="no-records-row">No hay periodos en este filtro. 🎉</td></tr>
+                        <tr class="nom-empty hidden"><td colspan="8" class="no-records-row">No hay periodos en este filtro. 🎉</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -1034,6 +1040,8 @@
     .inc-btn-main + .inc-btn-main { margin-left: 0.3rem; } /* Ver + acción lado a lado */
     /* Pestaña Nóminas (12-18) */
     .nom-sub { font-size: 0.72rem; color: var(--text-muted); }
+    .nom-caso { display: inline-block; padding: 0.1rem 0.55rem; border-radius: 7px; background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.4); color: #8b5cf6; font-size: 0.76rem; font-weight: 800; white-space: nowrap; }
+    .nom-emp { min-width: 230px; }
     #inc-nomina-tab .vac-nomina-check, #inc-nomina-tab .vac-nomina-static { white-space: nowrap; }
     .inc-btn-main { border: none; border-radius: 8px; padding: 0.38rem 0.8rem; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
     .inc-btn-main.is-ok { background: #10b981; color: #ffffff; }
