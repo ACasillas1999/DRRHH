@@ -5,8 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\HistorialCambio;
 use App\Models\Incidencia;
 use App\Models\LaboralEmpleado;
+use App\Models\NotificacionUsuario;
 use App\Models\Personal;
+use App\Models\Usuario;
 use App\Models\Vacacion;
+use App\Services\WhatsAppService;
 use App\Support\AsistenciaHelper;
 use Carbon\Carbon;
 use App\Http\Controllers\Concerns\ValidaTipoPago;
@@ -195,7 +198,7 @@ class VacacionController extends Controller
             ], 403);
         }
 
-        $laboral = LaboralEmpleado::where('N_Empleado', $nEmpleado)->first();
+        $laboral = LaboralEmpleado::with(['personal', 'jefeDirecto'])->where('N_Empleado', $nEmpleado)->first();
         if (!$laboral) {
             return response()->json([
                 'success' => false,
@@ -241,6 +244,48 @@ class VacacionController extends Controller
             'VoBo_Jefe_Nombre' => null,
             'VoBo_Jefe_Fecha'  => null,
         ]);
+
+        // Notificación por WhatsApp (plantilla notificacion_rh_sistema: Paso 1 Jefe Directo, o directo a RH si no tiene jefe)
+        $wa = app(WhatsAppService::class);
+        $fiFmt = Carbon::parse($fechaInicial)->format('d/m/Y');
+        $ffFmt = Carbon::parse($fechaFinal)->format('d/m/Y');
+        $nombreEmp = $laboral->personal?->Nombre_Completo ?: "Empleado #{$nEmpleado}";
+        $nombreSol = $user?->Nombre ?: ($user?->Username ?: 'tu jefe directo');
+        $periodoTxt = "{$fiFmt} al {$ffFmt} ({$tomadas} día(s))";
+
+        if ($jefeDirectoId !== null) {
+            $jefeUser = $laboral->jefeDirecto ?: Usuario::find($jefeDirectoId);
+            $wa->notifySolicitudToUser(
+                $jefeUser,
+                'Vacaciones',
+                $vacacion->ID,
+                "{$nombreEmp} (#{$nEmpleado})",
+                $periodoTxt,
+                'Pendiente de visto bueno del jefe directo',
+                $user ? (int) $user->ID : null
+            );
+        } else {
+            $wa->notifySolicitudToPermission(
+                'actions.vacaciones_notificar_rh',
+                'Vacaciones',
+                $vacacion->ID,
+                "{$nombreEmp} (#{$nEmpleado})",
+                $periodoTxt,
+                'Pendiente de aprobación final de RH',
+                $laboral->Tipo_Pago,
+                $user ? (int) $user->ID : null
+            );
+        }
+
+        // Notificar también al empleado (Celular/Teléfono en personales) que se registró su solicitud
+        $wa->notifySolicitudToEmpleado(
+            $laboral->personal,
+            'Vacaciones',
+            $vacacion->ID,
+            $periodoTxt,
+            "Solicitud registrada por {$nombreSol} — En espera de autorización",
+            [$user?->Telefono]
+        );
 
         $mensaje = $jefeDirectoId !== null
             ? 'Solicitud enviada. Primero requiere el visto bueno del Jefe Directo y después la aprobación final de RH.'
@@ -308,6 +353,53 @@ class VacacionController extends Controller
             'Cambio'     => "VoBo de Jefe Directo otorgado para vacaciones ({$fi} al {$ff}, {$vacacion->Tomadas} día(s)). Pendiente de aprobación final de RH.",
             'Fecha_Hora' => $ahoraMx,
         ]);
+
+        // Notificar al solicitante el avance a aprobación de RH
+        $nombreEmp = $vacacion->personal?->Nombre_Completo ?: 'Empleado #' . $vacacion->N_Empleado;
+        NotificacionUsuario::notificar(
+            $vacacion->Solicitante ? (int) $vacacion->Solicitante : null,
+            'vacaciones',
+            'VOBO_JEFE',
+            "VoBo de Jefe Directo — {$nombreEmp}",
+            "Tu solicitud ({$fi} al {$ff}, {$vacacion->Tomadas} día(s)) recibió VoBo de {$nombreRevisor}. Pasa a aprobación de RH.",
+            route('vacaciones.index', ['tab' => 'vac-solicitudes-tab']),
+            (int) $vacacion->ID,
+            (int) $user->ID
+        );
+
+        // WhatsApp: 1) roles de RH configurados, 2) solicitante
+        $wa = app(WhatsAppService::class);
+        $periodoTxt = "{$fi} al {$ff} ({$vacacion->Tomadas} día(s))";
+        $wa->notifySolicitudToPermission(
+            'actions.vacaciones_notificar_rh',
+            'Vacaciones',
+            $vacacion->ID,
+            "{$nombreEmp} (#{$vacacion->N_Empleado})",
+            $periodoTxt,
+            "VoBo de {$nombreRevisor} listo — Pendiente de aprobación de RH",
+            $vacacion->personal?->laboral?->Tipo_Pago,
+            (int) $user->ID
+        );
+        $solUserVobo = $vacacion->Solicitante ? Usuario::find((int) $vacacion->Solicitante) : null;
+        if ($solUserVobo) {
+            $wa->notifySolicitudToUser(
+                $solUserVobo,
+                'Vacaciones',
+                $vacacion->ID,
+                "{$nombreEmp} (#{$vacacion->N_Empleado})",
+                $periodoTxt,
+                "Recibió VoBo de {$nombreRevisor} — Pasa a aprobación de RH",
+                (int) $user->ID
+            );
+        }
+        $wa->notifySolicitudToEmpleado(
+            $vacacion->personal,
+            'Vacaciones',
+            $vacacion->ID,
+            $periodoTxt,
+            "Recibió VoBo de {$nombreRevisor} — Pasa a aprobación de RH",
+            [$solUserVobo?->Telefono, $user->Telefono]
+        );
 
         return response()->json([
             'success' => true,
@@ -405,6 +497,56 @@ class VacacionController extends Controller
             ]);
         });
 
+        // Notificar al solicitante que sus vacaciones fueron aprobadas por RH
+        $fi = Carbon::parse($vacacion->Fecha_Inicial)->format('d/m/Y');
+        $ff = Carbon::parse($vacacion->Fecha_Final)->format('d/m/Y');
+        $nombreEmp = $vacacion->personal?->Nombre_Completo ?: 'Empleado #' . $vacacion->N_Empleado;
+        $nombreRh = $user?->Nombre ?: ($user?->Username ?: 'RH');
+        NotificacionUsuario::notificar(
+            $vacacion->Solicitante ? (int) $vacacion->Solicitante : null,
+            'vacaciones',
+            'APROBADO',
+            "Vacaciones aprobadas — {$nombreEmp}",
+            "Tu solicitud ({$fi} al {$ff}, {$vacacion->Tomadas} día(s)) fue aprobada por {$nombreRh}.",
+            route('vacaciones.index', ['tab' => 'vac-solicitudes-tab']),
+            (int) $vacacion->ID,
+            $user ? (int) $user->ID : null
+        );
+
+        // WhatsApp: 1) roles de Nóminas configurados, 2) solicitante
+        $wa = app(WhatsAppService::class);
+        $periodoTxt = "{$fi} al {$ff} ({$vacacion->Tomadas} día(s))";
+        $wa->notifySolicitudToPermission(
+            'actions.vacaciones_notificar_nomina',
+            'Vacaciones',
+            $vacacion->ID,
+            "{$nombreEmp} (#{$vacacion->N_Empleado})",
+            $periodoTxt,
+            "Aprobada por {$nombreRh} — Pendiente de cargar en Nómina",
+            $vacacion->personal?->laboral?->Tipo_Pago,
+            $user ? (int) $user->ID : null
+        );
+        $solUserAprob = $vacacion->Solicitante ? Usuario::find((int) $vacacion->Solicitante) : null;
+        if ($solUserAprob) {
+            $wa->notifySolicitudToUser(
+                $solUserAprob,
+                'Vacaciones',
+                $vacacion->ID,
+                "{$nombreEmp} (#{$vacacion->N_Empleado})",
+                $periodoTxt,
+                "Aprobada por {$nombreRh}",
+                $user ? (int) $user->ID : null
+            );
+        }
+        $wa->notifySolicitudToEmpleado(
+            $vacacion->personal,
+            'Vacaciones',
+            $vacacion->ID,
+            $periodoTxt,
+            "Aprobada por {$nombreRh}",
+            [$solUserAprob?->Telefono, $user?->Telefono]
+        );
+
         return response()->json([
             'success'     => true,
             'message'     => "Vacaciones aprobadas y aplicadas. Saldo disponible actualizado a {$nuevoSaldo} día(s).",
@@ -471,6 +613,44 @@ class VacacionController extends Controller
             'Cambio'     => "Solicitud de vacaciones rechazada ({$fi} al {$ff}). Motivo: {$motivo}",
             'Fecha_Hora' => $ahoraMx,
         ]);
+
+        // Notificar al solicitante el rechazo y motivo
+        $nombreEmp = $vacacion->personal?->Nombre_Completo ?: 'Empleado #' . $vacacion->N_Empleado;
+        $nombreRevisor = $user?->Nombre ?: ($user?->Username ?: 'Revisor');
+        NotificacionUsuario::notificar(
+            $vacacion->Solicitante ? (int) $vacacion->Solicitante : null,
+            'vacaciones',
+            'RECHAZADO',
+            "Vacaciones rechazadas — {$nombreEmp}",
+            "Tu solicitud ({$fi} al {$ff}) fue rechazada por {$nombreRevisor}. Motivo: {$motivo}",
+            route('vacaciones.index', ['tab' => 'vac-solicitudes-tab']),
+            (int) $vacacion->ID,
+            $user ? (int) $user->ID : null
+        );
+
+        // WhatsApp al solicitante y al empleado
+        $waRech = app(WhatsAppService::class);
+        $periodoRech = "{$fi} al {$ff} ({$vacacion->Tomadas} día(s))";
+        $solUserRech = $vacacion->Solicitante ? Usuario::find((int) $vacacion->Solicitante) : null;
+        if ($solUserRech) {
+            $waRech->notifySolicitudToUser(
+                $solUserRech,
+                'Vacaciones',
+                $vacacion->ID,
+                "{$nombreEmp} (#{$vacacion->N_Empleado})",
+                $periodoRech,
+                "Rechazada por {$nombreRevisor} — Motivo: {$motivo}",
+                $user ? (int) $user->ID : null
+            );
+        }
+        $waRech->notifySolicitudToEmpleado(
+            $vacacion->personal,
+            'Vacaciones',
+            $vacacion->ID,
+            $periodoRech,
+            "Rechazada por {$nombreRevisor} — Motivo: {$motivo}",
+            [$solUserRech?->Telefono, $user?->Telefono]
+        );
 
         return response()->json([
             'success' => true,
@@ -643,7 +823,7 @@ class VacacionController extends Controller
             'motivo.min'                => 'El motivo debe tener al menos 4 caracteres.',
         ]);
 
-        $laboral = LaboralEmpleado::where('N_Empleado', $nEmpleado)->first();
+        $laboral = LaboralEmpleado::with(['personal', 'jefeDirecto'])->where('N_Empleado', $nEmpleado)->first();
         if (!$laboral) {
             return response()->json([
                 'success' => false,

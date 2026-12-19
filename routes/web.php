@@ -67,6 +67,10 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::get('/notificaciones', [EmpleadoController::class, 'notificaciones'])->name('notificaciones');
+    Route::post('/notificaciones/{id}/leer', [EmpleadoController::class, 'marcarNotificacionLeida'])
+        ->whereNumber('id')->name('notificaciones.leer');
+    Route::post('/notificaciones/leer-todas', [EmpleadoController::class, 'marcarTodasNotificacionesLeidas'])
+        ->name('notificaciones.leerTodas');
 
     Route::middleware('can:modules.empleados')->group(function () {
         Route::get('/empleados', [EmpleadoController::class, 'index'])->name('empleados.index');

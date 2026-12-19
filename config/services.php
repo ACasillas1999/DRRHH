@@ -35,4 +35,14 @@ return [
         ],
     ],
 
+    'whatsapp' => [
+        'token'                => env('WABA_TOKEN'),
+        'phone_number_id'      => env('WABA_PHONE_NUMBER_ID'),
+        'version'              => env('WABA_VERSION', 'v20.0'),
+        'default_country_code' => env('WABA_DEFAULT_COUNTRY_CODE', '52'),
+        'template_name'        => env('WABA_TEMPLATE_NAME'),
+        'template_lang'        => env('WABA_TEMPLATE_LANG', 'es_MX'),
+        'timeout'              => (int) env('WABA_TIMEOUT', 8),
+    ],
+
 ];
