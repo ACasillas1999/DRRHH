@@ -158,6 +158,56 @@ class IncapacidadController extends Controller
             ]);
         })->values();
 
+        // Pestaña "Nóminas" (12-18): SOLO para quien palomea (permiso nomina_visto). Casos con al menos
+        // un periodo APROBADO; cada periodo trae su check. La vista pinta una fila por periodo.
+        // Sale de $casos (los mismos 500 más recientes de la bandeja), sin consultas extra.
+        $nominaCasos = collect();
+        $userActual = auth()->user();
+        if ($userActual?->can('actions.nomina_visto')) {
+            $nominaCasos = $casos->map(function (array $c) use ($userActual) {
+                $inicio = $c['inicio'];
+                $nExt = 0; // misma numeración que el modal (cuenta también extensiones rechazadas)
+                $periodos = $c['filas']->map(function (Incapacidad $f) use (&$nExt) {
+                    $titulo = $f->Incapacidad_Origen_ID ? 'Extensión ' . (++$nExt) : 'Inicio';
+                    if ($f->Estatus !== Incapacidad::ESTATUS_APROBADO) {
+                        return null;
+                    }
+                    return [
+                        'id'     => (int) $f->ID,
+                        'fase'   => $titulo,
+                        'fi'     => Carbon::parse($f->Fecha_Inicio)->format('d/m/Y'),
+                        'ff'     => Carbon::parse($f->Fecha_Fin)->format('d/m/Y'),
+                        'fi_iso' => Carbon::parse($f->Fecha_Inicio)->toDateString(), // para ordenar
+                        'dias'   => (int) $f->Total_Dias,
+                        'subido' => (bool) $f->Subido_Nomina,
+                        'info'   => $f->Subido_Nomina
+                            ? ($f->Nomina_Nombre ?: 'Usuario') . ($f->Nomina_Fecha ? ' · ' . $f->Nomina_Fecha->format('d/m/Y H:i') : '')
+                            : '',
+                    ];
+                })->filter()->values();
+
+                if ($periodos->isEmpty()) {
+                    return null;
+                }
+
+                return [
+                    'id'         => $c['id'],
+                    'emp'        => (int) $inicio->N_Empleado,
+                    'nombre'     => $inicio->personal?->Nombre_Completo ?: 'Empleado #' . $inicio->N_Empleado,
+                    'sucursal'   => $inicio->personal?->laboral?->Fisica ?: '—',
+                    'tipo_label' => Incapacidad::etiquetaTipo($inicio->Descripcion),
+                    'tipo_code'  => Incapacidad::codigoPrenomina($inicio->Descripcion),
+                    'periodos'   => $periodos,
+                    'pend'       => $periodos->where('subido', false)->count(),
+                    // Candado tipo de pago (12-15): si no puede, el check sale bloqueado con este aviso
+                    'bloqueo'    => $userActual->avisoParaTipoPago($inicio->personal?->laboral?->Tipo_Pago),
+                ];
+            })
+                ->filter()
+                ->sortBy([['pend', 'desc'], ['id', 'desc']]) // primero los que tienen pendientes
+                ->values();
+        }
+
         $baseKpi = fn () => Incapacidad::when(
             $empleadosPermitidos !== null,
             fn ($q) => $q->whereIn('N_Empleado', $empleadosPermitidos)
@@ -187,6 +237,7 @@ class IncapacidadController extends Controller
             'solicitudes',
             'casos',
             'exportFilas',
+            'nominaCasos',
             'kpis',
             'hoyMx',
             'anioActual',
@@ -550,15 +601,13 @@ class IncapacidadController extends Controller
         ]);
 
         $user = auth()->user();
-        $puedeGestionarNomina = $user && (
-            in_array($user->Rol, ['Admin', 'RH', 'Nominas'], true)
-            || $user->can('actions.incapacidades_aprobar')
-        );
+        // 12-18: solo quien tenga el permiso de nómina (antes rol fijo Admin/RH/Nominas o quien aprueba)
+        $puedeGestionarNomina = $user && $user->can('actions.nomina_visto');
 
         if (!$puedeGestionarNomina) {
             return response()->json([
                 'success' => false,
-                'error'   => 'Solo Admin, RH o Nóminas pueden actualizar el estatus en el sistema de nóminas.',
+                'error'   => 'No tienes permiso para marcar el visto de nóminas.',
             ], 403);
         }
 
@@ -752,7 +801,7 @@ class IncapacidadController extends Controller
                 // Nómina por periodo (12-17): la casilla se movió de la bandeja al modal del caso
                 'subido_nomina' => (bool) $inc->Subido_Nomina,
                 'nomina_info'   => $inc->Subido_Nomina
-                    ? 'Subida por ' . ($inc->Nomina_Nombre ?: 'Usuario') . ($inc->Nomina_Fecha ? ' · ' . $inc->Nomina_Fecha->format('d/m/Y H:i') : '')
+                    ? 'Vista por nóminas: ' . ($inc->Nomina_Nombre ?: 'Usuario') . ($inc->Nomina_Fecha ? ' · ' . $inc->Nomina_Fecha->format('d/m/Y H:i') : '')
                     : 'Pendiente de subir al sistema de nóminas',
             ];
         })->values();
@@ -1340,7 +1389,6 @@ class IncapacidadController extends Controller
         $user = auth()->user();
         $miId = (int) ($user?->ID ?? 0);
         $puedeAprobarRh = (bool) $user?->can('actions.incapacidades_aprobar');
-        $puedeSolicitar = (bool) $user?->can('actions.incapacidades_solicitar');
 
         // Todas las filas de esos casos, ordenadas por fecha, con lo que pinta la bandeja
         $filasPorCaso = Incapacidad::with(['personal.laboral.puesto', 'personal.laboral.jefeDirecto', 'solicitanteUsuario'])
@@ -1362,7 +1410,7 @@ class IncapacidadController extends Controller
                 : $a->format('d/m') . '–' . $b->format('d/m');
         };
 
-        return $casoIds->map(function (int $casoId) use ($filasPorCaso, $hoyMx, $user, $miId, $puedeAprobarRh, $puedeSolicitar, $periodo) {
+        return $casoIds->map(function (int $casoId) use ($filasPorCaso, $hoyMx, $user, $miId, $puedeAprobarRh, $periodo) {
             $filas = $filasPorCaso->get($casoId, collect());
             if ($filas->isEmpty()) {
                 return null;
@@ -1436,6 +1484,7 @@ class IncapacidadController extends Controller
             };
 
             // ---- Siguiente paso (depende de quién ve) ----
+            // 'boton' = texto del botón de ACCIÓN (el botón "Ver" la vista lo pinta siempre, 12-18)
             $paso = ['accion' => 'caso', 'boton' => 'Ver', 'fila_id' => $inicio->ID, 'puede_rechazar' => false];
             if ($pendiente) {
                 $fase = $pendiente->Incapacidad_Origen_ID ? 'extensión' : 'inicio';
@@ -1480,9 +1529,6 @@ class IncapacidadController extends Controller
             } elseif ($estadoAlta === 'SIN_REGISTRAR') {
                 $paso += ['grupo' => 'CERRADA', 'clase' => 'sinreg', 'texto' => 'Terminó sin alta registrada',
                     'sub' => 'Último día: ' . Carbon::parse($ultimoFin)->format('d/m/Y')];
-                if ($puedeAprobarRh && $puedeTipoPago) {
-                    $paso['boton'] = 'Registrar alta';
-                }
             } else {
                 $paso += ['grupo' => 'ACTIVA', 'clase' => 'act',
                     'texto' => $ultimoFin ? 'Incapacitado hasta ' . Carbon::parse($ultimoFin)->format('d/m/Y') : 'En curso',
@@ -1490,9 +1536,6 @@ class IncapacidadController extends Controller
                     'sub' => $inicio->Alta_Rechazo_Motivo
                         ? 'Alta rechazada por RH: ' . $inicio->Alta_Rechazo_Motivo
                         : 'Al terminar: solicitar extensión o alta'];
-                if ($puedeSolicitar && $puedeTipoPago) {
-                    $paso['boton'] = 'Extensión / Alta';
-                }
             }
 
             $orden = ['ME_TOCA' => 0, 'EN_PROCESO' => 1, 'ACTIVA' => 2, 'CERRADA' => 3][$paso['grupo']];

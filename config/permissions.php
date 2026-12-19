@@ -58,5 +58,9 @@ return [
         'personal_semanal'        => ['label' => 'Editar personal Semanal',   'desc' => 'Editar y avanzar procesos (vacaciones, incapacidades, asistencias y relojes) de empleados con pago Semanal'],
         'prenomina_gestionar'     => ['label' => 'Gestionar prenóminas',    'desc' => 'Programar, editar y cerrar fechas de prenómina en el calendario'],
         'prenomina_participar'    => ['label' => 'Participar en prenóminas','desc' => 'Adjuntar documentos, comentar y notificar correcciones en prenóminas'],
+        // Visto por nóminas (12-18): UN permiso para Incapacidades, Vacaciones y Horas Extras (decisión del usuario).
+        // Solo quien lo tenga palomea; quien aprueba (RH) solo VE el estatus; el jefe no ve nada de nómina.
+        // Sustituye la regla fija por rol (Admin/RH/Nominas)
+        'nomina_visto'            => ['label' => 'Marcar visto por nóminas', 'desc' => 'Palomear "Visto por nóminas" en incapacidades, vacaciones y horas extras aprobadas'],
     ],
 ];

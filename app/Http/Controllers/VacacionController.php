@@ -668,15 +668,13 @@ class VacacionController extends Controller
         ]);
 
         $user = auth()->user();
-        $puedeGestionarNomina = $user && (
-            in_array($user->Rol, ['Admin', 'RH', 'Nominas'], true)
-            || $user->can('actions.vacaciones_aprobar')
-        );
+        // 12-18: solo quien tenga el permiso de nómina (antes rol fijo Admin/RH/Nominas o quien aprueba)
+        $puedeGestionarNomina = $user && $user->can('actions.nomina_visto');
 
         if (!$puedeGestionarNomina) {
             return response()->json([
                 'success' => false,
-                'error'   => 'Solo Admin, RH o Nóminas pueden actualizar el estatus en el sistema de nóminas.',
+                'error'   => 'No tienes permiso para marcar el visto de nóminas.',
             ], 403);
         }
 
