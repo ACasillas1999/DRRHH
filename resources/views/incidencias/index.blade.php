@@ -189,7 +189,6 @@
                     <span class="legend-item"><span class="matrix-badge m-asistencia">A</span> Asistencia</span>
                     <span class="legend-item"><span class="matrix-badge m-retardo">R</span> Retardo</span>
                     <span class="legend-item"><span class="matrix-badge m-falta">F</span> Falta (FI)</span>
-                    <span class="legend-item"><span class="matrix-badge m-justificado">J</span> Justificado (FJ)</span>
                     <span class="legend-item"><span class="matrix-badge m-vacacion">V</span> Vacaciones (VAC)</span>
                     <span class="legend-item"><span class="matrix-badge m-incapacity">I</span> Incapacidad</span>
                     <span class="legend-item"><span class="matrix-badge m-descanso">D</span> Descanso</span>
@@ -308,8 +307,6 @@
                                             </div>
                                         @elseif($code === 'F')
                                             <span class="matrix-badge m-falta" title="Falta">F</span>
-                                        @elseif($code === 'J')
-                                            <span class="matrix-badge m-justificado" title="Justificado">J</span>
                                         @elseif($code === 'V')
                                             <span class="matrix-badge m-vacacion" title="Vacaciones">V</span>
                                         @elseif($code === 'I')
@@ -718,7 +715,9 @@
                     <select id="me-edit-tipo" class="form-control" style="width: 100%; margin-top: 0.25rem; padding: 0.45rem; border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-card); color: var(--text-main);">
                         <option value="Asistencia">Asistencia</option>
                         <option value="Falta">Falta</option>
-                        <option value="Justificado">Justificado</option>
+                        {{-- 12-21: se quitó "Justificado"; ahora permisos con / sin goce (mismos códigos que Prenómina) --}}
+                        <option value="PCS">Permiso con goce de sueldo (PCS)</option>
+                        <option value="PSS">Permiso sin goce de sueldo (PSS)</option>
                     </select>
                 </div>
                 <div>
@@ -2415,10 +2414,6 @@
                 badgeHtml = `<span class="status-badge badge-falta">Falta</span>`;
                 obsText = `No se registraron checadas de entrada ni justificación autorizada para esta jornada laboral.`;
                 break;
-            case 'J':
-                badgeHtml = `<span class="status-badge badge-ontime">Justificado</span>`;
-                obsText = `La incidencia correspondiente a esta fecha fue justificada formalmente por Recursos Humanos.`;
-                break;
             case 'V':
                 badgeHtml = `<span class="status-badge badge-vacation">Vacaciones</span>`;
                 obsText = `El empleado cuenta con vacaciones autorizadas programadas para esta fecha.`;
@@ -2507,7 +2502,7 @@
 
         // Búsqueda de respaldo en tiempo real para completar marcas de entrada/salida y horario de comida
         const yaCargadoComida = Boolean(window.liveChecadas && window.liveChecadas[key] && window.liveChecadas[key].loadedComida);
-        const necesitaConsultaHik = HIKCENTRAL_CONFIGURED && !yaCargadoComida && (code === 'A' || code === 'R' || code === 'J');
+        const necesitaConsultaHik = HIKCENTRAL_CONFIGURED && !yaCargadoComida && (code === 'A' || code === 'R' || code === 'PCS' || code === 'PSS');
 
         if (necesitaConsultaHik || ((!pChecada || pChecada === '—') && (code === 'A' || code === 'R'))) {
             if (!pChecada || pChecada === '—') pChecadaEl.textContent = 'Buscando...';
@@ -2611,9 +2606,9 @@
         const editTipo = document.getElementById('me-edit-tipo');
         if (editTipo) {
             let selectValue = 'Asistencia';
-            if (data.code === 'R') selectValue = 'Justificado';
-            else if (data.code === 'F') selectValue = 'Falta';
-            else if (data.code === 'J') selectValue = 'Justificado';
+            // 12-21: justificar un retardo = Asistencia; si ya es permiso, se preselecciona el mismo
+            if (data.code === 'F') selectValue = 'Falta';
+            else if (data.code === 'PCS' || data.code === 'PSS') selectValue = data.code;
             editTipo.value = selectValue;
         }
 
@@ -2998,7 +2993,6 @@
                 return `<div class="matrix-retardo-wrap"><span class="matrix-badge m-retardo" title="${titleAttr}">R</span>${minHtml}</div>`;
             }
             case 'F': return '<span class="matrix-badge m-falta" title="Falta">F</span>';
-            case 'J': return '<span class="matrix-badge m-justificado" title="Justificado">J</span>';
             case 'V': return '<span class="matrix-badge m-vacacion" title="Vacaciones">V</span>';
             case 'I': return '<span class="matrix-badge m-incapacity" title="Incapacidad">I</span>';
             case 'D': return '<span class="matrix-badge m-descanso" title="Día de descanso">D</span>';

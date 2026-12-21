@@ -363,12 +363,14 @@ class IncidenciaController extends Controller
                             $code = 'F';
                         } elseif ($type === 'Asistencia' || $type === 'A tiempo' || $type === '4') {
                             $code = 'A';
-                        } elseif ($type === 'Justificado' || $type === '3' || $type === 'FJ') {
-                            $code = 'J';
+                        } elseif ($type === '3') {
+                            // Legacy: 3 = Permiso con goce (12-21)
+                            $code = 'PCS';
                         } elseif (in_array($type, ['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'], true)) {
                             $code = $type;
                         } else {
-                            $code = 'J'; // Otro tipo justificado
+                            // 12-21: ya no existe "Justificado"/FJ; lo viejo o desconocido cuenta como permiso sin goce
+                            $code = 'PSS';
                         }
                     }
                 }
@@ -1261,7 +1263,7 @@ class IncidenciaController extends Controller
         $validated = $request->validate([
             'n_empleado'      => ['required', 'integer'],
             'fecha'           => ['required', 'date'],
-            'tipo_incidencia' => ['required', 'string', 'in:Asistencia,Retardo,Falta,Justificado'],
+            'tipo_incidencia' => ['required', 'string', 'in:Asistencia,Retardo,Falta,PCS,PSS'],
             'justificacion'   => ['required', 'string', 'min:4', 'max:1000'],
         ], [
             'justificacion.required' => 'Debes ingresar un motivo o justificación para enviar la solicitud.',
@@ -1943,16 +1945,16 @@ class IncidenciaController extends Controller
 
         // Nomenclatura de códigos (Cols. H–M)
         $leyendaIzq = [
-            2 => ['FJ', 'FALTA JUSTIFICADA'],
-            3 => ['A', 'ASISTENCIA'],
-            4 => ['VAC', 'VACACIONES'],
-            5 => ['FI', 'FALTA INJUSTIFICADA'],
-            6 => ['PCS', 'PERMISO CON GOCE DE SUELDO'],
-            7 => ['PSS', 'PERMISO SIN GOCE DE SUELDO'],
-            8 => ['B', 'BAJA'],
-            9 => ['INC INT', 'INCAPACIDAD INTERNA'],
-            10 => ['SUSP', 'SUSPENSION'],
-            11 => ['FEST', 'FESTIVO'],
+            // 12-21: se quitó FJ (Falta justificada); ahora se usa PCS / PSS
+            2 => ['A', 'ASISTENCIA'],
+            3 => ['VAC', 'VACACIONES'],
+            4 => ['FI', 'FALTA INJUSTIFICADA'],
+            5 => ['PCS', 'PERMISO CON GOCE DE SUELDO'],
+            6 => ['PSS', 'PERMISO SIN GOCE DE SUELDO'],
+            7 => ['B', 'BAJA'],
+            8 => ['INC INT', 'INCAPACIDAD INTERNA'],
+            9 => ['SUSP', 'SUSPENSION'],
+            10 => ['FEST', 'FESTIVO'],
         ];
         foreach ($leyendaIzq as $rowNum => [$cod, $desc]) {
             $sheet->setCellValue("H{$rowNum}", $cod);
@@ -2056,7 +2058,6 @@ class IncidenciaController extends Controller
         $codeFillColors = [
             'A'       => 'DCFCE7',
             'VAC'     => 'DBEAFE',
-            'FJ'      => 'E0F2FE',
             'PCS'     => 'E0F2FE',
             'FEST'    => 'E0E7FF',
             'FI'      => 'FEE2E2',
@@ -2140,12 +2141,14 @@ class IncidenciaController extends Controller
                             $code = 'A';
                         } elseif ($type === 'Falta' || $type === '2') {
                             $code = 'FI';
-                        } elseif ($type === 'Justificado' || $type === '3' || $type === 'FJ') {
-                            $code = 'FJ';
+                        } elseif ($type === '3') {
+                            // Legacy: 3 = Permiso con goce (12-21)
+                            $code = 'PCS';
                         } elseif (in_array($type, ['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'], true)) {
                             $code = $type;
                         } else {
-                            $code = 'FJ';
+                            // 12-21: ya no existe FJ; lo viejo o desconocido cuenta como permiso sin goce
+                            $code = 'PSS';
                         }
                     }
                 }
@@ -2167,7 +2170,7 @@ class IncidenciaController extends Controller
             $dayRange = "{$firstDayCol}{$rowNum}:{$lastDayCol}{$rowNum}";
             $sheet->setCellValue(
                 "{$colDias}{$rowNum}",
-                "=COUNTIF({$dayRange},\"A\")+COUNTIF({$dayRange},\"VAC\")+COUNTIF({$dayRange},\"FJ\")+COUNTIF({$dayRange},\"PCS\")+COUNTIF({$dayRange},\"FEST\")"
+                "=COUNTIF({$dayRange},\"A\")+COUNTIF({$dayRange},\"VAC\")+COUNTIF({$dayRange},\"PCS\")+COUNTIF({$dayRange},\"FEST\")"
             );
             $sheet->setCellValue("{$colSeptimo}{$rowNum}", "=ROUND({$colDias}{$rowNum}/6,2)");
             $sheet->setCellValue("{$colTotal}{$rowNum}", "={$colDias}{$rowNum}+{$colSeptimo}{$rowNum}");

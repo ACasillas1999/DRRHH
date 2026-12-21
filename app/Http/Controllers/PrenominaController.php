@@ -368,7 +368,7 @@ class PrenominaController extends Controller
             return 'ENFG';
         };
 
-        $paidCodes = ['A', 'VAC', 'FJ', 'PCS', 'FEST'];
+        $paidCodes = ['A', 'VAC', 'PCS', 'FEST']; // 12-21: sin FJ
         $rows = [];
         $sucursalesSet = [];
         $totFaltas = 0;
@@ -427,12 +427,14 @@ class PrenominaController extends Controller
                         $code = 'A';
                     } elseif ($type === 'Falta' || $type === '2') {
                         $code = 'FI';
-                    } elseif ($type === 'Justificado' || $type === '3' || $type === 'FJ') {
-                        $code = 'FJ';
+                    } elseif ($type === '3') {
+                        // Legacy: 3 = Permiso con goce (12-21)
+                        $code = 'PCS';
                     } elseif (in_array($type, ['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'], true)) {
                         $code = $type;
                     } else {
-                        $code = 'FJ';
+                        // 12-21: ya no existe FJ; lo viejo o desconocido cuenta como permiso sin goce
+                        $code = 'PSS';
                     }
                 }
 
@@ -452,7 +454,7 @@ class PrenominaController extends Controller
                 } elseif (in_array($code, ['ENFG', 'RTRAB', 'RTRAY', 'INC INT'], true)) {
                     $totIncap++;
                     $tieneNovedad = true;
-                } elseif (in_array($code, ['FJ', 'PCS', 'PSS', 'SUSP', 'FEST'], true)) {
+                } elseif (in_array($code, ['PCS', 'PSS', 'SUSP', 'FEST'], true)) {
                     $tieneNovedad = true;
                 }
 
@@ -1273,7 +1275,7 @@ class PrenominaController extends Controller
         $validated = $request->validate([
             'n_empleado'    => ['required', 'integer'],
             'fecha'         => ['required', 'date'],
-            'tipo'          => ['required', 'string', Rule::in(['Asistencia', 'Falta', 'Justificado', 'PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'])],
+            'tipo'          => ['required', 'string', Rule::in(['Asistencia', 'Falta', 'PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'])],
             'justificacion' => ['nullable', 'string', 'max:500'],
         ]);
 

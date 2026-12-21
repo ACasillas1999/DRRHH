@@ -270,7 +270,6 @@
                 <label for="ce-tipo">Código / Tipo de Incidencia:</label>
                 <select id="ce-tipo" class="form-control-modal">
                     <option value="Asistencia">A — Asistencia</option>
-                    <option value="Justificado">FJ — Falta Justificada</option>
                     <option value="Falta">FI — Falta Injustificada</option>
                     <option value="PCS">PCS — Permiso con goce de sueldo</option>
                     <option value="PSS">PSS — Permiso sin goce de sueldo</option>
@@ -724,7 +723,7 @@
     }
     .pnc-A { background: #dcfce7; color: #15803d; }
     .pnc-VAC { background: #dbeafe; color: #1d4ed8; }
-    .pnc-FJ, .pnc-PCS, .pnc-FEST { background: #e0f2fe; color: #0369a1; }
+    .pnc-PCS, .pnc-FEST { background: #e0f2fe; color: #0369a1; }
     .pnc-FI, .pnc-SUSP { background: #fee2e2; color: #b91c1c; }
     .pnc-PSS { background: #ffedd5; color: #c2410c; }
     .pnc-ENFG, .pnc-RTRAB, .pnc-RTRAY, .pnc-INC { background: #f3e8ff; color: #7c3aed; }
@@ -1428,10 +1427,11 @@
         document.getElementById('ce-fecha').value = fechaIso;
         document.getElementById('ce-subtitle').textContent = `#${nEmp} — ${nombre} · ${fechaFmt}`;
         const mapCodeToTipo = {
-            A: 'Asistencia', FJ: 'Justificado', FI: 'Falta',
+            // 12-21: sin FJ (Falta justificada); se usa PCS / PSS
+            A: 'Asistencia', FI: 'Falta',
             PCS: 'PCS', PSS: 'PSS', SUSP: 'SUSP', FEST: 'FEST', 'INC INT': 'INC INT'
         };
-        document.getElementById('ce-tipo').value = mapCodeToTipo[currentCode] || 'Justificado';
+        document.getElementById('ce-tipo').value = mapCodeToTipo[currentCode] || 'Asistencia';
         document.getElementById('ce-justif').value = '';
         document.getElementById('cellEditModal')?.classList.remove('hidden');
     }
