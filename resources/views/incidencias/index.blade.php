@@ -766,11 +766,11 @@
                 <div>
                     <label for="drh-tipo" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Código de Prenómina:</label>
                     <select id="drh-tipo" class="form-control" style="width: 100%; margin-top: 0.25rem;">
-                        <option value="PCS">PCS — Permiso con goce de sueldo</option>
-                        <option value="PSS">PSS — Permiso sin goce de sueldo</option>
-                        <option value="SUSP">SUSP — Suspensión</option>
-                        <option value="FEST">FEST — Día festivo</option>
-                        <option value="INC INT">INC INT — Incapacidad interna</option>
+                        <option value="PCS">Permiso con goce de sueldo (PCS)</option>
+                        <option value="PSS">Permiso sin goce de sueldo (PSS)</option>
+                        <option value="SUSP">Suspensión (SUSP)</option>
+                        <option value="FEST">Día festivo (FEST)</option>
+                        <option value="INC INT">Incapacidad interna (INC INT)</option>
                     </select>
                 </div>
                 <div>

@@ -269,13 +269,13 @@
             <div class="form-group-modal">
                 <label for="ce-tipo">Código / Tipo de Incidencia:</label>
                 <select id="ce-tipo" class="form-control-modal">
-                    <option value="Asistencia">A — Asistencia</option>
-                    <option value="Falta">FI — Falta Injustificada</option>
-                    <option value="PCS">PCS — Permiso con goce de sueldo</option>
-                    <option value="PSS">PSS — Permiso sin goce de sueldo</option>
-                    <option value="SUSP">SUSP — Suspensión</option>
-                    <option value="FEST">FEST — Festivo</option>
-                    <option value="INC INT">INC INT — Incapacidad Interna</option>
+                    <option value="Asistencia">Asistencia</option>
+                    <option value="Falta">Falta</option>
+                    <option value="PCS">Permiso con goce de sueldo (PCS)</option>
+                    <option value="PSS">Permiso sin goce de sueldo (PSS)</option>
+                    <option value="SUSP">Suspensión (SUSP)</option>
+                    <option value="FEST">Día festivo (FEST)</option>
+                    <option value="INC INT">Incapacidad interna (INC INT)</option>
                 </select>
             </div>
             <div class="form-group-modal">
