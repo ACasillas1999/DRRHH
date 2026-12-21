@@ -31,6 +31,34 @@
     .fila-inactiva td:last-child { opacity: 1; } /* el botón Activar se ve completo */
     .inactiva-badge { display: inline-block; margin-left: 0.4rem; padding: 0.1rem 0.5rem; border-radius: 9999px; font-size: 0.68rem; font-weight: 700; border: 1px solid var(--baja); color: var(--baja); }
 
+    .conn-online-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.14rem 0.55rem;
+        border-radius: 9999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        background-color: rgba(22, 163, 74, 0.12);
+        color: #15803d;
+    }
+    [data-theme="dark"] .conn-online-pill {
+        background-color: rgba(34, 197, 94, 0.2);
+        color: #86efac;
+    }
+    .conn-online-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background-color: #16a34a;
+        display: inline-block;
+    }
+    .conn-sub {
+        font-size: 0.72rem;
+        color: var(--text-muted);
+        margin-top: 0.12rem;
+    }
+
 </style>
 @endpush
 
@@ -55,14 +83,21 @@
     <div class="table-card">
         <table>
             <thead>
-                <tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Correo</th><th>Teléfono</th><th>Acciones</th></tr>
+                <tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Correo</th><th>Teléfono</th><th>Última Conexión</th><th>Acciones</th></tr>
             </thead>
             <tbody>
+                @php
+                    $ahoraMxTabla = now('America/Mexico_City');
+                @endphp
                 @forelse($usuarios as $u)
                     @php
                         // 12-18: ?? 1 = si la columna aún no existe (migración sin correr) se toma como activa
                         $activo = (int) ($u->Activo ?? 1) === 1;
                         $esYo = (int) $u->ID === (int) auth()->id();
+                        $ultimaConn = !empty($u->Ultima_Conexion)
+                            ? \Carbon\Carbon::parse($u->Ultima_Conexion, 'America/Mexico_City')->locale('es')
+                            : null;
+                        $enLinea = $ultimaConn && $ultimaConn->diffInMinutes($ahoraMxTabla, false) <= 5 && $ultimaConn->diffInMinutes($ahoraMxTabla, false) >= -1;
                     @endphp
                     <tr class="{{ $activo ? '' : 'fila-inactiva' }}">
                         <td>
@@ -75,6 +110,24 @@
                         <td><span class="rol-badge">{{ $u->Rol }}</span></td>
                         <td>{{ $u->Correo }}</td>
                         <td>{{ $u->Telefono }}</td>
+                        <td>
+                            @if($ultimaConn)
+                                @if($enLinea && $activo)
+                                    <span class="conn-online-pill" title="{{ $ultimaConn->format('d/m/Y H:i:s') }}">
+                                        <span class="conn-online-dot"></span>
+                                        En línea
+                                    </span>
+                                    <div class="conn-sub">{{ $ultimaConn->format('d/m/Y H:i') }}</div>
+                                @else
+                                    <div style="font-weight: 600;" title="{{ $ultimaConn->format('d/m/Y H:i:s') }}">
+                                        {{ $ultimaConn->format('d/m/Y H:i') }}
+                                    </div>
+                                    <div class="conn-sub">{{ $ultimaConn->diffForHumans($ahoraMxTabla) }}</div>
+                                @endif
+                            @else
+                                <span style="color: var(--text-muted); font-size: 0.78rem;">Sin registro</span>
+                            @endif
+                        </td>
                         <td>
                             <button type="button" class="ver-link" onclick='abrirModalEditar(@json($u))'>Editar</button>
                             {{-- Tu propia cuenta no lleva el botón: no puedes desactivarte a ti mismo --}}
@@ -93,7 +146,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="empty-state">No hay usuarios registrados.</td></tr>
+                    <tr><td colspan="7" class="empty-state">No hay usuarios registrados.</td></tr>
                 @endforelse
             </tbody>
         </table>

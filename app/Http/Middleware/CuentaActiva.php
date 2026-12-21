@@ -38,6 +38,22 @@ class CuentaActiva
             return redirect()->route('login')->withErrors(['username' => self::MENSAJE]);
         }
 
+        // Actualizar última conexión mientras la sesión esté activa (máximo 1 escritura cada 3 min)
+        if ($user) {
+            $ultimoPing = (int) $request->session()->get('ultima_conexion_ping', 0);
+            $ahoraTs = time();
+            if (($ahoraTs - $ultimoPing) >= 180) {
+                try {
+                    \Illuminate\Support\Facades\DB::table('usuarios')
+                        ->where('ID', $user->ID)
+                        ->update(['Ultima_Conexion' => now('America/Mexico_City')]);
+                    $request->session()->put('ultima_conexion_ping', $ahoraTs);
+                } catch (\Throwable $e) {
+                    // Silencioso si la migración no se ha corrido
+                }
+            }
+        }
+
         return $next($request);
     }
 }

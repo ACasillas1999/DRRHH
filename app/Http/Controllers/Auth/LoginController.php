@@ -36,6 +36,17 @@ class LoginController extends Controller
 
             $request->session()->regenerate();
 
+            // Registrar última conexión al iniciar sesión (hora México)
+            $ahoraMx = now('America/Mexico_City');
+            try {
+                \Illuminate\Support\Facades\DB::table('usuarios')
+                    ->where('ID', Auth::id())
+                    ->update(['Ultima_Conexion' => $ahoraMx]);
+                $request->session()->put('ultima_conexion_ping', $ahoraMx->timestamp);
+            } catch (\Throwable $e) {
+                // Si la columna aún no existe, no bloquea el login
+            }
+
             return redirect()->intended('/');
         }
 
