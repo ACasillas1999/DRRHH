@@ -862,4 +862,167 @@ class VacacionController extends Controller
             'message'          => "Días de vacaciones actualizados (Iniciales: {$iniNuevo}, Disponibles: {$dispNuevo}).",
         ]);
     }
+
+    /**
+     * Vacaciones globales (12-21, migrado de legacy Restar_Vacaciones_Globales.php / Aplicar_Cambios_VG.php).
+     * Aplica el MISMO periodo a varios empleados a la vez: queda APROBADO directo (sin VoBo) y se descuenta del saldo.
+     * Decisiones del usuario: días = todos menos domingos, igual para todos (como legacy); si el empleado ya tiene
+     * vacaciones PENDIENTES/APROBADAS que se empalman se SALTA y se avisa; el saldo negativo se permite.
+     * Con `simular` = true solo regresa la vista previa (mismas reglas, sin guardar nada).
+     */
+    public function aplicarGlobales(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'empleados'     => ['required', 'array', 'min:1', 'max:2000'],
+            'empleados.*'   => ['integer'],
+            'concepto'      => ['required', 'string', 'min:3', 'max:500'],
+            'fecha_inicial' => ['required', 'date'],
+            'fecha_final'   => ['required', 'date', 'after_or_equal:fecha_inicial'],
+            'simular'       => ['nullable', 'boolean'],
+        ], [
+            'empleados.required'         => 'Selecciona al menos un empleado.',
+            'concepto.required'          => 'Ingresa un concepto.',
+            'concepto.min'               => 'El concepto debe tener al menos 3 caracteres.',
+            'fecha_inicial.required'     => 'Selecciona la fecha inicial.',
+            'fecha_final.required'       => 'Selecciona la fecha final.',
+            'fecha_final.after_or_equal' => 'La fecha final debe ser igual o posterior a la fecha inicial.',
+        ]);
+
+        $fechaInicial = Carbon::parse($validated['fecha_inicial'])->toDateString();
+        $fechaFinal   = Carbon::parse($validated['fecha_final'])->toDateString();
+        $simular      = (bool) ($validated['simular'] ?? false);
+
+        // Días a descontar: todos los días del rango menos domingos (igual que el legacy), mismo número para todos
+        $tomadas = 0;
+        for ($d = Carbon::parse($fechaInicial); $d->lte(Carbon::parse($fechaFinal)); $d->addDay()) {
+            if (!$d->isSunday()) {
+                $tomadas++;
+            }
+        }
+        if ($tomadas < 1) {
+            return response()->json(['success' => false, 'error' => 'El periodo no tiene días a descontar (solo domingo).'], 422);
+        }
+
+        $user = auth()->user();
+        $empleadosPermitidos = $user?->empleadosACargoIds();
+        $nums = collect($validated['empleados'])->map(fn ($n) => (int) $n)->unique()->values();
+
+        $laborales = LaboralEmpleado::with('personal')->whereIn('N_Empleado', $nums)->get()->keyBy(fn ($l) => (int) $l->N_Empleado);
+
+        // Empleados que ya tienen vacaciones PENDIENTES o APROBADAS que se empalman con el periodo
+        $traslapes = Vacacion::whereIn('N_Empleado', $nums)
+            ->whereIn('Estatus', [Vacacion::ESTATUS_PENDIENTE, Vacacion::ESTATUS_APROBADO])
+            ->whereRaw('NOT (Fecha_Final < ? OR Fecha_Inicial > ?)', [$fechaInicial, $fechaFinal])
+            ->get()
+            ->groupBy(fn ($v) => (int) $v->N_Empleado);
+
+        $aplicar = [];
+        $saltados = [];
+        foreach ($nums as $nEmp) {
+            $laboral = $laborales->get($nEmp);
+            $nombre = $laboral?->personal?->Nombre_Completo ?: "Empleado #{$nEmp}";
+
+            if (!$laboral || strtoupper((string) $laboral->Estatus) !== 'ACTIVO') {
+                $saltados[] = ['n_empleado' => $nEmp, 'nombre' => $nombre, 'motivo' => 'No está activo.'];
+                continue;
+            }
+            if ($empleadosPermitidos !== null && !in_array($nEmp, $empleadosPermitidos, true)) {
+                $saltados[] = ['n_empleado' => $nEmp, 'nombre' => $nombre, 'motivo' => 'No está a tu cargo.'];
+                continue;
+            }
+            // Candado por tipo de pago (12-15)
+            if ($aviso = $user?->avisoParaTipoPago($laboral->Tipo_Pago)) {
+                $saltados[] = ['n_empleado' => $nEmp, 'nombre' => $nombre, 'motivo' => $aviso];
+                continue;
+            }
+            if ($t = $traslapes->get($nEmp)?->first()) {
+                $saltados[] = [
+                    'n_empleado' => $nEmp,
+                    'nombre'     => $nombre,
+                    'motivo'     => 'Ya tiene vacaciones ' . $t->Estatus . ' del '
+                        . Carbon::parse($t->Fecha_Inicial)->format('d/m/Y') . ' al ' . Carbon::parse($t->Fecha_Final)->format('d/m/Y') . '.',
+                ];
+                continue;
+            }
+
+            $disp = (int) ($laboral->Dias_Vacaciones_Disponibles ?? 0);
+            $aplicar[] = ['n_empleado' => $nEmp, 'nombre' => $nombre, 'disponibles' => $disp, 'saldo' => $disp - $tomadas];
+        }
+
+        if ($simular) {
+            return response()->json([
+                'success'  => true,
+                'tomadas'  => $tomadas,
+                'aplicar'  => $aplicar,
+                'saltados' => $saltados,
+            ]);
+        }
+
+        if (empty($aplicar)) {
+            return response()->json([
+                'success'  => false,
+                'error'    => 'Ningún empleado seleccionado se puede aplicar.',
+                'saltados' => $saltados,
+            ], 422);
+        }
+
+        $ahoraMx = now('America/Mexico_City');
+        $nombreUsuario = $user?->Nombre ?: ($user?->Username ?: 'Usuario');
+        $concepto = trim($validated['concepto']);
+        $fi = Carbon::parse($fechaInicial)->format('d/m/Y');
+        $ff = Carbon::parse($fechaFinal)->format('d/m/Y');
+        $aplicados = [];
+
+        // Todo o nada: si algo falla, no se aplica a nadie
+        DB::transaction(function () use ($aplicar, $tomadas, $concepto, $fechaInicial, $fechaFinal, $fi, $ff, $user, $nombreUsuario, $ahoraMx, &$aplicados) {
+            foreach ($aplicar as $item) {
+                $nEmp = $item['n_empleado'];
+                // Se relee el saldo con candado por si cambió entre la vista previa y el aplicar
+                $laboral = LaboralEmpleado::where('N_Empleado', $nEmp)->lockForUpdate()->first();
+                $nuevoSaldo = (int) ($laboral?->Dias_Vacaciones_Disponibles ?? 0) - $tomadas;
+
+                $laboral?->update(['Dias_Vacaciones_Disponibles' => $nuevoSaldo]);
+
+                Vacacion::create([
+                    'N_Empleado'      => $nEmp,
+                    'Concepto'        => $concepto,
+                    'Estatus'         => Vacacion::ESTATUS_APROBADO,
+                    'Fecha_Inicial'   => $fechaInicial,
+                    'Fecha_Final'     => $fechaFinal,
+                    'Tomadas'         => $tomadas,
+                    'Saldo'           => $nuevoSaldo,
+                    'Solicitante'     => (string) ($user?->ID ?? '0'),
+                    'Fecha_Solicitud' => $ahoraMx,
+                    'Revisado_Por'    => $user?->ID,
+                    'Revisado_Nombre' => $nombreUsuario,
+                    'Fecha_Revision'  => $ahoraMx,
+                ]);
+
+                // Igual que aprobar(): desactivar faltas automáticas previas en ese rango
+                Incidencia::where('N_Empleado', $nEmp)
+                    ->whereBetween('Fecha', [$fechaInicial, $fechaFinal])
+                    ->where('Incidencia_Activa', 1)
+                    ->where('Tipo_Incidencia', 'Falta')
+                    ->update(['Incidencia_Activa' => 0]);
+
+                HistorialCambio::create([
+                    'Usuario_ID' => $user?->ID,
+                    'N_Empleado' => $nEmp,
+                    'Cambio'     => "Vacaciones globales aplicadas por {$nombreUsuario}: {$concepto} ({$fi} al {$ff}, {$tomadas} día(s)). Saldo restante: {$nuevoSaldo}.",
+                    'Fecha_Hora' => $ahoraMx,
+                ]);
+
+                $aplicados[] = ['n_empleado' => $nEmp, 'nombre' => $item['nombre'], 'saldo' => $nuevoSaldo];
+            }
+        });
+
+        return response()->json([
+            'success'   => true,
+            'tomadas'   => $tomadas,
+            'aplicados' => $aplicados,
+            'saltados'  => $saltados,
+            'message'   => count($aplicados) . " empleado(s) con vacaciones aplicadas ({$fi} al {$ff}, {$tomadas} día(s))"
+                . (count($saltados) ? '; ' . count($saltados) . ' saltado(s).' : '.'),
+        ]);
+    }
 }

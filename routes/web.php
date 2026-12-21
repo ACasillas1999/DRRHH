@@ -191,6 +191,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:actions.vacaciones_aprobar')->group(function () {
         // Paso 2 (visto bueno final de RH / Admin) y ajuste manual de saldos de vacaciones
         Route::post('/vacaciones/{id}/aprobar', [VacacionController::class, 'aprobar'])->name('vacaciones.aprobar');
+        // Vacaciones globales (12-21): mismo periodo a varios empleados, APROBADO directo (simular = vista previa)
+        Route::post('/vacaciones/globales', [VacacionController::class, 'aplicarGlobales'])->name('vacaciones.globales');
         Route::post('/vacaciones/empleado/{n_empleado}/dias', [VacacionController::class, 'ajustarDias'])
             ->whereNumber('n_empleado')->name('vacaciones.ajustarDias');
     });

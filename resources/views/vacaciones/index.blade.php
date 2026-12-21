@@ -83,6 +83,19 @@
                 <span class="vac-tab-badge-pending">{{ $kpis['pendientes'] }}</span>
             @endif
         </button>
+        {{-- 12-21: Vacaciones globales (migrado de legacy Restar_Vacaciones_Globales). Solo quien aprueba vacaciones --}}
+        @can('actions.vacaciones_aprobar')
+        <button type="button" class="vac-tab-btn" data-tab="vac-globales-tab" onclick="switchVacTab('vac-globales-tab')">
+            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+                <path d="M8 15h8"></path>
+            </svg>
+            Vacaciones Globales
+        </button>
+        @endcan
     </div>
 
     <!-- PESTAÑA 1: PERSONAL A CARGO / SALDOS -->
@@ -595,6 +608,90 @@
         </div>
     </div>
     </div>
+
+    @can('actions.vacaciones_aprobar')
+    @php
+        // Solo empleados que este rol puede gestionar por tipo de pago (candado 12-15); '—' = sin capturar
+        $empleadosGlobales = $empleadosActivos->filter(
+            fn ($e) => auth()->user()->puedeGestionarTipoPago($e['tipo_pago'] === '—' ? null : $e['tipo_pago'])
+        )->values();
+    @endphp
+    <!-- PESTAÑA 3: VACACIONES GLOBALES (12-21) -->
+    <div id="vac-globales-tab" class="vac-tab-panel">
+        <div class="table-container-card">
+            <div class="table-header-toolbar">
+                <div class="flex-between" style="margin-bottom: 0.75rem;">
+                    <div>
+                        <h3 class="table-toolbar-title">Vacaciones Globales</h3>
+                        <p style="font-size: 0.78rem; color: var(--text-muted); margin: 0.2rem 0 0;">
+                            Aplica el mismo periodo a varios empleados a la vez (ej. cierre de fin de año). Queda <strong>APROBADO</strong> y se descuenta del saldo.
+                        </p>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+                        <div class="search-input-box">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="search-icon">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input type="text" id="vgSearch" oninput="applyVgFilter()" placeholder="Buscar #, nombre, depto, puesto...">
+                        </div>
+                        @if($sucursalesList->count() > 0)
+                            <select id="vgSucursalFilter" class="vac-mini-select" onchange="applyVgFilter()">
+                                <option value="">Ubicación Física: Todas</option>
+                                @foreach($sucursalesList as $suc)
+                                    <option value="{{ $suc }}">{{ $suc }}</option>
+                                @endforeach
+                            </select>
+                        @endif
+                        <button type="button" class="btn-primary-action" id="vgAplicarBtn" onclick="openVgModal()" disabled>
+                            Aplicar a 0 seleccionados
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="premium-table" id="vgTable">
+                    <thead>
+                        <tr>
+                            <th style="width: 36px;"><input type="checkbox" id="vgCheckAll" onchange="toggleVgAll(this)" title="Seleccionar / quitar los visibles"></th>
+                            <th class="th-sortable" onclick="sortVgTable(1, 'num', this)"># EMP <span class="sort-icon">⇅</span></th>
+                            <th class="th-sortable" onclick="sortVgTable(2, 'text', this)">Nombre Completo <span class="sort-icon">⇅</span></th>
+                            <th class="th-sortable" onclick="sortVgTable(3, 'text', this)">Puesto / Departamento <span class="sort-icon">⇅</span></th>
+                            <th class="th-sortable" onclick="sortVgTable(4, 'text', this)">Ubicación Física <span class="sort-icon">⇅</span></th>
+                            <th class="th-sortable" onclick="sortVgTable(5, 'text', this)">Razón Social <span class="sort-icon">⇅</span></th>
+                            <th class="th-sortable" style="text-align: center;" onclick="sortVgTable(6, 'num', this)">Disponibles <span class="sort-icon">⇅</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($empleadosGlobales as $emp)
+                            <tr class="vg-row"
+                                data-emp="{{ $emp['n_empleado'] }}"
+                                data-sucursal="{{ $emp['sucursal'] }}"
+                                data-search="{{ mb_strtolower($emp['n_empleado'] . ' ' . $emp['nombre'] . ' ' . $emp['puesto'] . ' ' . $emp['departamento'] . ' ' . $emp['sucursal'] . ' ' . $emp['razon_social']) }}">
+                                <td><input type="checkbox" class="vg-check" value="{{ $emp['n_empleado'] }}" onchange="updateVgCount()"></td>
+                                <td class="font-semibold">{{ $emp['n_empleado'] }}</td>
+                                <td>{{ $emp['nombre'] }}</td>
+                                <td>
+                                    <div>{{ $emp['puesto'] }}</div>
+                                    <div style="font-size: 0.74rem; color: var(--text-muted);">{{ $emp['departamento'] }}</div>
+                                </td>
+                                <td>{{ $emp['sucursal'] }}</td>
+                                <td>{{ $emp['razon_social'] }}</td>
+                                <td style="text-align: center; font-weight: 700; {{ $emp['disponibles'] < 0 ? 'color: var(--baja);' : '' }}">{{ $emp['disponibles'] }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="7" class="no-records-row">No hay empleados activos que puedas gestionar.</td></tr>
+                        @endforelse
+                        <tr id="vg-empty-filtered" class="hidden">
+                            <td colspan="7" class="no-records-row">Ningún empleado coincide con la búsqueda.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    @endcan
 </div>
 
 @can('actions.vacaciones_solicitar')
@@ -797,6 +894,50 @@
 </div>
 @endcan
 
+@can('actions.vacaciones_aprobar')
+<!-- MODAL: VACACIONES GLOBALES (12-21) -->
+<div id="vgModal" class="modal-overlay hidden" onclick="if (event.target === this) closeVgModal()">
+    <div class="modal-content card animate-fade-in" style="max-width: 580px;">
+        <div class="modal-header">
+            <h4>Aplicar Vacaciones Globales</h4>
+            <button type="button" class="btn-close-modal" onclick="closeVgModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="vac-notice-box" id="vg-sel-info">—</div>
+            <div class="form-group-modal">
+                <label for="vg-concepto">Concepto:</label>
+                <input type="text" id="vg-concepto" class="form-control-modal" maxlength="500" placeholder="Ej. Cierre de fin de año">
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr 0.6fr; gap: 0.75rem;">
+                <div class="form-group-modal">
+                    <label for="vg-fecha-inicial">Fecha Inicial:</label>
+                    <input type="date" id="vg-fecha-inicial" class="form-control-modal" onchange="previewVg()">
+                </div>
+                <div class="form-group-modal">
+                    <label for="vg-fecha-final">Fecha Final:</label>
+                    <input type="date" id="vg-fecha-final" class="form-control-modal" onchange="previewVg()">
+                </div>
+                <div class="form-group-modal">
+                    <label for="vg-tomadas">Días:</label>
+                    <input type="text" id="vg-tomadas" class="form-control-modal" readonly value="—" title="Todos los días del periodo menos domingos (igual para todos)">
+                </div>
+            </div>
+            <div style="font-size: 0.74rem; color: var(--text-muted);">Días = todos los días del periodo menos domingos, igual para todos. Se omite a quien ya tenga vacaciones en esas fechas. El saldo puede quedar negativo (se marca en rojo).</div>
+            <div class="form-group-modal">
+                <label>Vista previa:</label>
+                <div id="vg-preview" style="max-height: 240px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; padding: 0.5rem 0.65rem; font-size: 0.8rem; background: var(--bg-page);">
+                    Selecciona las fechas para ver la vista previa.
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary" onclick="closeVgModal()">Cancelar</button>
+            <button type="button" class="btn-primary-action" id="vg-submit" onclick="submitVg(this)" disabled>Aplicar</button>
+        </div>
+    </div>
+</div>
+@endcan
+
 <!-- MODAL: RECHAZAR SOLICITUD DE VACACIONES (Jefe Directo o RH/Admin) -->
 <div id="rejectVacModal" class="modal-overlay hidden">
     <div class="modal-content card animate-fade-in">
@@ -956,6 +1097,8 @@
         transition: all 0.15s ease;
     }
 
+    /* Vacaciones globales (12-21): fila seleccionada */
+    .vg-row-sel td { background: var(--primary-glow); }
     .vac-tab-btn:hover, .vac-tab-btn.active {
         color: var(--primary);
     }
@@ -2845,9 +2988,168 @@
         downloadExcelHtmlTable(headers, dataRows, `Saldos_Vacaciones_${hoy}.xls`);
     }
 
+    // --- VACACIONES GLOBALES (12-21) ---
+    let vgSort = { col: null, dir: 'asc' };
+
+    function vgSeleccionados() {
+        return Array.from(document.querySelectorAll('.vg-check:checked')).map(c => parseInt(c.value, 10));
+    }
+
+    function updateVgCount() {
+        const n = vgSeleccionados().length;
+        const btn = document.getElementById('vgAplicarBtn');
+        if (!btn) return;
+        btn.disabled = n === 0;
+        btn.textContent = `Aplicar a ${n} seleccionado${n === 1 ? '' : 's'}`;
+        document.querySelectorAll('.vg-row').forEach(r => {
+            r.classList.toggle('vg-row-sel', r.querySelector('.vg-check').checked);
+        });
+    }
+
+    function applyVgFilter() {
+        const q = (document.getElementById('vgSearch')?.value || '').toLowerCase().trim();
+        const suc = document.getElementById('vgSucursalFilter')?.value || '';
+        let visibles = 0;
+        document.querySelectorAll('.vg-row').forEach(r => {
+            const ok = (!q || r.dataset.search.includes(q)) && (!suc || r.dataset.sucursal === suc);
+            r.style.display = ok ? '' : 'none';
+            if (ok) visibles++;
+        });
+        document.getElementById('vg-empty-filtered')?.classList.toggle('hidden', visibles > 0 || !document.querySelector('.vg-row'));
+        const all = document.getElementById('vgCheckAll');
+        if (all) all.checked = false;
+    }
+
+    // "Seleccionar todos" solo marca / desmarca los que se ven con el filtro actual
+    function toggleVgAll(chk) {
+        document.querySelectorAll('.vg-row').forEach(r => {
+            if (r.style.display !== 'none') r.querySelector('.vg-check').checked = chk.checked;
+        });
+        updateVgCount();
+    }
+
+    function sortVgTable(col, type, th) {
+        const tbody = document.querySelector('#vgTable tbody');
+        const rows = Array.from(tbody.querySelectorAll('tr.vg-row'));
+        vgSort.dir = (vgSort.col === col && vgSort.dir === 'asc') ? 'desc' : 'asc';
+        vgSort.col = col;
+        rows.sort((a, b) => {
+            const x = a.cells[col].textContent.trim(), y = b.cells[col].textContent.trim();
+            const r = type === 'num' ? (parseFloat(x) || 0) - (parseFloat(y) || 0) : x.localeCompare(y, 'es');
+            return vgSort.dir === 'asc' ? r : -r;
+        });
+        const empty = document.getElementById('vg-empty-filtered');
+        rows.forEach(r => tbody.insertBefore(r, empty));
+        document.querySelectorAll('#vgTable th .sort-icon').forEach(i => i.textContent = '⇅');
+        const ic = th.querySelector('.sort-icon');
+        if (ic) ic.textContent = vgSort.dir === 'asc' ? '↑' : '↓';
+    }
+
+    function openVgModal() {
+        const n = vgSeleccionados().length;
+        if (!n) return;
+        document.getElementById('vg-sel-info').innerHTML = `<strong>${n}</strong> empleado(s) seleccionado(s). Queda APROBADO directo (sin VoBo) y se descuenta del saldo.`;
+        document.getElementById('vg-preview').textContent = 'Selecciona las fechas para ver la vista previa.';
+        document.getElementById('vg-tomadas').value = '—';
+        document.getElementById('vg-submit').disabled = true;
+        document.getElementById('vgModal').classList.remove('hidden');
+        if (document.getElementById('vg-fecha-inicial').value && document.getElementById('vg-fecha-final').value) previewVg();
+    }
+
+    function closeVgModal() {
+        document.getElementById('vgModal').classList.add('hidden');
+    }
+
+    function vgEsc(t) {
+        const d = document.createElement('div');
+        d.textContent = t == null ? '' : String(t);
+        return d.innerHTML;
+    }
+
+    async function postVg(simular) {
+        const res = await fetch('{{ route('vacaciones.globales') }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+            body: JSON.stringify({
+                empleados: vgSeleccionados(),
+                concepto: document.getElementById('vg-concepto').value.trim() || (simular ? 'vista previa' : ''),
+                fecha_inicial: document.getElementById('vg-fecha-inicial').value,
+                fecha_final: document.getElementById('vg-fecha-final').value,
+                simular: simular
+            })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+            const msg = data.error || (data.errors ? Object.values(data.errors).flat().join(' ') : 'Error de conexión.');
+            throw new Error(msg);
+        }
+        return data;
+    }
+
+    // Vista previa: mismas reglas que al aplicar, sin guardar nada
+    async function previewVg() {
+        const fi = document.getElementById('vg-fecha-inicial').value;
+        const ff = document.getElementById('vg-fecha-final').value;
+        const box = document.getElementById('vg-preview');
+        const btn = document.getElementById('vg-submit');
+        btn.disabled = true;
+        if (!fi || !ff) return;
+        if (ff < fi) {
+            box.innerHTML = '<span style="color: var(--baja);">La fecha final debe ser igual o posterior a la inicial.</span>';
+            return;
+        }
+        box.textContent = 'Calculando...';
+        try {
+            const d = await postVg(true);
+            document.getElementById('vg-tomadas').value = d.tomadas;
+            let html = '';
+            d.aplicar.forEach(a => {
+                const color = a.saldo < 0 ? 'var(--baja)' : 'var(--activo)';
+                html += `<div style="padding: 2px 0;">#${a.n_empleado} — ${vgEsc(a.nombre)}: ${a.disponibles} → <strong style="color: ${color};">${a.saldo}</strong></div>`;
+            });
+            d.saltados.forEach(x => {
+                html += `<div style="padding: 2px 0; color: var(--pendiente);">⚠ #${x.n_empleado} — ${vgEsc(x.nombre)}: se omite. ${vgEsc(x.motivo)}</div>`;
+            });
+            box.innerHTML = `<div style="font-weight: 700; margin-bottom: 4px;">Se aplicará a ${d.aplicar.length} · se omiten ${d.saltados.length}</div>` + html;
+            btn.disabled = d.aplicar.length === 0;
+        } catch (e) {
+            box.innerHTML = `<span style="color: var(--baja);">${vgEsc(e.message)}</span>`;
+        }
+    }
+
+    async function submitVg(btn) {
+        const concepto = document.getElementById('vg-concepto').value.trim();
+        if (concepto.length < 3) {
+            Swal.fire({ icon: 'warning', title: 'Falta concepto', text: 'Escribe un concepto de al menos 3 caracteres.', confirmButtonText: 'Entendido' });
+            return;
+        }
+        const conf = await Swal.fire({
+            icon: 'question', title: '¿Aplicar vacaciones globales?',
+            text: 'Se crean como APROBADAS y se descuentan del saldo. No se puede deshacer en bloque.',
+            showCancelButton: true, confirmButtonText: 'Sí, aplicar', cancelButtonText: 'Cancelar', confirmButtonColor: '#2563eb'
+        });
+        if (!conf.isConfirmed) return;
+        btn.disabled = true;
+        try {
+            const d = await postVg(false);
+            let html = vgEsc(d.message);
+            if (d.saltados.length) {
+                html += '<div style="text-align: left; margin-top: 8px; font-size: 0.82rem;">Omitidos:<br>' +
+                    d.saltados.map(x => `#${x.n_empleado} — ${vgEsc(x.nombre)}: ${vgEsc(x.motivo)}`).join('<br>') + '</div>';
+            }
+            await Swal.fire({ icon: 'success', title: 'Vacaciones aplicadas', html: html, confirmButtonText: 'Aceptar', confirmButtonColor: '#2563eb' });
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', 'vac-globales-tab');
+            window.location.href = url.toString();
+        } catch (e) {
+            btn.disabled = false;
+            Swal.fire({ icon: 'error', title: 'No se pudo aplicar', text: e.message, confirmButtonText: 'Entendido' });
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         const urlTab = new URLSearchParams(window.location.search).get('tab');
-        if (urlTab === 'vac-solicitudes-tab' || urlTab === 'vac-personal-tab') {
+        if (urlTab === 'vac-solicitudes-tab' || urlTab === 'vac-personal-tab' || (urlTab === 'vac-globales-tab' && document.getElementById('vac-globales-tab'))) {
             switchVacTab(urlTab);
         }
         applyEmpTableView();
