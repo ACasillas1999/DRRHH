@@ -21,12 +21,16 @@ use Illuminate\Support\Facades\DB;
  *
  * Uso:  php artisan vacaciones:aviso-aniversario --simular        (solo enlista, no envía ni guarda)
  *       php artisan vacaciones:aviso-aniversario --fecha=2027-01-10 --simular   (como si hoy fuera esa fecha)
+ *       php artisan vacaciones:aviso-aniversario --empleado=1434 --telefono=3313668331
+ *           (PRUEBA: datos reales del 1434, pero el WhatsApp va SOLO a ese teléfono y no se guarda nada)
  */
 class AvisoVacacionesAniversario extends Command
 {
     protected $signature = 'vacaciones:aviso-aniversario
                             {--simular : Solo muestra a quién se le enviaría, sin enviar ni guardar}
-                            {--fecha= : Fecha a usar como "hoy" (AAAA-MM-DD), para pruebas}';
+                            {--fecha= : Fecha a usar como "hoy" (AAAA-MM-DD), para pruebas}
+                            {--empleado= : Solo procesa a este número de empleado}
+                            {--telefono= : PRUEBA: envía a este número en vez del del empleado y no guarda nada (exige --empleado)}';
 
     protected $description = 'Envía por WhatsApp el aviso de "te quedan 90 días para tomar tus vacaciones" (aniversario + 90 días)';
 
@@ -38,6 +42,23 @@ class AvisoVacacionesAniversario extends Command
         $simular = (bool) $this->option('simular');
         // Solo la FECHA de hoy en México (sin hora ni zona) para que las restas den días completos
         $hoy = Carbon::parse($this->option('fecha') ?: now('America/Mexico_City')->toDateString())->startOfDay();
+
+        // Limitaciones para pruebas (12-21, después del envío accidental a todos)
+        $soloEmpleado = $this->option('empleado') !== null ? (int) $this->option('empleado') : null;
+        $telPrueba = $this->option('telefono') !== null ? $wa->normalizePhone(trim((string) $this->option('telefono'))) : null;
+
+        if ($this->option('telefono') !== null) {
+            // Sin --empleado, --telefono mandaría TODOS los avisos a ese número: no se permite
+            if (!$soloEmpleado) {
+                $this->error('--telefono exige --empleado=N. No se envió nada.');
+                return self::FAILURE;
+            }
+            if (!$telPrueba) {
+                $this->error('El --telefono no es válido. No se envió nada.');
+                return self::FAILURE;
+            }
+            $this->warn("MODO PRUEBA: se envía solo a {$telPrueba} y no se guarda nada en vacaciones_avisos_aniversario.");
+        }
 
         // Sin WhatsApp configurado no se guarda nada: así los avisos salen el día que se configure
         if (!$simular && !$wa->isConfigured()) {
@@ -52,6 +73,7 @@ class AvisoVacacionesAniversario extends Command
             ->where('le.N_Empleado', '>', 0)
             ->whereNotNull('f.Fecha_Ingreso')
             ->where('le.Dias_Vacaciones_Disponibles', '>', 0)
+            ->when($soloEmpleado, fn ($q) => $q->where('le.N_Empleado', $soloEmpleado))
             ->select('le.N_Empleado', 'p.Nombre_Completo', 'p.Celular', 'p.Telefono', 'f.Fecha_Ingreso', 'le.Dias_Vacaciones_Disponibles')
             ->get();
 
@@ -75,6 +97,20 @@ class AvisoVacacionesAniversario extends Command
             $saldo = (int) $emp->Dias_Vacaciones_Disponibles;
             $nombre = trim((string) $emp->Nombre_Completo) ?: "Empleado #{$nEmp}";
             $telefono = $wa->normalizePhone(trim((string) ($emp->Celular ?: $emp->Telefono ?: '')));
+
+            // MODO PRUEBA: el mensaje va al teléfono de prueba, nunca al del empleado, y no se guarda
+            if ($telPrueba) {
+                $fila = [$nEmp, $nombre, $aniversario->format('d/m/Y'), $saldo, $diasRestantes, $limite->format('d/m/Y'), $telPrueba];
+                if ($simular) {
+                    $filas[] = array_merge($fila, ['SE ENVIARÍA (PRUEBA)']);
+                    continue;
+                }
+                $ok = $wa->sendAvisoVacacionesAniversario(
+                    $telPrueba, $nombre, $saldo, $diasRestantes, $limite->format('d/m/Y'), $aniversario->format('d/m/Y')
+                );
+                $filas[] = array_merge($fila, [$ok ? 'ENVIADO (PRUEBA)' : 'FALLIDO (PRUEBA, ver laravel.log)']);
+                continue;
+            }
 
             $previo = VacacionAvisoAniversario::where('N_Empleado', $nEmp)
                 ->where('Tipo', VacacionAvisoAniversario::TIPO_AVISO_90)
@@ -139,10 +175,13 @@ class AvisoVacacionesAniversario extends Command
         }
 
         $this->info(($simular ? '[SIMULACIÓN] ' : '') . 'Hoy: ' . $hoy->format('d/m/Y') . ' · avisos: ' . count($filas));
+        if ($soloEmpleado && !$filas) {
+            $this->warn("El empleado {$soloEmpleado} no está en la ventana de aviso (aniversario +90 a +180 días), no es ACTIVO, no tiene saldo o ya se le avisó.");
+        }
         if ($filas) {
             $this->table(['#', 'Empleado', 'Aniversario', 'Saldo', 'Le quedan', 'Hasta', 'Teléfono', 'Resultado'], $filas);
         }
-        if (!$simular) {
+        if (!$simular && !$telPrueba) {
             $this->line("Enviados: {$cont['ENVIADO']} · Fallidos: {$cont['FALLIDO']} · Sin teléfono: {$cont['SIN_TELEFONO']}");
         }
 
