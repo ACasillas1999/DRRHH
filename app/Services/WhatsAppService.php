@@ -15,6 +15,7 @@ class WhatsAppService
     private string $defaultCountryCode;
     private ?string $templateName;
     private string $templateLang;
+    private ?string $templateVacAviso;
     private int $timeout;
 
     public function __construct()
@@ -26,6 +27,7 @@ class WhatsAppService
         $this->defaultCountryCode = (string) ($cfg['default_country_code'] ?? '52');
         $this->templateName       = !empty($cfg['template_name']) ? (string) $cfg['template_name'] : null;
         $this->templateLang       = (string) ($cfg['template_lang'] ?? 'es_MX');
+        $this->templateVacAviso   = !empty($cfg['template_vac_aviso']) ? (string) $cfg['template_vac_aviso'] : null;
         $this->timeout            = max(3, (int) ($cfg['timeout'] ?? 8));
     }
 
@@ -294,5 +296,94 @@ class WhatsAppService
             $periodo,
             $estadoActual
         );
+    }
+
+    /**
+     * 12-21: aviso de vacaciones por aniversario ("te quedan N días para tomarlas").
+     * Si WABA_TEMPLATE_VAC_AVISO está configurada usa esa plantilla propia con 5 variables:
+     *   {{1}} = Nombre del empleado
+     *   {{2}} = Días de vacaciones disponibles
+     *   {{3}} = Días que le quedan para tomarlas
+     *   {{4}} = Fecha límite (dd/mm/aaaa)
+     *   {{5}} = Fecha de su aniversario (dd/mm/aaaa)
+     * Si no, usa la plantilla genérica (notificacion_rh_sistema) para que funcione desde ya.
+     */
+    public function sendAvisoVacacionesAniversario(
+        string $telefono,
+        string $nombre,
+        int $saldo,
+        int $diasRestantes,
+        string $fechaLimite,
+        string $fechaAniversario
+    ): bool {
+        if (!$this->isConfigured()) {
+            return false;
+        }
+
+        if ($this->templateVacAviso === null) {
+            return $this->sendSolicitudTemplate(
+                $telefono,
+                $nombre,
+                'Vacaciones',
+                'Aniversario ' . $fechaAniversario,
+                $nombre,
+                'Hasta el ' . $fechaLimite,
+                "Tienes {$saldo} día(s) de vacaciones disponibles. Te quedan {$diasRestantes} día(s) para tomarlas (hasta el {$fechaLimite})."
+            );
+        }
+
+        $to = $this->normalizePhone($telefono);
+        if (!$to) {
+            return false;
+        }
+
+        $params = [
+            $this->sanitizeTemplateParam($nombre, 120),
+            (string) $saldo,
+            (string) $diasRestantes,
+            $this->sanitizeTemplateParam($fechaLimite, 20),
+            $this->sanitizeTemplateParam($fechaAniversario, 20),
+        ];
+
+        $payload = [
+            'messaging_product' => 'whatsapp',
+            'to'                => $to,
+            'type'              => 'template',
+            'template'          => [
+                'name'       => $this->templateVacAviso,
+                'language'   => ['code' => $this->templateLang],
+                'components' => [[
+                    'type'       => 'body',
+                    'parameters' => array_map(fn ($text) => ['type' => 'text', 'text' => $text], $params),
+                ]],
+            ],
+        ];
+
+        try {
+            $response = Http::withToken($this->token)
+                ->timeout($this->timeout)
+                ->acceptJson()
+                ->post("https://graph.facebook.com/{$this->version}/{$this->phoneNumberId}/messages", $payload);
+
+            if ($response->successful()) {
+                return true;
+            }
+
+            Log::warning('WhatsApp WABA API rechazó el aviso de vacaciones por aniversario', [
+                'template' => $this->templateVacAviso,
+                'to'       => $to,
+                'status'   => $response->status(),
+                'body'     => $response->json() ?? $response->body(),
+            ]);
+
+            return false;
+        } catch (\Throwable $e) {
+            Log::warning('Error de conexión con WhatsApp WABA API (aviso vacaciones)', [
+                'to'    => $to,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
     }
 }

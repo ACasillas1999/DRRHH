@@ -42,6 +42,8 @@ return [
         'default_country_code' => env('WABA_DEFAULT_COUNTRY_CODE', '52'),
         'template_name'        => env('WABA_TEMPLATE_NAME'),
         'template_lang'        => env('WABA_TEMPLATE_LANG', 'es_MX'),
+        // 12-21: plantilla propia del aviso de vacaciones por aniversario. Vacía = usa la genérica (template_name)
+        'template_vac_aviso'   => env('WABA_TEMPLATE_VAC_AVISO'),
         'timeout'              => (int) env('WABA_TIMEOUT', 8),
     ],
 
