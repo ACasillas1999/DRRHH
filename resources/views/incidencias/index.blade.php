@@ -718,6 +718,10 @@
                         {{-- 12-21: se quitó "Justificado"; ahora permisos con / sin goce (mismos códigos que Prenómina) --}}
                         <option value="PCS">Permiso con goce de sueldo (PCS)</option>
                         <option value="PSS">Permiso sin goce de sueldo (PSS)</option>
+                        {{-- 12-21: también los demás códigos RH (pasan por la aprobación de RH) --}}
+                        <option value="SUSP">Suspensión (SUSP)</option>
+                        <option value="FEST">Día festivo (FEST)</option>
+                        <option value="INC INT">Incapacidad interna (INC INT)</option>
                     </select>
                 </div>
                 <div>
@@ -2608,7 +2612,7 @@
             let selectValue = 'Asistencia';
             // 12-21: justificar un retardo = Asistencia; si ya es permiso, se preselecciona el mismo
             if (data.code === 'F') selectValue = 'Falta';
-            else if (data.code === 'PCS' || data.code === 'PSS') selectValue = data.code;
+            else if (['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'].includes(data.code)) selectValue = data.code;
             editTipo.value = selectValue;
         }
 

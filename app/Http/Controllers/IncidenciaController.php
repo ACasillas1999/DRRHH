@@ -1263,7 +1263,7 @@ class IncidenciaController extends Controller
         $validated = $request->validate([
             'n_empleado'      => ['required', 'integer'],
             'fecha'           => ['required', 'date'],
-            'tipo_incidencia' => ['required', 'string', 'in:Asistencia,Retardo,Falta,PCS,PSS'],
+            'tipo_incidencia' => ['required', 'string', 'in:Asistencia,Retardo,Falta,PCS,PSS,SUSP,FEST,INC INT'],
             'justificacion'   => ['required', 'string', 'min:4', 'max:1000'],
         ], [
             'justificacion.required' => 'Debes ingresar un motivo o justificación para enviar la solicitud.',
