@@ -1998,15 +1998,19 @@ class IncidenciaController extends Controller
         // 8 .. (7 + numDays): Días de la semana
         $firstDayColIdx = 8;
         $lastDayColIdx  = $firstDayColIdx + $numDays - 1;
+        // 12-22: en Quincenal el séptimo día no existe fiscalmente (el sueldo de 15 días ya incluye
+        // los descansos) → no se crea la columna SEPTIMO y las siguientes se recorren una a la izquierda.
+        $sinSeptimo     = strcasecmp($tipoPago, 'Quincenal') === 0;
+        $desp           = $sinSeptimo ? 0 : 1;
         $colDiasIdx     = $lastDayColIdx + 1;
-        $colSeptimoIdx  = $lastDayColIdx + 2;
-        $colTotalIdx    = $lastDayColIdx + 3;
-        $colMinTardeIdx = $lastDayColIdx + 4; // 12-21: acumulado de minutos tarde del periodo
-        $colSpacerIdx   = $lastDayColIdx + 5;
-        $colHrsExtraIdx = $lastDayColIdx + 6;
-        $colCostoIdx    = $lastDayColIdx + 7;
-        $colImporteIdx  = $lastDayColIdx + 8;
-        $colComentIdx   = $lastDayColIdx + 9;
+        $colSeptimoIdx  = $lastDayColIdx + 2; // solo se usa si NO es Quincenal
+        $colTotalIdx    = $lastDayColIdx + 2 + $desp;
+        $colMinTardeIdx = $lastDayColIdx + 3 + $desp; // 12-21: acumulado de minutos tarde del periodo
+        $colSpacerIdx   = $lastDayColIdx + 4 + $desp;
+        $colHrsExtraIdx = $lastDayColIdx + 5 + $desp;
+        $colCostoIdx    = $lastDayColIdx + 6 + $desp;
+        $colImporteIdx  = $lastDayColIdx + 7 + $desp;
+        $colComentIdx   = $lastDayColIdx + 8 + $desp;
 
         $firstDayCol = Coordinate::stringFromColumnIndex($firstDayColIdx);
         $lastDayCol  = Coordinate::stringFromColumnIndex($lastDayColIdx);
@@ -2048,7 +2052,9 @@ class IncidenciaController extends Controller
             $sheet->setCellValue("{$colL}13", $diasEs[$dCarbon->dayOfWeekIso]);
         }
         $sheet->setCellValue("{$colDias}13", 'DIAS');
-        $sheet->setCellValue("{$colSeptimo}13", 'SEPTIMO');
+        if (!$sinSeptimo) {
+            $sheet->setCellValue("{$colSeptimo}13", 'SEPTIMO');
+        }
         $sheet->setCellValue("{$colTotal}13", 'TOTAL');
         $sheet->setCellValue("{$colMinTarde}13", 'MIN TARDE');
         $sheet->setCellValue("{$colHrsExtra}13", 'HRS EXTRA');
@@ -2192,14 +2198,20 @@ class IncidenciaController extends Controller
                 }
             }
 
-            // Fórmulas vivas de Prenómina: DIAS pagados, SEPTIMO proporcional y TOTAL
+            // Fórmulas vivas de Prenómina: DIAS pagados, SEPTIMO proporcional (no en Quincenal) y TOTAL
             $dayRange = "{$firstDayCol}{$rowNum}:{$lastDayCol}{$rowNum}";
             $sheet->setCellValue(
                 "{$colDias}{$rowNum}",
                 "=COUNTIF({$dayRange},\"A\")+COUNTIF({$dayRange},\"VAC\")+COUNTIF({$dayRange},\"PCS\")+COUNTIF({$dayRange},\"FEST\")"
             );
-            $sheet->setCellValue("{$colSeptimo}{$rowNum}", "=ROUND({$colDias}{$rowNum}/6,2)");
-            $sheet->setCellValue("{$colTotal}{$rowNum}", "={$colDias}{$rowNum}+{$colSeptimo}{$rowNum}");
+            if ($sinSeptimo) {
+                // Quincenal: TOTAL = DIAS + descansos (D) → quincena completa = 15; FI, PSS,
+                // incapacidades, SUSP y días sin registro no suman (no se pagan)
+                $sheet->setCellValue("{$colTotal}{$rowNum}", "={$colDias}{$rowNum}+COUNTIF({$dayRange},\"D\")");
+            } else {
+                $sheet->setCellValue("{$colSeptimo}{$rowNum}", "=ROUND({$colDias}{$rowNum}/6,2)");
+                $sheet->setCellValue("{$colTotal}{$rowNum}", "={$colDias}{$rowNum}+{$colSeptimo}{$rowNum}");
+            }
             $sheet->setCellValue("{$colMinTarde}{$rowNum}", $minutosTardeEmp);
 
             // Horas extras aprobadas en la semana (con fórmula viva en IMPORTE)
@@ -2267,7 +2279,9 @@ class IncidenciaController extends Controller
             $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c))->setWidth(11);
         }
         $sheet->getColumnDimension($colDias)->setWidth(8);
-        $sheet->getColumnDimension($colSeptimo)->setWidth(10);
+        if (!$sinSeptimo) {
+            $sheet->getColumnDimension($colSeptimo)->setWidth(10);
+        }
         $sheet->getColumnDimension($colTotal)->setWidth(9);
         $sheet->getColumnDimension($colMinTarde)->setWidth(11);
         $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($colSpacerIdx))->setWidth(3);
