@@ -18,6 +18,11 @@ use Illuminate\Support\Facades\DB;
  *   igual con los días reales que le quedan. Si el plazo ya venció, no se manda.
  * - FALLIDO se reintenta en la siguiente corrida; SIN_TELEFONO solo cuando ya tenga número.
  * - Una fila por empleado + aniversario en vacaciones_avisos_aniversario (nunca se repite un ENVIADO).
+ * - 12-22 ARRANQUE: la primera corrida real en cada servidor guarda su fecha (fila Tipo = ARRANQUE) y
+ *   solo se avisa a aniversarios de esa fecha en adelante. Así al activarlo en producción no sale nada
+ *   de golpe: cada empleado empieza a recibirlo desde su SIGUIENTE aniversario. El modo prueba lo ignora.
+ * - 12-22 INTERRUPTOR: apagado por defecto. Solo envía de verdad con VAC_AVISO_ACTIVO=true en el .env
+ *   (config services.whatsapp.vac_aviso_activo). Apagado: --simular y el modo prueba siguen funcionando.
  *
  * Uso:  php artisan vacaciones:aviso-aniversario --simular        (solo enlista, no envía ni guarda)
  *       php artisan vacaciones:aviso-aniversario --fecha=2027-01-10 --simular   (como si hoy fuera esa fecha)
@@ -60,10 +65,24 @@ class AvisoVacacionesAniversario extends Command
             $this->warn("MODO PRUEBA: se envía solo a {$telPrueba} y no se guarda nada en vacaciones_avisos_aniversario.");
         }
 
+        // Interruptor (12-22): apagado no envía ni guarda nada (tampoco la fecha de arranque).
+        // --simular y el modo prueba (--telefono) sí se permiten para poder revisar y probar.
+        if (!$simular && !$telPrueba && !config('services.whatsapp.vac_aviso_activo')) {
+            $this->warn('Aviso de vacaciones DESACTIVADO (VAC_AVISO_ACTIVO no es true en el .env). No se envió nada.');
+            return self::SUCCESS;
+        }
+
         // Sin WhatsApp configurado no se guarda nada: así los avisos salen el día que se configure
         if (!$simular && !$wa->isConfigured()) {
             $this->warn('WhatsApp no está configurado (WABA_TOKEN / WABA_PHONE_NUMBER_ID). No se envió nada.');
             return self::SUCCESS;
+        }
+
+        // Fecha de arranque de este servidor (ver nota arriba). --simular no la guarda: usa hoy como si arrancara.
+        $arranque = null;
+        if (!$telPrueba) {
+            $arranque = $this->fechaArranque($simular);
+            $this->line('Avisos activos para aniversarios desde: ' . $arranque->format('d/m/Y'));
         }
 
         $empleados = DB::table('laborales_empleado as le')
@@ -84,6 +103,10 @@ class AvisoVacacionesAniversario extends Command
             $aniversario = $this->ultimoAniversario(Carbon::parse($emp->Fecha_Ingreso), $hoy);
             if ($aniversario === null) {
                 continue; // aún no cumple su primer año
+            }
+
+            if ($arranque && $aniversario->lt($arranque)) {
+                continue; // aniversario anterior al arranque: su primer aviso será en su siguiente aniversario
             }
 
             $diasDesde = (int) $aniversario->diffInDays($hoy);
@@ -186,6 +209,37 @@ class AvisoVacacionesAniversario extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Fecha de arranque guardada en este servidor. Si no existe: con --simular devuelve hoy (sin guardar);
+     * en corrida real la guarda con la fecha REAL de hoy (no la de --fecha) y la devuelve.
+     */
+    private function fechaArranque(bool $simular): Carbon
+    {
+        $fila = VacacionAvisoAniversario::where('Tipo', VacacionAvisoAniversario::TIPO_ARRANQUE)->first();
+        if ($fila) {
+            return Carbon::parse($fila->Fecha_Aniversario)->startOfDay();
+        }
+
+        $hoyReal = now('America/Mexico_City')->startOfDay();
+        if ($simular) {
+            $this->warn('Aún no hay fecha de arranque: la primera corrida real la guardará (hoy no se avisaría a nadie).');
+            return $hoyReal;
+        }
+
+        VacacionAvisoAniversario::create([
+            'N_Empleado'        => 0,
+            'Tipo'              => VacacionAvisoAniversario::TIPO_ARRANQUE,
+            'Fecha_Aniversario' => $hoyReal->toDateString(),
+            'Fecha_Limite'      => $hoyReal->toDateString(),
+            'Saldo'             => 0,
+            'Estatus'           => VacacionAvisoAniversario::TIPO_ARRANQUE,
+            'Intentos'          => 0,
+        ]);
+        $this->warn('Primera corrida en este servidor: fecha de arranque guardada ' . $hoyReal->format('d/m/Y') . '.');
+
+        return $hoyReal;
     }
 
     /**

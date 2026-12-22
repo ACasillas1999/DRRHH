@@ -19,6 +19,8 @@ class VacacionAvisoAniversario extends Model
     ];
 
     public const TIPO_AVISO_90 = 'AVISO_90';
+    // 12-22: fila especial (N_Empleado = 0) con la fecha en que se activó el aviso en este servidor
+    public const TIPO_ARRANQUE = 'ARRANQUE';
 
     public const ESTATUS_ENVIADO      = 'ENVIADO';
     public const ESTATUS_FALLIDO      = 'FALLIDO';
