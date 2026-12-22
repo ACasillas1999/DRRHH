@@ -26,13 +26,21 @@ class EmpleadoController extends Controller
 {
     public function index(Request $request)
     {
-        $filtros = $request->only(['sucursal', 'sucursalFisica', 'estado', 'puesto', 'departamento', 'reingreso', 'busqueda']);
+        $filtros = $request->only(['sucursal', 'sucursalFisica', 'estado', 'puesto', 'departamento', 'reingreso', 'busqueda', 'jefe', 'tipoPago']);
 
         $sucursales = LaboralEmpleado::query()->whereNotNull('Nomeclatura')->where('Nomeclatura', '!=', '')->distinct()->orderBy('Nomeclatura')->pluck('Nomeclatura');
         $sucursalesFisicas = LaboralEmpleado::query()->whereNotNull('Fisica')->where('Fisica', '!=', '')->distinct()->orderBy('Fisica')->pluck('Fisica');
         $estados = LaboralEmpleado::query()->whereNotNull('Estatus')->where('Estatus', '!=', '')->distinct()->orderBy('Estatus')->pluck('Estatus');
         $puestos = Puesto::query()->whereNotNull('Nombre_Puesto')->where('Nombre_Puesto', '!=', '')->distinct()->orderBy('Nombre_Puesto')->pluck('Nombre_Puesto');
         $departamentos = Puesto::query()->whereNotNull('Departamento')->where('Departamento', '!=', '')->distinct()->orderBy('Departamento')->pluck('Departamento');
+        // 12-22: filtros de jefe directo (usuarios asignados como Jefe_Directo_ID) y tipo de pago
+        $jefes = DB::table('laborales_empleado as le')
+            ->join('usuarios as u', 'u.ID', '=', 'le.Jefe_Directo_ID')
+            ->select('u.ID', 'u.Nombre')
+            ->distinct()
+            ->orderBy('u.Nombre')
+            ->pluck('u.Nombre', 'u.ID');
+        $tiposPago = LaboralEmpleado::query()->whereNotNull('Tipo_Pago')->where('Tipo_Pago', '!=', '')->distinct()->orderBy('Tipo_Pago')->pluck('Tipo_Pago');
 
         // Igual que el legacy (empleados.php): solo revisa el PRIMER documento de baja de cada empleado,
         // porque hace un solo fetch_assoc() sin ORDER BY (MySQL regresa primero el de menor ID).
@@ -58,6 +66,7 @@ class EmpleadoController extends Controller
                 $join->on('fl_latest.N_Empleado', '=', 'personales.N_Empleado');
             })
             ->join('fechas_laborales', 'fechas_laborales.ID', '=', 'fl_latest.max_id')
+            ->leftJoin('usuarios as jefe', 'jefe.ID', '=', 'laborales_empleado.Jefe_Directo_ID')
             ->select([
                 'personales.N_Empleado',
                 'personales.Nombre_Completo',
@@ -68,6 +77,8 @@ class EmpleadoController extends Controller
                 'laborales_empleado.Estatus',
                 'fechas_laborales.Fecha_Ingreso',
                 'fl_latest.periodos_count',
+                'laborales_empleado.Tipo_Pago',
+                'jefe.Nombre as Jefe_Nombre',
             ]);
 
         // Mapa de reingresos registrados para mostrar badge y filtrar "Solo reactivados"
@@ -107,6 +118,17 @@ class EmpleadoController extends Controller
         if (!empty($filtros['departamento'])) {
             $query->where('puestos.Departamento', $filtros['departamento']);
         }
+        // 'sin' = sin jefe asignado / sin tipo de pago capturado
+        if (($filtros['jefe'] ?? '') === 'sin') {
+            $query->whereNull('jefe.ID');
+        } elseif (ctype_digit((string) ($filtros['jefe'] ?? ''))) {
+            $query->where('laborales_empleado.Jefe_Directo_ID', (int) $filtros['jefe']);
+        }
+        if (($filtros['tipoPago'] ?? '') === 'sin') {
+            $query->where(fn ($q) => $q->whereNull('laborales_empleado.Tipo_Pago')->orWhere('laborales_empleado.Tipo_Pago', ''));
+        } elseif (!empty($filtros['tipoPago'])) {
+            $query->where('laborales_empleado.Tipo_Pago', $filtros['tipoPago']);
+        }
         if (($filtros['reingreso'] ?? '') === '1') {
             $empConReingreso = array_keys($reingresosMap);
             $query->where(function ($q) use ($empConReingreso) {
@@ -138,6 +160,8 @@ class EmpleadoController extends Controller
             'estados',
             'puestos',
             'departamentos',
+            'jefes',
+            'tiposPago',
             'pendientes',
             'reingresosMap'
         ));

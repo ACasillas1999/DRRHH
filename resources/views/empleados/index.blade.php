@@ -283,6 +283,26 @@
                 </select>
             </div>
             <div class="campo">
+                <label for="jefe">Jefe directo</label>
+                <select name="jefe" id="jefe" onchange="document.getElementById('formFiltros').submit()">
+                    <option value="">Todos</option>
+                    @foreach($jefes as $idJefe => $nombreJefe)
+                        <option value="{{ $idJefe }}" @selected(($filtros['jefe'] ?? '') == (string) $idJefe)>{{ $nombreJefe }}</option>
+                    @endforeach
+                    <option value="sin" @selected(($filtros['jefe'] ?? '') === 'sin')>Sin jefe asignado</option>
+                </select>
+            </div>
+            <div class="campo">
+                <label for="tipoPago">Tipo de pago</label>
+                <select name="tipoPago" id="tipoPago" onchange="document.getElementById('formFiltros').submit()">
+                    <option value="">Todos</option>
+                    @foreach($tiposPago as $tp)
+                        <option value="{{ $tp }}" @selected(($filtros['tipoPago'] ?? '') === $tp)>{{ $tp }}</option>
+                    @endforeach
+                    <option value="sin" @selected(($filtros['tipoPago'] ?? '') === 'sin')>Sin tipo de pago</option>
+                </select>
+            </div>
+            <div class="campo">
                 <label for="reingreso">Reingresos</label>
                 <select name="reingreso" id="reingreso" onchange="document.getElementById('formFiltros').submit()">
                     <option value="">Todos</option>
@@ -312,8 +332,10 @@
                     <th onclick="ordenarTabla(3, false)">Departamento</th>
                     <th onclick="ordenarTabla(4, false)">Razón Social</th>
                     <th onclick="ordenarTabla(5, false)">Sucursal Física</th>
-                    <th onclick="ordenarTabla(6, false)">Fecha Ingreso</th>
-                    <th onclick="ordenarTabla(7, false)">Estado</th>
+                    <th onclick="ordenarTabla(6, false)">Jefe Directo</th>
+                    <th onclick="ordenarTabla(7, false)">Tipo de Pago</th>
+                    <th onclick="ordenarTabla(8, false)">Fecha Ingreso</th>
+                    <th onclick="ordenarTabla(9, false)">Estado</th>
                     <th>Acciones</th>
                 </tr>
             </thead>
@@ -339,6 +361,8 @@
                         <td>{{ $empleado->Departamento }}</td>
                         <td>{{ $empleado->Nomeclatura }}</td>
                         <td>{{ $empleado->Fisica }}</td>
+                        <td>{{ $empleado->Jefe_Nombre ?: '—' }}</td>
+                        <td>{{ $empleado->Tipo_Pago ?: '—' }}</td>
                         <td>{{ $empleado->Fecha_Ingreso }}</td>
                         <td class="{{ $claseEstatus }}" style="white-space: nowrap;">
                             {{ $empleado->Estatus }}
@@ -353,7 +377,7 @@
                     </tr>
                 @empty
                     <tr class="fila-vacia">
-                        <td colspan="9" class="empty-state">No se encontraron empleados con esos filtros.</td>
+                        <td colspan="11" class="empty-state">No se encontraron empleados con esos filtros.</td>
                     </tr>
                 @endforelse
             </tbody>
