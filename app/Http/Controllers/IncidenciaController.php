@@ -1822,6 +1822,7 @@ class IncidenciaController extends Controller
             'laborales_empleado.Fisica',
             'puestos.Nombre_Puesto',
             'jefe.Nombre as Responsable_Nombre',
+            'laborales_empleado.Horario',
         ])
             ->orderBy('personales.Nombre_Completo')
             ->get();
@@ -1982,7 +1983,8 @@ class IncidenciaController extends Controller
         $sheet->setCellValue('P5', 'SOPORTAR CON MEMORANDUM O PAPELETAS VACACIONES, PCS, PSS E INCAPACIDADES');
         $sheet->setCellValue('P6', 'HRS EXTRA Y COSTO CARGADOS AUTOMATICAMENTE DEL MODULO HORAS EXTRAS (IMPORTE CON FORMULA)');
         $sheet->getStyle('P3')->getFont()->setBold(true)->setSize(9);
-        $sheet->getStyle('P4:P6')->getFont()->setSize(8)->getColor()->setRGB('475569');
+        $sheet->setCellValue('P7', 'MIN TARDE: SUMA DE MINUTOS TARDE DE LOS DIAS CON RETARDO (PRIMERA CHECADA VS HORA DE ENTRADA)');
+        $sheet->getStyle('P4:P7')->getFont()->setSize(8)->getColor()->setRGB('475569');
 
         // Índices de columnas (sin Gerente):
         // 1=A Consecutivo, 2=B Num Emp, 3=C Nombre, 4=D Puesto, 5=E Razon Social, 6=F Sucursal, 7=G Responsable
@@ -1992,17 +1994,19 @@ class IncidenciaController extends Controller
         $colDiasIdx     = $lastDayColIdx + 1;
         $colSeptimoIdx  = $lastDayColIdx + 2;
         $colTotalIdx    = $lastDayColIdx + 3;
-        $colSpacerIdx   = $lastDayColIdx + 4;
-        $colHrsExtraIdx = $lastDayColIdx + 5;
-        $colCostoIdx    = $lastDayColIdx + 6;
-        $colImporteIdx  = $lastDayColIdx + 7;
-        $colComentIdx   = $lastDayColIdx + 8;
+        $colMinTardeIdx = $lastDayColIdx + 4; // 12-21: acumulado de minutos tarde del periodo
+        $colSpacerIdx   = $lastDayColIdx + 5;
+        $colHrsExtraIdx = $lastDayColIdx + 6;
+        $colCostoIdx    = $lastDayColIdx + 7;
+        $colImporteIdx  = $lastDayColIdx + 8;
+        $colComentIdx   = $lastDayColIdx + 9;
 
         $firstDayCol = Coordinate::stringFromColumnIndex($firstDayColIdx);
         $lastDayCol  = Coordinate::stringFromColumnIndex($lastDayColIdx);
         $colDias     = Coordinate::stringFromColumnIndex($colDiasIdx);
         $colSeptimo  = Coordinate::stringFromColumnIndex($colSeptimoIdx);
         $colTotal    = Coordinate::stringFromColumnIndex($colTotalIdx);
+        $colMinTarde = Coordinate::stringFromColumnIndex($colMinTardeIdx);
         $colHrsExtra = Coordinate::stringFromColumnIndex($colHrsExtraIdx);
         $colCosto    = Coordinate::stringFromColumnIndex($colCostoIdx);
         $colImporte  = Coordinate::stringFromColumnIndex($colImporteIdx);
@@ -2039,6 +2043,7 @@ class IncidenciaController extends Controller
         $sheet->setCellValue("{$colDias}13", 'DIAS');
         $sheet->setCellValue("{$colSeptimo}13", 'SEPTIMO');
         $sheet->setCellValue("{$colTotal}13", 'TOTAL');
+        $sheet->setCellValue("{$colMinTarde}13", 'MIN TARDE');
         $sheet->setCellValue("{$colHrsExtra}13", 'HRS EXTRA');
         $sheet->setCellValue("{$colCosto}13", 'COSTO');
         $sheet->setCellValue("{$colImporte}13", 'IMPORTE A PAGAR DE HORAS EXTRAS');
@@ -2050,7 +2055,7 @@ class IncidenciaController extends Controller
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
             'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
         ];
-        $sheet->getStyle("A13:{$colTotal}13")->applyFromArray($headerStyle);
+        $sheet->getStyle("A13:{$colMinTarde}13")->applyFromArray($headerStyle);
         $sheet->getStyle("{$colHrsExtra}13:{$colComent}13")->applyFromArray($headerStyle);
         $sheet->getRowDimension(13)->setRowHeight(28);
 
@@ -2090,6 +2095,7 @@ class IncidenciaController extends Controller
             $sheet->setCellValue("G{$rowNum}", $emp->Responsable_Nombre ?: '');
 
             $comentariosSemana = [];
+            $minutosTardeEmp = 0;
             if ($esBaja) {
                 $sheet->getStyle("A{$rowNum}:G{$rowNum}")->getFill()
                     ->setFillType(Fill::FILL_SOLID)
@@ -2137,6 +2143,19 @@ class IncidenciaController extends Controller
                     $type = (string) $incModel->Tipo_Incidencia;
 
                     if ($code === '') {
+                        // 12-21: minutos tarde = primera checada guardada vs hora de entrada (igual que la matriz).
+                        // Si la primera checada es de la mitad del turno en adelante, no checó al entrar:
+                        // no suma minutos y se avisa en COMENTARIOS para que RH lo revise.
+                        if (($type === 'Retardo' || $type === '1') && !empty($incModel->Primera_Checada)) {
+                            $primeraHm = substr(trim((string) $incModel->Primera_Checada), 0, 5);
+                            $mitadHm = AsistenciaHelper::horaMitadTurno($emp->Horario);
+                            if ($mitadHm !== null && $primeraHm >= $mitadHm) {
+                                $comentariosSemana[] = '• [' . $dCarbon->format('d/m/Y') . "] Sin checada de entrada (primera {$primeraHm})";
+                            } else {
+                                $horaEntDia = AsistenciaHelper::horaEntradaParaFecha($emp->Horario, $empId, $dCarbon, $diasLaboralesMap);
+                                $minutosTardeEmp += AsistenciaHelper::minutosTarde($incModel->Primera_Checada, $emp->Horario, $horaEntDia);
+                            }
+                        }
                         if ($type === 'Asistencia' || $type === 'A tiempo' || $type === '4' || $type === 'Retardo' || $type === '1') {
                             $code = 'A';
                         } elseif ($type === 'Falta' || $type === '2') {
@@ -2174,6 +2193,7 @@ class IncidenciaController extends Controller
             );
             $sheet->setCellValue("{$colSeptimo}{$rowNum}", "=ROUND({$colDias}{$rowNum}/6,2)");
             $sheet->setCellValue("{$colTotal}{$rowNum}", "={$colDias}{$rowNum}+{$colSeptimo}{$rowNum}");
+            $sheet->setCellValue("{$colMinTarde}{$rowNum}", $minutosTardeEmp);
 
             // Horas extras aprobadas en la semana (con fórmula viva en IMPORTE)
             $heList = $horasExtrasMap->get($empId);
@@ -2199,7 +2219,7 @@ class IncidenciaController extends Controller
             $sheet->setCellValue("{$colComent}{$rowNum}", $textoComentarios);
 
             $sheet->getStyle("A{$rowNum}:B{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("{$colDias}{$rowNum}:{$colTotal}{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("{$colDias}{$rowNum}:{$colMinTarde}{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             $sheet->getStyle("{$colHrsExtra}{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             $sheet->getStyle("{$colTotal}{$rowNum}")->getFont()->setBold(true);
             $sheet->getStyle("{$colCosto}{$rowNum}:{$colImporte}{$rowNum}")->getNumberFormat()->setFormatCode('$#,##0.00');
@@ -2225,7 +2245,7 @@ class IncidenciaController extends Controller
             'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
             'font' => ['size' => 9],
         ];
-        $sheet->getStyle("A14:{$colTotal}{$lastDataRow}")->applyFromArray($borderStyle);
+        $sheet->getStyle("A14:{$colMinTarde}{$lastDataRow}")->applyFromArray($borderStyle);
         $sheet->getStyle("{$colHrsExtra}14:{$colComent}{$lastDataRow}")->applyFromArray($borderStyle);
         $sheet->getStyle("A14:{$colComent}{$lastDataRow}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
 
@@ -2242,6 +2262,7 @@ class IncidenciaController extends Controller
         $sheet->getColumnDimension($colDias)->setWidth(8);
         $sheet->getColumnDimension($colSeptimo)->setWidth(10);
         $sheet->getColumnDimension($colTotal)->setWidth(9);
+        $sheet->getColumnDimension($colMinTarde)->setWidth(11);
         $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($colSpacerIdx))->setWidth(3);
         $sheet->getColumnDimension($colHrsExtra)->setWidth(11);
         $sheet->getColumnDimension($colCosto)->setWidth(10);

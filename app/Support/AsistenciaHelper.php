@@ -101,6 +101,37 @@ class AsistenciaHelper
     }
 
     /**
+     * 12-21: hora de SALIDA del horario ("09:00 - 19:00" → "19:00"). null si no se puede leer
+     * o si es turno nocturno (salida antes que la entrada, ej. "18:00 - 8:00").
+     */
+    public static function horaSalidaEstablecida(?string $horario): ?string
+    {
+        if (!$horario || !preg_match('/^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/', $horario, $m)) {
+            return null;
+        }
+        $entrada = sprintf('%02d:%s', (int) $m[1], $m[2]);
+        $salida  = sprintf('%02d:%s', (int) $m[3], $m[4]);
+
+        return $salida > $entrada ? $salida : null;
+    }
+
+    /**
+     * 12-21: mitad del turno ("09:00 - 19:00" → "14:00"). Si la primera checada del día es a esta hora
+     * o después, se considera que NO checó al entrar (la checada es de salida). null si no hay salida legible.
+     */
+    public static function horaMitadTurno(?string $horario): ?string
+    {
+        $salida = self::horaSalidaEstablecida($horario);
+        if ($salida === null) {
+            return null;
+        }
+        $ini = Carbon::createFromFormat('H:i', self::horaEntradaEstablecida($horario));
+        $fin = Carbon::createFromFormat('H:i', $salida);
+
+        return $ini->copy()->addMinutes(intdiv($ini->diffInMinutes($fin), 2))->format('H:i');
+    }
+
+    /**
      * Obtiene la hora de entrada aplicable a una fecha (permite hora distinta en sábado si se configuró).
      */
     public static function horaEntradaParaFecha(?string $horario, string|int $nEmpleado, string|Carbon $fecha, ?array $mapaCustom = null): string
