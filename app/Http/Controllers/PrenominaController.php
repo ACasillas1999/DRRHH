@@ -264,6 +264,7 @@ class PrenominaController extends Controller
 
         $empQuery = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
             ->leftJoin('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
+            ->leftJoin('usuarios as jefe', 'laborales_empleado.Jefe_Directo_ID', '=', 'jefe.ID')
             ->where(function ($q) use ($bajasEnPeriodoIds) {
                 $q->where('laborales_empleado.Estatus', 'ACTIVO');
                 if (!empty($bajasEnPeriodoIds)) {
@@ -285,6 +286,8 @@ class PrenominaController extends Controller
             'laborales_empleado.Nomeclatura',
             'laborales_empleado.Tipo_Pago',
             'puestos.Nombre_Puesto',
+            'jefe.ID as Jefe_ID',
+            'jefe.Nombre as Jefe_Nombre',
         ])
             ->orderBy('personales.Nombre_Completo')
             ->get();
@@ -371,6 +374,7 @@ class PrenominaController extends Controller
         $paidCodes = ['A', 'VAC', 'PCS', 'FEST']; // 12-21: sin FJ
         $rows = [];
         $sucursalesSet = [];
+        $jefesSet = [];
         $totFaltas = 0;
         $totVac = 0;
         $totIncap = 0;
@@ -388,6 +392,11 @@ class PrenominaController extends Controller
             $sucursal = $emp->Fisica ?: '—';
             if ($sucursal !== '—') {
                 $sucursalesSet[$sucursal] = true;
+            }
+            // 12-22: filtro por jefe directo (laborales_empleado.Jefe_Directo_ID → usuarios)
+            $jefeId = $emp->Jefe_ID ? (int) $emp->Jefe_ID : null;
+            if ($jefeId) {
+                $jefesSet[$jefeId] = trim((string) $emp->Jefe_Nombre) ?: "Usuario #{$jefeId}";
             }
 
             $dayCodes = [];
@@ -494,6 +503,7 @@ class PrenominaController extends Controller
                 'razon_social'         => $emp->Nomeclatura ?: '—',
                 'sucursal'             => $sucursal,
                 'tipo_pago'            => $emp->Tipo_Pago ?: '—',
+                'jefe_id'              => $jefeId,
                 'es_baja'              => $esBaja,
                 'fecha_baja_fmt'       => $fechaBaja ? Carbon::parse($fechaBaja)->format('d/m/Y') : '',
                 'ultima_checada_texto' => $esBaja ? ($ultChecadaBajaMap[$empId] ?? 'Sin checada') : '',
@@ -511,6 +521,11 @@ class PrenominaController extends Controller
 
         $sucursales = array_keys($sucursalesSet);
         sort($sucursales);
+        asort($jefesSet, SORT_NATURAL | SORT_FLAG_CASE);
+        $jefes = [];
+        foreach ($jefesSet as $id => $nombre) {
+            $jefes[] = ['id' => $id, 'nombre' => $nombre];
+        }
 
         return [
             'success'      => true,
@@ -525,6 +540,7 @@ class PrenominaController extends Controller
             ],
             'dates'        => $dates,
             'sucursales'   => $sucursales,
+            'jefes'        => $jefes,
             'summary'      => [
                 'empleados'     => count($rows),
                 'faltas'        => $totFaltas,

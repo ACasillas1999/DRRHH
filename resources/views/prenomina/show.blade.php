@@ -223,6 +223,9 @@
                 <select id="pnd-inc-sucursal" class="pnd-mini-input" onchange="pndIncPage = 1; renderIncidenciasTable()">
                     <option value="">Ubicación Física: Todas</option>
                 </select>
+                <select id="pnd-inc-jefe" class="pnd-mini-input" onchange="pndIncPage = 1; renderIncidenciasTable()">
+                    <option value="">Jefe directo: Todos</option>
+                </select>
                 <label class="pnd-nov-check">
                     <input type="checkbox" id="pnd-inc-solo-nov" onchange="pndIncPage = 1; renderIncidenciasTable()">
                     <span>Solo con faltas, permisos, vac., incap. o HE</span>
@@ -1630,7 +1633,9 @@
 
             if (expBtn) {
                 const tpParam = (data.periodo.tipo_pago === 'Semanal' || data.periodo.tipo_pago === 'Quincenal') ? data.periodo.tipo_pago : '';
-                expBtn.href = `{{ route('incidencias.exportarPrenomina') }}?start_date=${encodeURIComponent(data.periodo.start)}&end_date=${encodeURIComponent(data.periodo.end)}&tipo_pago=${encodeURIComponent(tpParam)}&semana=${encodeURIComponent(data.periodo.semana)}`;
+                // La URL base se guarda aparte: renderIncidenciasTable() le agrega el jefe elegido (12-22)
+                expBtn.dataset.baseHref = `{{ route('incidencias.exportarPrenomina') }}?start_date=${encodeURIComponent(data.periodo.start)}&end_date=${encodeURIComponent(data.periodo.end)}&tipo_pago=${encodeURIComponent(tpParam)}&semana=${encodeURIComponent(data.periodo.semana)}`;
+                expBtn.href = expBtn.dataset.baseHref;
                 expBtn.classList.remove('hidden');
             }
 
@@ -1641,6 +1646,17 @@
                 sucSel.innerHTML = '<option value="">Ubicación Física: Todas</option>' +
                     (data.sucursales || []).map(s => `<option value="${escapeHtmlPnd(s)}">${escapeHtmlPnd(s)}</option>`).join('');
                 if (prev && (data.sucursales || []).includes(prev)) sucSel.value = prev;
+            }
+
+            // Poblar dropdown de jefes directos (12-22); "sin" = empleados sin jefe asignado
+            const jefeSel = document.getElementById('pnd-inc-jefe');
+            if (jefeSel) {
+                const prevJ = jefeSel.value;
+                const jefes = data.jefes || [];
+                jefeSel.innerHTML = '<option value="">Jefe directo: Todos</option>' +
+                    jefes.map(j => `<option value="${j.id}">${escapeHtmlPnd(j.nombre)}</option>`).join('') +
+                    '<option value="sin">Sin jefe asignado</option>';
+                if (prevJ && (prevJ === 'sin' || jefes.some(j => String(j.id) === prevJ))) jefeSel.value = prevJ;
             }
 
             // Renderizar encabezados de días
@@ -1714,10 +1730,19 @@
         const corrMap = getCorreccionesPorEmpleado();
         const q = (document.getElementById('pnd-inc-search')?.value || '').toLowerCase().trim();
         const suc = document.getElementById('pnd-inc-sucursal')?.value || '';
+        const jefe = document.getElementById('pnd-inc-jefe')?.value || '';
         const soloNov = Boolean(document.getElementById('pnd-inc-solo-nov')?.checked);
+
+        // El Excel descargado respeta el jefe elegido (12-22)
+        const expBtnJ = document.getElementById('pnd-inc-export-btn');
+        if (expBtnJ && expBtnJ.dataset.baseHref) {
+            expBtnJ.href = expBtnJ.dataset.baseHref + (jefe ? `&jefe=${encodeURIComponent(jefe)}` : '');
+        }
 
         const filtered = (pndIncPayload.rows || []).filter(r => {
             if (suc && r.sucursal !== suc) return false;
+            if (jefe === 'sin' && r.jefe_id) return false;
+            if (jefe && jefe !== 'sin' && String(r.jefe_id) !== jefe) return false;
             if (soloNov && !r.tiene_novedad) return false;
             if (q && !(`${r.n_empleado} ${r.nombre} ${r.puesto} ${r.sucursal}`).toLowerCase().includes(q)) return false;
             return true;

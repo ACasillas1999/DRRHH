@@ -1744,6 +1744,8 @@ class IncidenciaController extends Controller
         }
         $sucursal  = trim((string) $request->input('sucursal', ''));
         $depto     = trim((string) $request->input('departamento', ''));
+        // 12-22: filtro por jefe directo desde el módulo Prenómina ('' = todos, 'sin' = sin jefe asignado, o ID de usuario)
+        $jefe      = trim((string) $request->input('jefe', ''));
 
         $startCarbon = Carbon::parse($startDate)->startOfDay();
         $endCarbon   = Carbon::parse($endDate)->startOfDay();
@@ -1812,6 +1814,11 @@ class IncidenciaController extends Controller
         }
         if ($depto !== '') {
             $empQuery->where('puestos.Departamento', $depto);
+        }
+        if ($jefe === 'sin') {
+            $empQuery->whereNull('jefe.ID');
+        } elseif ($jefe !== '' && ctype_digit($jefe)) {
+            $empQuery->where('laborales_empleado.Jefe_Directo_ID', (int) $jefe);
         }
 
         $empleados = $empQuery->select([
