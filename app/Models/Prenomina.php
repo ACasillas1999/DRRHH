@@ -34,6 +34,38 @@ class Prenomina extends Model
 
     public const TIPOS_PAGO = ['Semanal', 'Quincenal', 'Especial'];
 
+    /**
+     * 12-22: número de quincena (1–24) a partir del fin del corte de nóminas:
+     * fin día 7 → 1.ª del mes (impar); fin día 22 → 2.ª del mes (par). Otro día → null.
+     */
+    public static function quincenaDesdeFin(?string $periodoFin): ?int
+    {
+        if (empty($periodoFin)) {
+            return null;
+        }
+        $fin = \Carbon\Carbon::parse($periodoFin);
+        if ($fin->day === 7) {
+            return $fin->month * 2 - 1;
+        }
+        if ($fin->day === 22) {
+            return $fin->month * 2;
+        }
+
+        return null;
+    }
+
+    /**
+     * Texto para mostrar: "Quincena N" en Quincenales, "Semana N" en las demás (null si no hay número).
+     */
+    public function etiquetaNumero(): ?string
+    {
+        if ($this->Tipo_Pago === 'Quincenal' && $this->Numero_Quincena) {
+            return 'Quincena ' . $this->Numero_Quincena;
+        }
+
+        return $this->Numero_Semana ? 'Semana ' . $this->Numero_Semana : null;
+    }
+
     public const CHECKLIST_DEFAULT = [
         ['key' => 'hikcentral',   'label' => 'Checadas sincronizadas de HikCentral'],
         ['key' => 'imss',         'label' => 'Altas y bajas IMSS revisadas'],

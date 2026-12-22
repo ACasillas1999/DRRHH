@@ -537,6 +537,7 @@ class PrenominaController extends Controller
                 'end_fmt'   => $endCarbon->format('d/m/Y'),
                 'tipo_pago' => $tipoPago,
                 'semana'    => $prenomina->Numero_Semana ?: $startCarbon->isoWeek(),
+                'quincena'  => $prenomina->Numero_Quincena, // 12-22: para el Excel de Quincenales
             ],
             'dates'        => $dates,
             'sucursales'   => $sucursales,
@@ -600,6 +601,7 @@ class PrenominaController extends Controller
             'periodo_inicio' => ['nullable', 'date'],
             'periodo_fin'    => ['nullable', 'date', 'after_or_equal:periodo_inicio'],
             'numero_semana'  => ['nullable', 'integer', 'min:1', 'max:53'],
+            'numero_quincena' => ['nullable', 'integer', 'min:1', 'max:24'],
             'descripcion'    => ['nullable', 'string', 'max:2000'],
         ], [
             'titulo.required'            => 'Ingresa un título para la prenómina.',
@@ -611,7 +613,13 @@ class PrenominaController extends Controller
         $nombreUsuario = $user?->Nombre ?: ($user?->Username ?: 'Usuario');
 
         $fechaCierre = $validated['fecha_cierre'];
-        $numSemana = $validated['numero_semana'] ?? Carbon::parse($fechaCierre)->isoWeek();
+        // 12-22: Quincenal guarda Numero_Quincena (si no llega, se deduce del fin del periodo);
+        // Semanal / Especial siguen con Numero_Semana como antes
+        $esQuincenal = $validated['tipo_pago'] === 'Quincenal';
+        $numQuincena = $esQuincenal
+            ? ($validated['numero_quincena'] ?? Prenomina::quincenaDesdeFin($validated['periodo_fin'] ?? null))
+            : null;
+        $numSemana = $esQuincenal ? null : ($validated['numero_semana'] ?? Carbon::parse($fechaCierre)->isoWeek());
 
         $prenomina = Prenomina::create([
             'Titulo'         => trim($validated['titulo']),
@@ -620,6 +628,7 @@ class PrenominaController extends Controller
             'Periodo_Inicio' => $validated['periodo_inicio'] ?: null,
             'Periodo_Fin'    => $validated['periodo_fin'] ?: null,
             'Numero_Semana'  => $numSemana,
+            'Numero_Quincena' => $numQuincena,
             'Estatus'        => Prenomina::ESTATUS_PROGRAMADA,
             'Descripcion'    => $validated['descripcion'] ? trim($validated['descripcion']) : null,
             'Creado_Por'     => $user?->ID,
@@ -661,6 +670,7 @@ class PrenominaController extends Controller
             'periodo_inicio' => ['nullable', 'date'],
             'periodo_fin'    => ['nullable', 'date', 'after_or_equal:periodo_inicio'],
             'numero_semana'  => ['nullable', 'integer', 'min:1', 'max:53'],
+            'numero_quincena' => ['nullable', 'integer', 'min:1', 'max:24'],
             'estatus'        => ['sometimes', 'required', 'string', Rule::in(array_keys(Prenomina::ESTATUS_LABELS))],
             'descripcion'    => ['nullable', 'string', 'max:2000'],
         ]);
@@ -685,8 +695,22 @@ class PrenominaController extends Controller
         if (array_key_exists('periodo_fin', $validated)) {
             $updates['Periodo_Fin'] = $validated['periodo_fin'] ?: null;
         }
-        if (array_key_exists('numero_semana', $validated)) {
-            $updates['Numero_Semana'] = $validated['numero_semana'] ?: null;
+        // 12-22: el número depende del tipo final (Quincenal → Numero_Quincena; otro → Numero_Semana)
+        $tipoFinal = $validated['tipo_pago'] ?? $prenomina->Tipo_Pago;
+        if ($tipoFinal === 'Quincenal') {
+            if (array_key_exists('numero_quincena', $validated)) {
+                $updates['Numero_Quincena'] = $validated['numero_quincena'] ?: null;
+            }
+            if (array_key_exists('tipo_pago', $validated)) {
+                $updates['Numero_Semana'] = null;
+            }
+        } else {
+            if (array_key_exists('numero_semana', $validated)) {
+                $updates['Numero_Semana'] = $validated['numero_semana'] ?: null;
+            }
+            if (array_key_exists('tipo_pago', $validated)) {
+                $updates['Numero_Quincena'] = null;
+            }
         }
         if (array_key_exists('descripcion', $validated)) {
             $updates['Descripcion'] = $validated['descripcion'] ? trim($validated['descripcion']) : null;
@@ -1362,6 +1386,8 @@ class PrenominaController extends Controller
             'periodo_inicio'          => $p->Periodo_Inicio,
             'periodo_fin'             => $p->Periodo_Fin,
             'numero_semana'           => $p->Numero_Semana,
+            'numero_quincena'         => $p->Numero_Quincena,
+            'etiqueta_numero'         => $p->etiquetaNumero(),
             'estatus'                 => $p->Estatus,
             'estatus_label'           => Prenomina::ESTATUS_LABELS[$p->Estatus] ?? $p->Estatus,
             'adjuntos_count'          => (int) ($p->adjuntos_count ?? 0),
@@ -1394,6 +1420,8 @@ class PrenominaController extends Controller
             'periodo_fin'             => $p->Periodo_Fin,
             'periodo_fin_fmt'         => $p->Periodo_Fin ? Carbon::parse($p->Periodo_Fin)->format('d/m/Y') : null,
             'numero_semana'           => $p->Numero_Semana,
+            'numero_quincena'         => $p->Numero_Quincena,
+            'etiqueta_numero'         => $p->etiquetaNumero(),
             'estatus'                 => $p->Estatus,
             'estatus_label'           => Prenomina::ESTATUS_LABELS[$p->Estatus] ?? $p->Estatus,
             'descripcion'             => $p->Descripcion ?: '',

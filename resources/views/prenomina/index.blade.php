@@ -153,8 +153,8 @@
                             <tr class="pn-list-row" data-status="{{ $st }}" onclick="openWorkspaceModal({{ $p->id }})" style="cursor: pointer;">
                                 <td style="white-space: nowrap; font-weight: 700;">
                                     {{ \Carbon\Carbon::parse($p->Fecha_Cierre)->format('d/m/Y') }}
-                                    @if($p->Numero_Semana)
-                                        <div style="font-size: 0.72rem; font-weight: 500; color: var(--text-muted);">Semana {{ $p->Numero_Semana }}</div>
+                                    @if($p->etiquetaNumero())
+                                        <div style="font-size: 0.72rem; font-weight: 500; color: var(--text-muted);">{{ $p->etiquetaNumero() }}</div>
                                     @endif
                                 </td>
                                 <td>
@@ -230,7 +230,7 @@
                 </div>
                 <div class="form-group-modal">
                     <label for="fp-tipo-pago">Tipo de Pago:</label>
-                    <select id="fp-tipo-pago" class="form-control-modal">
+                    <select id="fp-tipo-pago" class="form-control-modal" onchange="autoSuggestPrenominaMeta()">
                         @foreach($tiposPago as $tp)
                             <option value="{{ $tp }}">{{ $tp }}</option>
                         @endforeach
@@ -248,7 +248,7 @@
                     <input type="date" id="fp-periodo-fin" class="form-control-modal">
                 </div>
                 <div class="form-group-modal">
-                    <label for="fp-semana">Semana:</label>
+                    <label for="fp-semana" id="fp-semana-label">Semana:</label>
                     <input type="number" id="fp-semana" class="form-control-modal" min="1" max="53" placeholder="Ej. 51">
                 </div>
             </div>
@@ -1138,14 +1138,47 @@
         return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
     }
 
+    // 12-22: corte quincenal de nóminas: impar = día 23 del mes anterior → día 7; par = día 8 → día 22.
+    // Se toma la quincena cuyo fin queda más cerca del día de prenómina (Q1 = 23 dic → 7 ene).
+    function quincenaDeFechaPn(dateStr) {
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const dia = new Date(y, m - 1, d, 12);
+        let best = null;
+        for (const anio of [y - 1, y, y + 1]) {
+            for (let q = 1; q <= 24; q++) {
+                const mes = Math.floor((q - 1) / 2);
+                const fin = new Date(anio, mes, q % 2 === 1 ? 7 : 22, 12);
+                const dist = Math.abs(Math.round((fin - dia) / 86400000));
+                if (!best || dist < best.dist) best = { q, dist };
+            }
+        }
+        return best.q;
+    }
+
+    let fpTituloAuto = ''; // último título sugerido (uno escrito a mano no se pisa)
+
+    // Ajusta la etiqueta Semana/Quincena según el tipo de pago
+    function ajustarFpNumero() {
+        const esQ = document.getElementById('fp-tipo-pago').value === 'Quincenal';
+        document.getElementById('fp-semana-label').textContent = esQ ? 'Quincena:' : 'Semana:';
+        document.getElementById('fp-semana').max = esQ ? 24 : 53;
+        return esQ;
+    }
+
     function autoSuggestPrenominaMeta() {
         const f = document.getElementById('fp-fecha-cierre')?.value;
+        const esQ = ajustarFpNumero();
         if (!f) return;
-        const wk = getIsoWeek(f);
-        const wkEl = document.getElementById('fp-semana');
+        // Quincenal → quincena del corte; Semanal / Especial → semana del año (como antes)
+        const num = esQ ? quincenaDeFechaPn(f) : getIsoWeek(f);
+        const tipo = document.getElementById('fp-tipo-pago').value;
+        document.getElementById('fp-semana').value = num;
+        const titulo = esQ ? `Prenómina Quincenal — Quincena ${num}` : `Prenómina ${tipo} — Semana ${num}`;
         const titEl = document.getElementById('fp-titulo');
-        if (wkEl && !wkEl.value) wkEl.value = wk;
-        if (titEl && !titEl.value) titEl.value = `Prenómina Semanal — Semana ${wk}`;
+        if (titEl && (!titEl.value || titEl.value === fpTituloAuto)) {
+            titEl.value = titulo;
+            fpTituloAuto = titulo;
+        }
     }
 
     function openFormPrenominaModal(preselectDate = null, editObj = null) {
@@ -1158,8 +1191,12 @@
         document.getElementById('fp-fecha-cierre').value = editObj ? editObj.fecha_cierre : (preselectDate || HOY_MX);
         document.getElementById('fp-periodo-inicio').value = editObj ? (editObj.periodo_inicio || '') : '';
         document.getElementById('fp-periodo-fin').value = editObj ? (editObj.periodo_fin || '') : '';
-        document.getElementById('fp-semana').value = editObj ? (editObj.numero_semana || '') : '';
+        // 12-22: en Quincenal el campo muestra la quincena guardada
+        document.getElementById('fp-semana').value = editObj
+            ? ((editObj.tipo_pago === 'Quincenal' ? editObj.numero_quincena : editObj.numero_semana) || '') : '';
         document.getElementById('fp-descripcion').value = editObj ? (editObj.descripcion || '') : '';
+        fpTituloAuto = '';
+        ajustarFpNumero();
 
         if (!editObj) autoSuggestPrenominaMeta();
         document.getElementById('formPrenominaModal')?.classList.remove('hidden');
@@ -1177,9 +1214,11 @@
             fecha_cierre: document.getElementById('fp-fecha-cierre').value,
             periodo_inicio: document.getElementById('fp-periodo-inicio').value || null,
             periodo_fin: document.getElementById('fp-periodo-fin').value || null,
-            numero_semana: document.getElementById('fp-semana').value || null,
             descripcion: document.getElementById('fp-descripcion').value.trim() || null,
         };
+        // 12-22: el número va como quincena (Quincenal) o como semana (Semanal / Especial)
+        const fpNum = document.getElementById('fp-semana').value || null;
+        if (payload.tipo_pago === 'Quincenal') payload.numero_quincena = fpNum; else payload.numero_semana = fpNum;
 
         if (payload.titulo.length < 3) {
             Swal.fire({ icon: 'warning', title: 'Falta título', text: 'Ingresa un título para la prenómina.', confirmButtonText: 'Entendido' });
@@ -1253,7 +1292,7 @@
             }
 
             document.getElementById('pv-fecha').textContent = pn.fecha_cierre_fmt;
-            document.getElementById('pv-semana').textContent = pn.numero_semana ? `Semana ${pn.numero_semana}` : '—';
+            document.getElementById('pv-semana').textContent = pn.etiqueta_numero || '—';
             document.getElementById('pv-periodo').textContent = (pn.periodo_inicio_fmt && pn.periodo_fin_fmt)
                 ? `${pn.periodo_inicio_fmt} → ${pn.periodo_fin_fmt}` : 'Sin definir';
             document.getElementById('pv-creado').textContent = pn.creado_nombre;

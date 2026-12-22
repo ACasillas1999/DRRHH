@@ -59,8 +59,8 @@
                 <strong id="pnd-fecha-cierre">{{ $prenominaData['fecha_cierre_fmt'] }}</strong>
             </div>
             <div class="pnd-info-item">
-                <span class="pnd-info-lbl">Semana</span>
-                <strong id="pnd-semana">{{ $prenominaData['numero_semana'] ? 'Semana ' . $prenominaData['numero_semana'] : '—' }}</strong>
+                <span class="pnd-info-lbl">Semana / Quincena</span>
+                <strong id="pnd-semana">{{ $prenominaData['etiqueta_numero'] ?: '—' }}</strong>
             </div>
             <div class="pnd-info-item">
                 <span class="pnd-info-lbl">Periodo Cubierto</span>
@@ -340,7 +340,7 @@
                 </div>
                 <div class="form-group-modal">
                     <label for="ed-tipo-pago">Tipo de Pago:</label>
-                    <select id="ed-tipo-pago" class="form-control-modal">
+                    <select id="ed-tipo-pago" class="form-control-modal" onchange="ajustarEdNumero()">
                         @foreach($tiposPago as $tp)
                             <option value="{{ $tp }}">{{ $tp }}</option>
                         @endforeach
@@ -357,7 +357,7 @@
                     <input type="date" id="ed-periodo-fin" class="form-control-modal">
                 </div>
                 <div class="form-group-modal">
-                    <label for="ed-semana">Semana:</label>
+                    <label for="ed-semana" id="ed-semana-label">Semana:</label>
                     <input type="number" id="ed-semana" class="form-control-modal" min="1" max="53">
                 </div>
             </div>
@@ -920,7 +920,7 @@
         document.getElementById('pnd-titulo').textContent = pn.titulo;
         document.getElementById('pnd-tipo-badge').textContent = pn.tipo_pago;
         document.getElementById('pnd-fecha-cierre').textContent = pn.fecha_cierre_fmt;
-        document.getElementById('pnd-semana').textContent = pn.numero_semana ? `Semana ${pn.numero_semana}` : '—';
+        document.getElementById('pnd-semana').textContent = pn.etiqueta_numero || '—';
         document.getElementById('pnd-periodo').textContent = (pn.periodo_inicio_fmt && pn.periodo_fin_fmt)
             ? `${pn.periodo_inicio_fmt} → ${pn.periodo_fin_fmt}` : 'Sin definir';
         document.getElementById('pnd-creado-por').textContent = pn.creado_nombre;
@@ -1487,9 +1487,18 @@
         document.getElementById('ed-tipo-pago').value = currentDetailPn.tipo_pago || 'Semanal';
         document.getElementById('ed-periodo-inicio').value = currentDetailPn.periodo_inicio || '';
         document.getElementById('ed-periodo-fin').value = currentDetailPn.periodo_fin || '';
-        document.getElementById('ed-semana').value = currentDetailPn.numero_semana || '';
+        document.getElementById('ed-semana').value = (currentDetailPn.tipo_pago === 'Quincenal'
+            ? currentDetailPn.numero_quincena : currentDetailPn.numero_semana) || '';
+        ajustarEdNumero();
         document.getElementById('ed-descripcion').value = currentDetailPn.descripcion || '';
         document.getElementById('editDetailModal')?.classList.remove('hidden');
+    }
+
+    // 12-22: en Quincenal el número es la quincena (1–24); en las demás, la semana (1–53)
+    function ajustarEdNumero() {
+        const esQ = document.getElementById('ed-tipo-pago').value === 'Quincenal';
+        document.getElementById('ed-semana-label').textContent = esQ ? 'Quincena:' : 'Semana:';
+        document.getElementById('ed-semana').max = esQ ? 24 : 53;
     }
 
     function closeEditDetailModal() {
@@ -1503,9 +1512,11 @@
             tipo_pago: document.getElementById('ed-tipo-pago').value,
             periodo_inicio: document.getElementById('ed-periodo-inicio').value || null,
             periodo_fin: document.getElementById('ed-periodo-fin').value || null,
-            numero_semana: document.getElementById('ed-semana').value || null,
             descripcion: document.getElementById('ed-descripcion').value.trim() || null,
         };
+        // 12-22: el número se manda como quincena o semana según el tipo de pago
+        const edNum = document.getElementById('ed-semana').value || null;
+        if (payload.tipo_pago === 'Quincenal') payload.numero_quincena = edNum; else payload.numero_semana = edNum;
         if (payload.titulo.length < 3) {
             Swal.fire({ icon: 'warning', title: 'Falta título', text: 'Ingresa un título válido.', confirmButtonText: 'Entendido' });
             return;
@@ -1634,7 +1645,7 @@
             if (expBtn) {
                 const tpParam = (data.periodo.tipo_pago === 'Semanal' || data.periodo.tipo_pago === 'Quincenal') ? data.periodo.tipo_pago : '';
                 // La URL base se guarda aparte: renderIncidenciasTable() le agrega el jefe elegido (12-22)
-                expBtn.dataset.baseHref = `{{ route('incidencias.exportarPrenomina') }}?start_date=${encodeURIComponent(data.periodo.start)}&end_date=${encodeURIComponent(data.periodo.end)}&tipo_pago=${encodeURIComponent(tpParam)}&semana=${encodeURIComponent(data.periodo.semana)}`;
+                expBtn.dataset.baseHref = `{{ route('incidencias.exportarPrenomina') }}?start_date=${encodeURIComponent(data.periodo.start)}&end_date=${encodeURIComponent(data.periodo.end)}&tipo_pago=${encodeURIComponent(tpParam)}&semana=${encodeURIComponent(data.periodo.semana)}&quincena=${encodeURIComponent(data.periodo.quincena || '')}`;
                 expBtn.href = expBtn.dataset.baseHref;
                 expBtn.classList.remove('hidden');
             }

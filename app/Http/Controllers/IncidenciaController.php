@@ -1760,6 +1760,9 @@ class IncidenciaController extends Controller
         $endStr   = $endCarbon->toDateString();
         $semana   = (int) ($request->input('semana') ?: $endCarbon->isoWeek());
         $anio     = $endCarbon->year;
+        // 12-22: si viene de una prenómina Quincenal con número de quincena, el Excel dice QUINCENA en vez de SEMANA
+        $quincena = (int) $request->input('quincena', 0);
+        $usaQuincena = strcasecmp($tipoPago, 'Quincenal') === 0 && $quincena >= 1 && $quincena <= 24;
 
         $dates = [];
         for ($d = $startCarbon->copy(); $d->lte($endCarbon); $d->addDay()) {
@@ -1945,8 +1948,8 @@ class IncidenciaController extends Controller
         $sheet->setCellValue('B5', strtoupper($tipoPago ?: 'TODOS'));
         $sheet->setCellValue('A6', 'INCIDENCIAS');
         $sheet->setCellValue('A7', 'EJERCICIO ' . $anio);
-        $sheet->setCellValue('A9', 'SEMANA:');
-        $sheet->setCellValue('B9', $semana);
+        $sheet->setCellValue('A9', $usaQuincena ? 'QUINCENA:' : 'SEMANA:');
+        $sheet->setCellValue('B9', $usaQuincena ? $quincena : $semana);
         $sheet->mergeCells('C9:G9');
         $sheet->setCellValue('C9', $rangoTexto);
         $sheet->getStyle('A5:G9')->getFont()->setBold(true)->setSize(10);
@@ -2292,7 +2295,9 @@ class IncidenciaController extends Controller
 
         $sheet->freezePane('D14');
 
-        $filename = "PRE_NOMINA_SEMANA_{$semana}_{$anio}.xlsx";
+        $filename = $usaQuincena
+            ? "PRE_NOMINA_QUINCENA_{$quincena}_{$anio}.xlsx"
+            : "PRE_NOMINA_SEMANA_{$semana}_{$anio}.xlsx";
 
         return response()->streamDownload(function () use ($spreadsheet) {
             $writer = new Xlsx($spreadsheet);
