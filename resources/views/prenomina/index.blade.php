@@ -1304,7 +1304,8 @@
         document.getElementById('fp-descripcion').value = editObj ? (editObj.descripcion || '') : '';
         document.getElementById('fp-num-hint').textContent = '';
         document.getElementById('fp-resumen').textContent = '';
-        fpTituloAuto = '';
+        // Al editar, un título con el formato automático se sigue actualizando; uno personalizado se respeta
+        fpTituloAuto = editObj && /^Prenómina (Semanal|Quincenal|Especial)( — (Semana|Quincena) \d+)?$/.test(editObj.titulo || '') ? editObj.titulo : '';
 
         const tipo = editObj ? editObj.tipo_pago : 'Semanal';
         fpPintarTipo(tipo);
