@@ -217,41 +217,47 @@
         </div>
         <div class="modal-body">
             <input type="hidden" id="fp-id">
+            {{-- 12-23: el tipo de pago se elige con botones; este hidden guarda el valor que se envía --}}
+            <input type="hidden" id="fp-tipo-pago" value="Semanal">
+
+            <div class="form-group-modal">
+                <label><span class="fp-paso">1</span>Tipo de Pago:</label>
+                <div class="fp-tipos">
+                    @foreach($tiposPago as $tp)
+                        <button type="button" class="fp-tipo-btn" data-tipo="{{ $tp }}" onclick="setFpTipo('{{ $tp }}')">{{ $tp }}</button>
+                    @endforeach
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                <div class="form-group-modal">
+                    <label for="fp-fecha-cierre"><span class="fp-paso">2</span>Día de Prenómina (Calendario):</label>
+                    <input type="date" id="fp-fecha-cierre" class="form-control-modal" onchange="onFpFechaChange()">
+                </div>
+                <div class="form-group-modal">
+                    <label for="fp-semana" id="fp-semana-label">Semana #:</label>
+                    <select id="fp-semana" class="form-control-modal" onchange="recalcFpDesdeNumero()"></select>
+                    <span class="fp-hint" id="fp-num-hint"></span>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                <div class="form-group-modal">
+                    <label for="fp-periodo-inicio">Periodo Inicio:</label>
+                    <input type="date" id="fp-periodo-inicio" class="form-control-modal">
+                </div>
+                <div class="form-group-modal">
+                    <label for="fp-periodo-fin">Periodo Fin:</label>
+                    <input type="date" id="fp-periodo-fin" class="form-control-modal">
+                </div>
+            </div>
 
             <div class="form-group-modal">
                 <label for="fp-titulo">Título de la Prenómina:</label>
                 <input type="text" id="fp-titulo" class="form-control-modal" placeholder="Ej. Prenómina Semanal — Semana 51">
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
-                <div class="form-group-modal">
-                    <label for="fp-fecha-cierre">Día de Prenómina (Calendario):</label>
-                    <input type="date" id="fp-fecha-cierre" class="form-control-modal" onchange="autoSuggestPrenominaMeta()">
-                </div>
-                <div class="form-group-modal">
-                    <label for="fp-tipo-pago">Tipo de Pago:</label>
-                    <select id="fp-tipo-pago" class="form-control-modal" onchange="autoSuggestPrenominaMeta()">
-                        @foreach($tiposPago as $tp)
-                            <option value="{{ $tp }}">{{ $tp }}</option>
-                        @endforeach
-                    </select>
-                </div>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr 90px; gap: 0.75rem;">
-                <div class="form-group-modal">
-                    <label for="fp-periodo-inicio">Periodo Inicio (opc.):</label>
-                    <input type="date" id="fp-periodo-inicio" class="form-control-modal">
-                </div>
-                <div class="form-group-modal">
-                    <label for="fp-periodo-fin">Periodo Fin (opc.):</label>
-                    <input type="date" id="fp-periodo-fin" class="form-control-modal">
-                </div>
-                <div class="form-group-modal">
-                    <label for="fp-semana" id="fp-semana-label">Semana:</label>
-                    <input type="number" id="fp-semana" class="form-control-modal" min="1" max="53" placeholder="Ej. 51">
-                </div>
-            </div>
+            <div><span class="fp-badge" id="fp-resumen"></span></div>
 
             <div class="form-group-modal">
                 <label for="fp-descripcion">Notas / Instrucciones iniciales (opcional):</label>
@@ -726,6 +732,21 @@
     .modal-footer { padding: 0.9rem 1.25rem; border-top: 1px solid var(--border-color); display: flex; justify-content: flex-end; gap: 0.65rem; }
     .hidden { display: none !important; }
 
+    /* 12-23: modal programar prenómina — botones de tipo de pago, pasos, ayuda y resumen */
+    .fp-tipos { display: flex; gap: 0.5rem; }
+    .fp-tipo-btn {
+        flex: 1; padding: 0.7rem; border-radius: 10px; border: 2px solid var(--border-color);
+        background: var(--bg-page); color: var(--text-main); font-weight: 700; font-size: 0.86rem; cursor: pointer;
+    }
+    .fp-tipo-btn.on { border-color: var(--primary); background: var(--primary); color: #fff; }
+    .fp-paso { color: #f59e0b; font-weight: 800; margin-right: 0.35rem; }
+    .fp-hint { font-size: 0.72rem; color: var(--text-muted); }
+    .fp-badge {
+        display: inline-block; background: rgba(37, 99, 235, 0.15); color: var(--primary);
+        padding: 0.25rem 0.7rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700;
+    }
+    .fp-badge:empty { display: none; }
+
     /* Estilos Vista Previa Rápida */
     .pv-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; }
     .pv-meta-box {
@@ -1131,74 +1152,180 @@
     }
 
     // --- PROGRAMAR / EDITAR PRENÓMINA ---
-    function getIsoWeek(dateStr) {
-        const d = new Date(dateStr + 'T12:00:00');
-        d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
-        const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-        return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+    // 12-23: modal con botones de tipo de pago; el periodo y el número se sugieren solos:
+    //   Semanal   → semana miércoles → martes (se paga el viernes); número = semana ISO del martes.
+    //   Quincenal → corte de nóminas: impar = día 23 del mes anterior → día 7; par = día 8 → día 22 (1 a 24).
+    //   Especial  → sin sugerencia, periodo libre.
+    // Se sugiere el periodo que TERMINA más cerca del día de prenómina. Inicio/fin siguen editables a mano.
+    const FP_MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+    const fpPad = n => String(n).padStart(2, '0');
+    const fpIso = d => `${d.getFullYear()}-${fpPad(d.getMonth() + 1)}-${fpPad(d.getDate())}`;
+    const fpFmt = s => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
+    const fpParse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+    const fpDias = (a, b) => Math.round((a - b) / 86400000);
+
+    // Semana ISO y su año ISO (la semana 1 es la que contiene el 4 de enero)
+    function fpIsoWeek(d) {
+        const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+        const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+        return { semana: Math.ceil((((t - y0) / 86400000) + 1) / 7), anio: t.getUTCFullYear() };
     }
 
-    // 12-22: corte quincenal de nóminas: impar = día 23 del mes anterior → día 7; par = día 8 → día 22.
-    // Se toma la quincena cuyo fin queda más cerca del día de prenómina (Q1 = 23 dic → 7 ene).
-    function quincenaDeFechaPn(dateStr) {
-        const [y, m, d] = dateStr.split('-').map(Number);
-        const dia = new Date(y, m - 1, d, 12);
+    // Semana N del año ISO → [miércoles, martes]; el martes cae dentro de la semana ISO N
+    function fpRangoSemana(anioIso, n) {
+        const ene4 = new Date(anioIso, 0, 4, 12);
+        const lunes1 = new Date(ene4); lunes1.setDate(ene4.getDate() - ((ene4.getDay() + 6) % 7));
+        const martes = new Date(lunes1); martes.setDate(lunes1.getDate() + (n - 1) * 7 + 1);
+        const miercoles = new Date(martes); miercoles.setDate(martes.getDate() - 6);
+        return [miercoles, martes];
+    }
+
+    // Semana sugerida: la que termina (martes) más cerca del día de prenómina
+    function fpSemanaSugerida(d) {
+        const ini = new Date(d); while (ini.getDay() !== 3) ini.setDate(ini.getDate() - 1); // miércoles de esta semana
+        const fin = new Date(ini); fin.setDate(ini.getDate() + 6);
+        const finAnterior = new Date(ini); finAnterior.setDate(ini.getDate() - 1);
+        return fpIsoWeek(Math.abs(fpDias(finAnterior, d)) < Math.abs(fpDias(fin, d)) ? finAnterior : fin);
+    }
+
+    // Quincena N del año → [inicio, fin]
+    function fpRangoQuincena(anio, q) {
+        const m = Math.floor((q - 1) / 2);
+        return q % 2 === 1 ? [new Date(anio, m - 1, 23, 12), new Date(anio, m, 7, 12)] : [new Date(anio, m, 8, 12), new Date(anio, m, 22, 12)];
+    }
+
+    // Quincena sugerida: la que termina más cerca del día de prenómina (Q1 = 23 dic → 7 ene)
+    function fpQuincenaSugerida(d) {
         let best = null;
-        for (const anio of [y - 1, y, y + 1]) {
+        for (const anio of [d.getFullYear() - 1, d.getFullYear(), d.getFullYear() + 1]) {
             for (let q = 1; q <= 24; q++) {
-                const mes = Math.floor((q - 1) / 2);
-                const fin = new Date(anio, mes, q % 2 === 1 ? 7 : 22, 12);
-                const dist = Math.abs(Math.round((fin - dia) / 86400000));
-                if (!best || dist < best.dist) best = { q, dist };
+                const dist = Math.abs(fpDias(fpRangoQuincena(anio, q)[1], d));
+                if (!best || dist < best.dist) best = { q, anio, dist };
             }
         }
-        return best.q;
+        return best;
     }
 
     let fpTituloAuto = ''; // último título sugerido (uno escrito a mano no se pisa)
+    let fpAnioNum = new Date().getFullYear(); // año al que pertenece el número del select
+    let fpEditando = false;
 
-    // Ajusta la etiqueta Semana/Quincena según el tipo de pago
-    function ajustarFpNumero() {
-        const esQ = document.getElementById('fp-tipo-pago').value === 'Quincenal';
-        document.getElementById('fp-semana-label').textContent = esQ ? 'Quincena:' : 'Semana:';
-        document.getElementById('fp-semana').max = esQ ? 24 : 53;
-        return esQ;
+    function fpLlenarNumero(max, valor) {
+        const s = document.getElementById('fp-semana');
+        s.innerHTML = '';
+        for (let i = 1; i <= max; i++) s.add(new Option(i, i));
+        s.disabled = false;
+        if (valor) s.value = valor;
     }
 
-    function autoSuggestPrenominaMeta() {
-        const f = document.getElementById('fp-fecha-cierre')?.value;
-        const esQ = ajustarFpNumero();
-        if (!f) return;
-        // Quincenal → quincena del corte; Semanal / Especial → semana del año (como antes)
-        const num = esQ ? quincenaDeFechaPn(f) : getIsoWeek(f);
+    // Marca el botón activo y ajusta la etiqueta del número (sin recalcular)
+    function fpPintarTipo(tipo) {
+        document.getElementById('fp-tipo-pago').value = tipo;
+        document.querySelectorAll('.fp-tipo-btn').forEach(b => b.classList.toggle('on', b.dataset.tipo === tipo));
+        document.getElementById('fp-semana-label').textContent =
+            tipo === 'Quincenal' ? 'Quincena #:' : (tipo === 'Semanal' ? 'Semana #:' : 'Número:');
+    }
+
+    function setFpTipo(tipo) {
+        fpPintarTipo(tipo);
+        recalcFpDesdeFecha();
+    }
+
+    // Al editar, cambiar solo el día no mueve el periodo ya guardado
+    function onFpFechaChange() {
+        if (!fpEditando) recalcFpDesdeFecha();
+    }
+
+    // Sugiere el número a partir del día de prenómina y recalcula periodo y título
+    function recalcFpDesdeFecha() {
+        const f = document.getElementById('fp-fecha-cierre').value;
         const tipo = document.getElementById('fp-tipo-pago').value;
-        document.getElementById('fp-semana').value = num;
-        const titulo = esQ ? `Prenómina Quincenal — Quincena ${num}` : `Prenómina ${tipo} — Semana ${num}`;
+        if (!f) return;
+        const d = fpParse(f);
+        if (tipo === 'Semanal') {
+            const s = fpSemanaSugerida(d); fpAnioNum = s.anio; fpLlenarNumero(53, s.semana);
+        } else if (tipo === 'Quincenal') {
+            const s = fpQuincenaSugerida(d); fpAnioNum = s.anio; fpLlenarNumero(24, s.q);
+        }
+        recalcFpDesdeNumero();
+    }
+
+    // Con el número elegido calcula periodo, título, ayuda y resumen
+    function recalcFpDesdeNumero() {
+        const tipo = document.getElementById('fp-tipo-pago').value;
+        const sel = document.getElementById('fp-semana');
+        const n = Number(sel.value);
+        let titulo, hint = '', resumen = '';
+        if (tipo === 'Semanal' && n) {
+            const [a, b] = fpRangoSemana(fpAnioNum, n);
+            const pago = new Date(b); pago.setDate(b.getDate() + 3);
+            document.getElementById('fp-periodo-inicio').value = fpIso(a);
+            document.getElementById('fp-periodo-fin').value = fpIso(b);
+            titulo = `Prenómina Semanal — Semana ${n}`;
+            hint = `Miércoles → martes · se paga vie ${fpFmt(fpIso(pago))}`;
+            resumen = `Semana ${n} · ${fpFmt(fpIso(a))} → ${fpFmt(fpIso(b))}`;
+        } else if (tipo === 'Quincenal' && n) {
+            const [a, b] = fpRangoQuincena(fpAnioNum, n);
+            document.getElementById('fp-periodo-inicio').value = fpIso(a);
+            document.getElementById('fp-periodo-fin').value = fpIso(b);
+            titulo = `Prenómina Quincenal — Quincena ${n}`; // sin fechas (pueden hacerla en otro periodo)
+            hint = `${n % 2 ? '1.ª' : '2.ª'} quincena de ${FP_MESES[b.getMonth()]} ${b.getFullYear()}`;
+            resumen = `Quincena ${n} de 24 · ${fpFmt(fpIso(a))} → ${fpFmt(fpIso(b))}`;
+        } else {
+            // Especial: sin número ni periodo sugerido (se limpian las fechas del tipo anterior)
+            document.getElementById('fp-periodo-inicio').value = '';
+            document.getElementById('fp-periodo-fin').value = '';
+            sel.innerHTML = '<option value="">—</option>';
+            sel.disabled = true;
+            titulo = 'Prenómina Especial';
+            hint = 'Periodo libre';
+            resumen = 'Especial · periodo manual';
+        }
+        document.getElementById('fp-num-hint').textContent = hint;
+        document.getElementById('fp-resumen').textContent = resumen;
         const titEl = document.getElementById('fp-titulo');
-        if (titEl && (!titEl.value || titEl.value === fpTituloAuto)) {
+        if (!titEl.value || titEl.value === fpTituloAuto) {
             titEl.value = titulo;
             fpTituloAuto = titulo;
         }
     }
 
     function openFormPrenominaModal(preselectDate = null, editObj = null) {
+        fpEditando = !!editObj;
         document.getElementById('fp-id').value = editObj ? editObj.id : '';
         document.getElementById('fp-modal-title').textContent = editObj ? 'Editar Prenómina' : 'Programar Fecha de Prenómina';
         document.getElementById('fp-submit-btn').textContent = editObj ? 'Guardar Cambios' : 'Guardar en Calendario';
 
         document.getElementById('fp-titulo').value = editObj ? editObj.titulo : '';
-        document.getElementById('fp-tipo-pago').value = editObj ? editObj.tipo_pago : 'Semanal';
         document.getElementById('fp-fecha-cierre').value = editObj ? editObj.fecha_cierre : (preselectDate || HOY_MX);
         document.getElementById('fp-periodo-inicio').value = editObj ? (editObj.periodo_inicio || '') : '';
         document.getElementById('fp-periodo-fin').value = editObj ? (editObj.periodo_fin || '') : '';
-        // 12-22: en Quincenal el campo muestra la quincena guardada
-        document.getElementById('fp-semana').value = editObj
-            ? ((editObj.tipo_pago === 'Quincenal' ? editObj.numero_quincena : editObj.numero_semana) || '') : '';
         document.getElementById('fp-descripcion').value = editObj ? (editObj.descripcion || '') : '';
+        document.getElementById('fp-num-hint').textContent = '';
+        document.getElementById('fp-resumen').textContent = '';
         fpTituloAuto = '';
-        ajustarFpNumero();
 
-        if (!editObj) autoSuggestPrenominaMeta();
+        const tipo = editObj ? editObj.tipo_pago : 'Semanal';
+        fpPintarTipo(tipo);
+        if (!editObj) {
+            recalcFpDesdeFecha();
+        } else {
+            // Editar: se muestran los datos guardados tal cual; solo se recalcula si cambian tipo o número
+            const sel = document.getElementById('fp-semana');
+            const ref = editObj.periodo_fin || editObj.fecha_cierre;
+            if (tipo === 'Quincenal') {
+                fpAnioNum = fpParse(ref).getFullYear();
+                fpLlenarNumero(24, editObj.numero_quincena);
+            } else if (tipo === 'Semanal') {
+                fpAnioNum = fpIsoWeek(fpParse(ref)).anio;
+                fpLlenarNumero(53, editObj.numero_semana);
+            } else {
+                sel.innerHTML = '<option value="">—</option>';
+                sel.disabled = true;
+            }
+            if ((tipo === 'Quincenal' && !editObj.numero_quincena) || (tipo === 'Semanal' && !editObj.numero_semana)) sel.value = '';
+        }
         document.getElementById('formPrenominaModal')?.classList.remove('hidden');
     }
 
