@@ -151,9 +151,9 @@
                     <div class="campo"><label>Sueldo Neto *</label><input type="text" id="Sueldo_Neto" name="Sueldo_Neto" value="{{ old('Sueldo_Neto') }}" required></div>
                     {{-- Salario Diario Neto de solo lectura: Sueldo Neto ÷ 30, igual que el legacy --}}
                     <div class="campo"><label>Salario Diario Neto</label><input type="number" step="0.01" id="Salario_Diario_Neto" name="Salario_Diario_Neto" value="{{ old('Salario_Diario_Neto') }}" readonly></div>
-                    {{-- Apoyo comida (Hora_Comida) y Compensación (Efectivo): numéricos y obligatorios como en el legacy.
+                    {{-- Apoyo hora de comida (Hora_Comida) y Compensación (Efectivo): numéricos y obligatorios como en el legacy.
                          12-23: solo cambia la etiqueta visible (antes "Compensación" y "Efectivo"); las columnas siguen igual --}}
-                    <div class="campo"><label>Apoyo comida *</label><input type="number" step="0.01" name="Hora_Comida" value="{{ old('Hora_Comida') }}" required></div>
+                    <div class="campo"><label>Apoyo hora de comida *</label><input type="number" step="0.01" name="Hora_Comida" value="{{ old('Hora_Comida') }}" required></div>
                     <div class="campo"><label>Compensación *</label><input type="number" step="0.01" name="Efectivo" value="{{ old('Efectivo') }}" required></div>
                     <div class="campo"><label>Comisión</label><input type="text" name="Comision" value="{{ old('Comision') }}"></div>
                     <div class="campo"><label>KPI</label><input type="text" name="KPI" value="{{ old('KPI') }}"></div>
