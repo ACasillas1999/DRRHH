@@ -35,6 +35,8 @@ class VacacionController extends Controller
 
         $empleadosQuery = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
             ->leftJoin('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
+            // 12-23: nombre del jefe directo para el filtro (si el ID ya no existe en usuarios cuenta como "sin jefe")
+            ->leftJoin('usuarios as jefe_dir', 'laborales_empleado.Jefe_Directo_ID', '=', 'jefe_dir.ID')
             ->where('laborales_empleado.Estatus', 'ACTIVO')
             ->where('personales.N_Empleado', '>', 0);
 
@@ -64,6 +66,8 @@ class VacacionController extends Controller
                 'puestos.Nombre_Puesto',
                 'puestos.Departamento',
                 'puestos.SubDepartamento',
+                'jefe_dir.ID as Jefe_Usuario_ID',
+                'jefe_dir.Nombre as Jefe_Nombre',
             ])
             ->orderBy('personales.Nombre_Completo')
             ->get()
@@ -98,6 +102,8 @@ class VacacionController extends Controller
                     'en_vacaciones_hoy' => isset($enVacacionesHoySet[$nEmp]),
                     'pendientes_jefe'   => $pendJefe,
                     'pendientes_rh'     => $pendRh,
+                    'jefe_id'           => $emp->Jefe_Usuario_ID ? (string) $emp->Jefe_Usuario_ID : 'sin', // 12-23: filtro jefe
+                    'jefe_nombre'       => $emp->Jefe_Usuario_ID ? (trim((string) $emp->Jefe_Nombre) ?: "Usuario #{$emp->Jefe_Usuario_ID}") : null,
                 ];
             })
             ->values();
@@ -129,6 +135,17 @@ class VacacionController extends Controller
             ->limit(500)
             ->get();
 
+        // 12-23: lista de jefes para los filtros (Personal y Bandeja): jefes de los activos + de las solicitudes
+        $jefesList = $empleadosActivos->filter(fn ($e) => $e['jefe_id'] !== 'sin')
+            ->mapWithKeys(fn ($e) => [$e['jefe_id'] => $e['jefe_nombre']]);
+        foreach ($solicitudes as $sol) {
+            $jefeSol = $sol->personal?->laboral?->jefeDirecto;
+            if ($jefeSol && !$jefesList->has((string) $jefeSol->ID)) {
+                $jefesList->put((string) $jefeSol->ID, trim((string) $jefeSol->Nombre) ?: "Usuario #{$jefeSol->ID}");
+            }
+        }
+        $jefesList = $jefesList->sort(fn ($a, $b) => strnatcasecmp($a, $b));
+
         $baseKpi = fn () => Vacacion::when(
             $empleadosPermitidos !== null,
             fn ($q) => $q->whereIn('N_Empleado', $empleadosPermitidos)
@@ -152,6 +169,7 @@ class VacacionController extends Controller
             'departamentosList',
             'subdepartamentosList',
             'puestosList',
+            'jefesList',
             'solicitudes',
             'kpis',
             'hoyMx'

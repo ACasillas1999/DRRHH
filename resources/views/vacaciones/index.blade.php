@@ -163,6 +163,14 @@
                         <option value="Semanal">Semanal</option>
                         <option value="—">Sin capturar</option>
                     </select>
+                    {{-- 12-23: filtro por jefe directo ('sin' = sin jefe asignado) --}}
+                    <select id="vacEmpJefeFilter" class="vac-mini-select" onchange="empCurrentPage = 1; applyEmpTableView()">
+                        <option value="">Jefe directo: Todos</option>
+                        <option value="sin">Sin jefe asignado</option>
+                        @foreach($jefesList as $jfId => $jfNombre)
+                            <option value="{{ $jfId }}">{{ $jfNombre }}</option>
+                        @endforeach
+                    </select>
                     <button type="button" class="btn-secondary" style="padding: 0.42rem 0.75rem; font-size: 0.78rem;" onclick="resetVacEmpFilters()">
                         Limpiar filtros
                     </button>
@@ -203,6 +211,7 @@
                                 data-departamento="{{ $emp['departamento'] }}"
                                 data-subdepartamento="{{ $emp['subdepartamento'] }}"
                                 data-puesto="{{ $emp['puesto'] }}"
+                                data-jefe="{{ $emp['jefe_id'] }}"
                                 data-jornada="{{ $emp['etiqueta_dias'] }}"
                                 data-iniciales="{{ $emp['iniciales'] }}"
                                 data-disponibles="{{ $emp['disponibles'] }}"
@@ -306,6 +315,14 @@
                 </button>
             </div>
             <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+                {{-- 12-23: filtro por jefe directo del empleado --}}
+                <select id="vacJefeFilter" class="vac-mini-select" onchange="applyVacFilter()">
+                        <option value="">Jefe directo: Todos</option>
+                        <option value="sin">Sin jefe asignado</option>
+                        @foreach($jefesList as $jfId => $jfNombre)
+                            <option value="{{ $jfId }}">{{ $jfNombre }}</option>
+                        @endforeach
+                    </select>
                 <div class="search-input-box">
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="search-icon">
                         <circle cx="11" cy="11" r="8"></circle>
@@ -363,6 +380,7 @@
                         @endphp
                         <tr class="vac-row"
                             data-status="{{ $est }}"
+                            data-jefe="{{ $vac->personal?->laboral?->jefeDirecto?->ID ?? 'sin' }}"
                             data-nomina="{{ $subidoNomina ? '1' : '0' }}"
                             data-sort-empleado="{{ $vac->personal->Nombre_Completo ?? 'Empleado #' . $vac->N_Empleado }}"
                             data-sort-ubicacion="{{ $vac->personal->laboral->Fisica ?? '—' }}"
@@ -2076,7 +2094,7 @@
     }
 
     function resetVacEmpFilters() {
-        ['vacEmpSearch', 'vacEmpSucursalFilter', 'vacEmpDeptoFilter', 'vacEmpSubdeptoFilter', 'vacEmpPuestoFilter', 'vacEmpTipoPagoFilter'].forEach(id => {
+        ['vacEmpSearch', 'vacEmpSucursalFilter', 'vacEmpDeptoFilter', 'vacEmpSubdeptoFilter', 'vacEmpPuestoFilter', 'vacEmpTipoPagoFilter', 'vacEmpJefeFilter'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.value = '';
         });
@@ -2091,6 +2109,7 @@
         const subdepto = document.getElementById('vacEmpSubdeptoFilter')?.value || '';
         const puesto = document.getElementById('vacEmpPuestoFilter')?.value || '';
         const tipoPago = document.getElementById('vacEmpTipoPagoFilter')?.value || '';
+        const jefe = document.getElementById('vacEmpJefeFilter')?.value || ''; // 12-23
         const rows = Array.from(document.querySelectorAll('#vacEmpleadosTable tbody tr.vac-emp-row'));
         const infoEl = document.getElementById('vacEmpPageInfo');
         const prevBtn = document.getElementById('vacEmpPrevBtn');
@@ -2109,6 +2128,7 @@
             if (subdepto && row.getAttribute('data-subdepartamento') !== subdepto) return false;
             if (puesto && row.getAttribute('data-puesto') !== puesto) return false;
             if (tipoPago && row.getAttribute('data-tipo-pago') !== tipoPago) return false;
+            if (jefe && row.getAttribute('data-jefe') !== jefe) return false;
             if (search && !(row.textContent || '').toLowerCase().includes(search)) return false;
             return true;
         });
@@ -2143,6 +2163,7 @@
 
     function applyVacFilter() {
         const search = (document.getElementById('vacSearch')?.value || '').toLowerCase().trim();
+        const jefe = document.getElementById('vacJefeFilter')?.value || ''; // 12-23
         const rows = document.querySelectorAll('#vacacionesTable tbody tr.vac-row');
         let visible = 0;
 
@@ -2158,7 +2179,8 @@
                 statusOk = (st === currentVacStatus);
             }
             const textOk = search === '' || (row.textContent || '').toLowerCase().includes(search);
-            const show = statusOk && textOk;
+            const jefeOk = !jefe || row.getAttribute('data-jefe') === jefe;
+            const show = statusOk && textOk && jefeOk;
             row.style.display = show ? '' : 'none';
             if (show) visible++;
         });
@@ -2949,6 +2971,7 @@
         const subdepto = document.getElementById('vacEmpSubdeptoFilter')?.value || '';
         const puesto = document.getElementById('vacEmpPuestoFilter')?.value || '';
         const tipoPago = document.getElementById('vacEmpTipoPagoFilter')?.value || '';
+        const jefe = document.getElementById('vacEmpJefeFilter')?.value || ''; // 12-23
 
         const rows = Array.from(document.querySelectorAll('#vacEmpleadosTable tbody tr.vac-emp-row')).filter(row => {
             if (sucursal && row.getAttribute('data-sucursal') !== sucursal) return false;
@@ -2956,6 +2979,7 @@
             if (subdepto && row.getAttribute('data-subdepartamento') !== subdepto) return false;
             if (puesto && row.getAttribute('data-puesto') !== puesto) return false;
             if (tipoPago && row.getAttribute('data-tipo-pago') !== tipoPago) return false;
+            if (jefe && row.getAttribute('data-jefe') !== jefe) return false;
             if (search && !(row.textContent || '').toLowerCase().includes(search)) return false;
             return true;
         });
