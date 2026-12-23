@@ -470,8 +470,15 @@ class PrenominaController extends Controller
                 $dayCodes[] = $code;
             }
 
-            $septimo = round($diasPagados / 6, 2);
-            $totalDias = round($diasPagados + $septimo, 2);
+            if ($tipoPago === 'Quincenal') {
+                // 12-23: igual que el Excel → en Quincenal el séptimo no existe fiscalmente:
+                // SEPTIMO vacío y TOTAL = días pagados + descansos (D) (quincena completa = 15)
+                $septimo = null;
+                $totalDias = $diasPagados + count(array_keys($dayCodes, 'D', true));
+            } else {
+                $septimo = round($diasPagados / 6, 2);
+                $totalDias = round($diasPagados + $septimo, 2);
+            }
 
             $heList = $horasExtrasMap->get($empId);
             $hrsExtra = 0.0;

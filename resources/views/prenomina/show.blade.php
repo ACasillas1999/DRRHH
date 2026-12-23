@@ -1836,7 +1836,7 @@
                     <td style="white-space:nowrap;font-weight:600;">${escapeHtmlPnd(r.sucursal)}</td>
                     ${daysTds}
                     <td style="text-align:center;font-weight:600;">${r.dias}</td>
-                    <td style="text-align:center;color:var(--text-muted);">${r.septimo}</td>
+                    <td style="text-align:center;color:var(--text-muted);">${r.septimo ?? ''}</td>
                     <td style="text-align:center;font-weight:800;color:var(--primary);">${r.total}</td>
                     <td style="text-align:center;font-weight:700;color:${r.hrs_extra > 0 ? '#0284c7' : 'var(--text-muted)'};">${r.hrs_extra > 0 ? r.hrs_extra + ' h' : '—'}</td>
                     <td style="text-align:right;font-weight:700;color:${r.importe_he > 0 ? '#0f766e' : 'var(--text-muted)'};white-space:nowrap;">${heImpFmt}</td>
