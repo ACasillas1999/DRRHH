@@ -30,6 +30,7 @@ use App\Http\Controllers\HistorialController;
 use App\Http\Controllers\ReclutamientoController;
 use App\Http\Controllers\UsuarioController;
 use App\Http\Controllers\RolController;
+use App\Http\Controllers\AccesoRedController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\ChecadorWebhookController;
 
@@ -366,6 +367,10 @@ Route::middleware('auth')->group(function () {
         Route::put('/roles/{role}/permisos', [RolController::class, 'permisos'])->name('roles.permisos');
         Route::post('/roles/{role}/duplicar', [RolController::class, 'duplicate'])->name('roles.duplicate');
     });
+
+    // Acceso en Red Local (.bat para configurar archivo hosts en equipos cliente)
+    Route::get('/configuracion/acceso-red', [AccesoRedController::class, 'index'])->name('configuracion.acceso-red');
+    Route::get('/configuracion/acceso-red/descargar-bat', [AccesoRedController::class, 'descargarBat'])->name('configuracion.acceso-red.descargar');
 
 });
 

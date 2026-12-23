@@ -88,6 +88,7 @@
 
         .sidebar-header {
             height: var(--topbar-height);
+            flex-shrink: 0;
             display: flex;
             align-items: center;
             padding: 0 1.5rem;
@@ -131,6 +132,7 @@
 
         .sidebar-menu {
             flex-grow: 1;
+            min-height: 0;
             padding: 1.25rem 0.75rem;
             overflow-y: auto;
             /* Reserva siempre el espacio de la barra de scroll: así los botones del menú, de Sistema
@@ -206,6 +208,7 @@
         }
 
         .sidebar-footer {
+            flex-shrink: 0;
             padding: 1rem 0.75rem;
             border-top: 1px solid var(--border-color);
             /* Mismo hueco de barra que .sidebar-menu (scrollbar-gutter solo funciona con overflow distinto de visible) */
@@ -215,6 +218,7 @@
 
         /* Bloque "Sistema" (Configuración): independiente, entre el menú y Cerrar Sesión */
         .sidebar-sistema {
+            flex-shrink: 0;
             padding: 1rem 0.75rem;
             border-top: 1px solid var(--border-color);
             /* Mismo hueco de barra que .sidebar-menu (scrollbar-gutter solo funciona con overflow distinto de visible) */
@@ -986,10 +990,10 @@
         <div class="sidebar-sistema">
             <span class="sidebar-section-label">Sistema</span>
 
-            <!-- 16. Configuración (Desplegable en Acordeón): agrupa Usuarios y Roles y Permisos -->
+            <!-- 16. Configuración (Desplegable en Acordeón): agrupa Usuarios, Roles y Permisos y Acceso en Red -->
             {{-- El JS también lo filtra por data-perm, igual que los demás módulos --}}
             <div class="menu-item-group" style="display: flex; flex-direction: column;">
-                <a href="javascript:void(0)" class="menu-item menu-parent-toggle {{ Request::is('usuarios*') || Request::is('roles*') ? 'active parent-active' : '' }}" onclick="toggleSidebarMenu(this)" data-perm="modules.usuarios,modules.roles">
+                <a href="javascript:void(0)" class="menu-item menu-parent-toggle {{ Request::is('usuarios*') || Request::is('roles*') || Request::is('configuracion*') ? 'active parent-active' : '' }}" onclick="toggleSidebarMenu(this)" data-perm="modules.usuarios,modules.roles">
                     {{-- Ícono de engrane --}}
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="menu-icon">
                         <circle cx="12" cy="12" r="3"></circle>
@@ -1001,8 +1005,8 @@
                         <polyline points="6 9 12 15 18 9"></polyline>
                     </svg>
                 </a>
-                {{-- Abierto si estás en /usuarios o /roles; cerrado en cualquier otra página --}}
-                <div class="menu-subitems {{ Request::is('usuarios*') || Request::is('roles*') ? '' : 'hidden' }}">
+                {{-- Abierto si estás en /usuarios, /roles o /configuracion; cerrado en cualquier otra página --}}
+                <div class="menu-subitems {{ Request::is('usuarios*') || Request::is('roles*') || Request::is('configuracion*') ? '' : 'hidden' }}">
                     {{-- Cada hijo conserva su propio permiso --}}
                     <a href="{{ route('usuarios.index') }}" class="menu-item menu-subitem {{ Request::is('usuarios*') ? 'active' : '' }}" data-perm="modules.usuarios">
                         <span class="subitem-bullet"></span>
@@ -1011,6 +1015,10 @@
                     <a href="{{ route('roles.index') }}" class="menu-item menu-subitem {{ Request::is('roles*') ? 'active' : '' }}" data-perm="modules.roles">
                         <span class="subitem-bullet"></span>
                         <span>Roles y Permisos</span>
+                    </a>
+                    <a href="{{ route('configuracion.acceso-red') }}" class="menu-item menu-subitem {{ Request::is('configuracion/acceso-red*') ? 'active' : '' }}" data-perm="modules.usuarios,modules.roles">
+                        <span class="subitem-bullet"></span>
+                        <span>Acceso en Red (.bat)</span>
                     </a>
                 </div>
             </div>
