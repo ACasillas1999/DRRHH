@@ -115,6 +115,18 @@
                         </select>
                     </div>
 
+                    {{-- 12-23: filtro por jefe directo (laborales_empleado.Jefe_Directo_ID) --}}
+                    <div class="filter-group">
+                        <label for="matrix_jefe">Jefe directo:</label>
+                        <select id="matrix_jefe" name="matrix_jefe" class="form-control">
+                            <option value="">-- Todos --</option>
+                            <option value="sin" {{ ($sel_jefe ?? '') === 'sin' ? 'selected' : '' }}>Sin jefe asignado</option>
+                            @foreach($jefesList as $jf)
+                                <option value="{{ $jf->ID }}" {{ (string) ($sel_jefe ?? '') === (string) $jf->ID ? 'selected' : '' }}>{{ $jf->Nombre }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
                     <div style="display: flex; gap: 0.5rem; align-items: flex-end;">
                         <button type="submit" class="btn-primary-action">
                             Consultar
@@ -848,6 +860,18 @@
                             @endforeach
                         </select>
                     </div>
+                </div>
+
+                {{-- 12-23: jefe directo; toma el que esté elegido en los filtros de la matriz --}}
+                <div class="form-group-modal">
+                    <label for="pn-jefe">Jefe directo (opcional):</label>
+                    <select id="pn-jefe" name="jefe" class="form-control-modal">
+                        <option value="">-- Todos --</option>
+                        <option value="sin" {{ ($sel_jefe ?? '') === 'sin' ? 'selected' : '' }}>Sin jefe asignado</option>
+                        @foreach($jefesList as $jf)
+                            <option value="{{ $jf->ID }}" {{ (string) ($sel_jefe ?? '') === (string) $jf->ID ? 'selected' : '' }}>{{ $jf->Nombre }}</option>
+                        @endforeach
+                    </select>
                 </div>
             </div>
             <div class="modal-footer">
