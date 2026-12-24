@@ -12,12 +12,14 @@ class EmpleadoCredencialMovil extends Model
     protected $fillable = [
         'N_Empleado',
         'pin_hash',
+        'remember_token_hash',
         'activo',
         'ultimo_acceso_at',
     ];
 
     protected $hidden = [
         'pin_hash',
+        'remember_token_hash',
     ];
 
     protected $casts = [

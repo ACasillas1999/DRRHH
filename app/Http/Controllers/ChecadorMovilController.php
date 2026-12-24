@@ -17,6 +17,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
@@ -121,6 +122,11 @@ JS;
             return redirect()->route('checador-movil.index');
         }
 
+        // Si la sesión PHP caducó pero existe cookie persistente válida, restaurar sin pedir PIN
+        if (ChecadorMovilAuth::restaurarDesdeCookie($request) > 0) {
+            return redirect()->route('checador-movil.index');
+        }
+
         return view('checador-movil.login');
     }
 
@@ -172,22 +178,44 @@ JS;
                 ->withErrors(['pin' => 'PIN o contraseña incorrectos.']);
         }
 
-        $credencial->update(['ultimo_acceso_at' => now(self::TZ)]);
+        $plainToken = bin2hex(random_bytes(32));
+        $credencial->update([
+            'remember_token_hash' => hash('sha256', $plainToken),
+            'ultimo_acceso_at'    => now(self::TZ),
+        ]);
 
-        // Sesión completamente aislada del guard de RH (no llama Auth::login)
+        // Sesión completamente aislada del guard de RH (no llama Auth::login) + cookie persistente HttpOnly
         $request->session()->regenerate();
         $request->session()->put(ChecadorMovilAuth::SESSION_KEY, $nEmp);
+
+        Cookie::queue(cookie(
+            ChecadorMovilAuth::COOKIE_NAME,
+            "{$nEmp}|{$plainToken}",
+            ChecadorMovilAuth::COOKIE_MINUTES,
+            '/',
+            null,
+            $request->isSecure(),
+            true,
+            false,
+            'lax'
+        ));
 
         return redirect()->route('checador-movil.index');
     }
 
     /**
-     * Cierra únicamente la sesión del checador móvil.
+     * Cierra únicamente la sesión del checador móvil y revoca su cookie persistente.
      */
     public function logout(Request $request): RedirectResponse
     {
+        $nEmp = (int) $request->session()->get(ChecadorMovilAuth::SESSION_KEY, 0);
+        if ($nEmp > 0) {
+            EmpleadoCredencialMovil::where('N_Empleado', $nEmp)->update(['remember_token_hash' => null]);
+        }
+
         $request->session()->forget(ChecadorMovilAuth::SESSION_KEY);
         $request->session()->regenerateToken();
+        Cookie::queue(Cookie::forget(ChecadorMovilAuth::COOKIE_NAME));
 
         return redirect()->route('checador-movil.login')
             ->with('status', 'Sesión cerrada correctamente.');
@@ -565,7 +593,8 @@ JS;
 
         $credencial = EmpleadoCredencialMovil::findOrFail($id);
         $credencial->update([
-            'pin_hash' => Hash::make((string) $datos['pin']),
+            'pin_hash'            => Hash::make((string) $datos['pin']),
+            'remember_token_hash' => null, // Invalida sesiones abiertas para pedir el nuevo PIN
         ]);
 
         return back()->with('status', "PIN actualizado para el empleado #{$credencial->N_Empleado}.");
@@ -577,9 +606,13 @@ JS;
     public function adminToggleAcceso(int $id): RedirectResponse
     {
         $credencial = EmpleadoCredencialMovil::findOrFail($id);
-        $credencial->update(['activo' => !$credencial->activo]);
+        $nuevoActivo = !$credencial->activo;
+        $credencial->update([
+            'activo'              => $nuevoActivo,
+            'remember_token_hash' => $nuevoActivo ? $credencial->remember_token_hash : null,
+        ]);
 
-        $texto = $credencial->activo ? 'habilitado' : 'suspendido';
+        $texto = $nuevoActivo ? 'habilitado' : 'suspendido';
 
         return back()->with('status', "Acceso móvil {$texto} para el empleado #{$credencial->N_Empleado}.");
     }
