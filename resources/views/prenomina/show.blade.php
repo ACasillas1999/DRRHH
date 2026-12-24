@@ -329,9 +329,16 @@
             <button type="button" class="btn-close-modal" onclick="closeEditDetailModal()">&times;</button>
         </div>
         <div class="modal-body">
+            {{-- 12-23: mismo diseño que el modal Programar de la lista: tipo con botones, número en select,
+                 periodo sugerido (editable). El hidden guarda el tipo que se envía. --}}
+            <input type="hidden" id="ed-tipo-pago" value="Semanal">
             <div class="form-group-modal">
-                <label for="ed-titulo">Título:</label>
-                <input type="text" id="ed-titulo" class="form-control-modal">
+                <label>Tipo de Pago:</label>
+                <div class="fp-tipos">
+                    @foreach($tiposPago as $tp)
+                        <button type="button" class="fp-tipo-btn" data-tipo="{{ $tp }}" onclick="setEdTipo('{{ $tp }}')">{{ $tp }}</button>
+                    @endforeach
+                </div>
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
                 <div class="form-group-modal">
@@ -339,15 +346,12 @@
                     <input type="date" id="ed-fecha-cierre" class="form-control-modal">
                 </div>
                 <div class="form-group-modal">
-                    <label for="ed-tipo-pago">Tipo de Pago:</label>
-                    <select id="ed-tipo-pago" class="form-control-modal" onchange="ajustarEdNumero()">
-                        @foreach($tiposPago as $tp)
-                            <option value="{{ $tp }}">{{ $tp }}</option>
-                        @endforeach
-                    </select>
+                    <label for="ed-semana" id="ed-semana-label">Semana #:</label>
+                    <select id="ed-semana" class="form-control-modal" onchange="recalcEdDesdeNumero()"></select>
+                    <span class="fp-hint" id="ed-num-hint"></span>
                 </div>
             </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr 90px; gap: 0.75rem;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
                 <div class="form-group-modal">
                     <label for="ed-periodo-inicio">Periodo Inicio:</label>
                     <input type="date" id="ed-periodo-inicio" class="form-control-modal">
@@ -356,11 +360,12 @@
                     <label for="ed-periodo-fin">Periodo Fin:</label>
                     <input type="date" id="ed-periodo-fin" class="form-control-modal">
                 </div>
-                <div class="form-group-modal">
-                    <label for="ed-semana" id="ed-semana-label">Semana:</label>
-                    <input type="number" id="ed-semana" class="form-control-modal" min="1" max="53">
-                </div>
             </div>
+            <div class="form-group-modal">
+                <label for="ed-titulo">Título:</label>
+                <input type="text" id="ed-titulo" class="form-control-modal">
+            </div>
+            <div><span class="fp-badge" id="ed-resumen"></span></div>
             <div class="form-group-modal">
                 <label for="ed-descripcion">Notas / Instrucciones:</label>
                 <textarea id="ed-descripcion" rows="2" class="form-control-modal"></textarea>
@@ -671,6 +676,20 @@
     .form-control-modal:focus { border-color: var(--primary); }
     .modal-footer { padding: 0.9rem 1.25rem; border-top: 1px solid var(--border-color); display: flex; justify-content: flex-end; gap: 0.65rem; }
     .hidden { display: none !important; }
+
+    /* 12-23: modal editar prenómina — mismo estilo que Programar en la lista */
+    .fp-tipos { display: flex; gap: 0.5rem; }
+    .fp-tipo-btn {
+        flex: 1; padding: 0.7rem; border-radius: 10px; border: 2px solid var(--border-color);
+        background: var(--bg-page); color: var(--text-main); font-weight: 700; font-size: 0.86rem; cursor: pointer;
+    }
+    .fp-tipo-btn.on { border-color: var(--primary); background: var(--primary); color: #fff; }
+    .fp-hint { font-size: 0.72rem; color: var(--text-muted); }
+    .fp-badge {
+        display: inline-block; background: rgba(37, 99, 235, 0.15); color: var(--primary);
+        padding: 0.25rem 0.7rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700;
+    }
+    .fp-badge:empty { display: none; }
 
     /* Tabla en vivo de Incidencias / Prenómina */
     .btn-excel-export {
@@ -1481,24 +1500,166 @@
         }
     }
 
-    function openEditDetailModal() {
-        document.getElementById('ed-titulo').value = currentDetailPn.titulo || '';
-        document.getElementById('ed-fecha-cierre').value = currentDetailPn.fecha_cierre || '';
-        document.getElementById('ed-tipo-pago').value = currentDetailPn.tipo_pago || 'Semanal';
-        document.getElementById('ed-periodo-inicio').value = currentDetailPn.periodo_inicio || '';
-        document.getElementById('ed-periodo-fin').value = currentDetailPn.periodo_fin || '';
-        document.getElementById('ed-semana').value = (currentDetailPn.tipo_pago === 'Quincenal'
-            ? currentDetailPn.numero_quincena : currentDetailPn.numero_semana) || '';
-        ajustarEdNumero();
-        document.getElementById('ed-descripcion').value = currentDetailPn.descripcion || '';
-        document.getElementById('editDetailModal')?.classList.remove('hidden');
+    // 12-23: modal Editar con el mismo diseño que Programar (prenomina/index):
+    //   Semanal   → miércoles → martes (se paga el viernes); número = semana ISO del martes.
+    //   Quincenal → corte de nóminas: impar = día 23 del mes anterior → día 7; par = día 8 → día 22 (1 a 24).
+    //   Especial  → sin número, periodo libre.
+    // Al abrir se muestran los datos guardados; solo se recalcula si cambian el tipo o el número
+    // (cambiar solo el día de prenómina no mueve el periodo). Inicio/fin siguen editables a mano.
+    const ED_MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+    const edPad = n => String(n).padStart(2, '0');
+    const edIso = d => `${d.getFullYear()}-${edPad(d.getMonth() + 1)}-${edPad(d.getDate())}`;
+    const edFmt = s => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
+    const edParse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+    const edDias = (a, b) => Math.round((a - b) / 86400000);
+
+    // Semana ISO y su año ISO (la semana 1 es la que contiene el 4 de enero)
+    function edIsoWeek(d) {
+        const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+        const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+        return { semana: Math.ceil((((t - y0) / 86400000) + 1) / 7), anio: t.getUTCFullYear() };
     }
 
-    // 12-22: en Quincenal el número es la quincena (1–24); en las demás, la semana (1–53)
-    function ajustarEdNumero() {
-        const esQ = document.getElementById('ed-tipo-pago').value === 'Quincenal';
-        document.getElementById('ed-semana-label').textContent = esQ ? 'Quincena:' : 'Semana:';
-        document.getElementById('ed-semana').max = esQ ? 24 : 53;
+    // Semana N del año ISO → [miércoles, martes]
+    function edRangoSemana(anioIso, n) {
+        const ene4 = new Date(anioIso, 0, 4, 12);
+        const lunes1 = new Date(ene4); lunes1.setDate(ene4.getDate() - ((ene4.getDay() + 6) % 7));
+        const martes = new Date(lunes1); martes.setDate(lunes1.getDate() + (n - 1) * 7 + 1);
+        const miercoles = new Date(martes); miercoles.setDate(martes.getDate() - 6);
+        return [miercoles, martes];
+    }
+
+    // Semana sugerida: la que termina (martes) más cerca del día de prenómina
+    function edSemanaSugerida(d) {
+        const ini = new Date(d); while (ini.getDay() !== 3) ini.setDate(ini.getDate() - 1);
+        const fin = new Date(ini); fin.setDate(ini.getDate() + 6);
+        const finAnterior = new Date(ini); finAnterior.setDate(ini.getDate() - 1);
+        return edIsoWeek(Math.abs(edDias(finAnterior, d)) < Math.abs(edDias(fin, d)) ? finAnterior : fin);
+    }
+
+    // Quincena N del año → [inicio, fin]
+    function edRangoQuincena(anio, q) {
+        const m = Math.floor((q - 1) / 2);
+        return q % 2 === 1 ? [new Date(anio, m - 1, 23, 12), new Date(anio, m, 7, 12)] : [new Date(anio, m, 8, 12), new Date(anio, m, 22, 12)];
+    }
+
+    // Quincena sugerida: la que termina más cerca del día de prenómina (Q1 = 23 dic → 7 ene)
+    function edQuincenaSugerida(d) {
+        let best = null;
+        for (const anio of [d.getFullYear() - 1, d.getFullYear(), d.getFullYear() + 1]) {
+            for (let q = 1; q <= 24; q++) {
+                const dist = Math.abs(edDias(edRangoQuincena(anio, q)[1], d));
+                if (!best || dist < best.dist) best = { q, anio, dist };
+            }
+        }
+        return best;
+    }
+
+    let edTituloAuto = ''; // último título sugerido (uno escrito a mano no se pisa)
+    let edAnioNum = new Date().getFullYear(); // año al que pertenece el número del select
+
+    function edLlenarNumero(max, valor) {
+        const s = document.getElementById('ed-semana');
+        s.innerHTML = '';
+        for (let i = 1; i <= max; i++) s.add(new Option(i, i));
+        s.disabled = false;
+        if (valor) s.value = valor;
+    }
+
+    function edSinNumero() {
+        const s = document.getElementById('ed-semana');
+        s.innerHTML = '<option value="">—</option>';
+        s.disabled = true;
+    }
+
+    // Marca el botón activo y ajusta la etiqueta del número (sin recalcular)
+    function edPintarTipo(tipo) {
+        document.getElementById('ed-tipo-pago').value = tipo;
+        document.querySelectorAll('#editDetailModal .fp-tipo-btn').forEach(b => b.classList.toggle('on', b.dataset.tipo === tipo));
+        document.getElementById('ed-semana-label').textContent =
+            tipo === 'Quincenal' ? 'Quincena #:' : (tipo === 'Semanal' ? 'Semana #:' : 'Número:');
+    }
+
+    // Cambiar el tipo sugiere número y periodo a partir del día de prenómina
+    function setEdTipo(tipo) {
+        edPintarTipo(tipo);
+        const f = document.getElementById('ed-fecha-cierre').value;
+        if (tipo === 'Semanal' && f) {
+            const s = edSemanaSugerida(edParse(f)); edAnioNum = s.anio; edLlenarNumero(53, s.semana);
+        } else if (tipo === 'Quincenal' && f) {
+            const s = edQuincenaSugerida(edParse(f)); edAnioNum = s.anio; edLlenarNumero(24, s.q);
+        }
+        recalcEdDesdeNumero();
+    }
+
+    // Con el número elegido calcula periodo, título, ayuda y resumen
+    function recalcEdDesdeNumero() {
+        const tipo = document.getElementById('ed-tipo-pago').value;
+        const n = Number(document.getElementById('ed-semana').value);
+        let titulo, hint = '', resumen = '';
+        if (tipo === 'Semanal' && n) {
+            const [a, b] = edRangoSemana(edAnioNum, n);
+            const pago = new Date(b); pago.setDate(b.getDate() + 3);
+            document.getElementById('ed-periodo-inicio').value = edIso(a);
+            document.getElementById('ed-periodo-fin').value = edIso(b);
+            titulo = `Prenómina Semanal — Semana ${n}`;
+            hint = `Miércoles → martes · se paga vie ${edFmt(edIso(pago))}`;
+            resumen = `Semana ${n} · ${edFmt(edIso(a))} → ${edFmt(edIso(b))}`;
+        } else if (tipo === 'Quincenal' && n) {
+            const [a, b] = edRangoQuincena(edAnioNum, n);
+            document.getElementById('ed-periodo-inicio').value = edIso(a);
+            document.getElementById('ed-periodo-fin').value = edIso(b);
+            titulo = `Prenómina Quincenal — Quincena ${n}`;
+            hint = `${n % 2 ? '1.ª' : '2.ª'} quincena de ${ED_MESES[b.getMonth()]} ${b.getFullYear()}`;
+            resumen = `Quincena ${n} de 24 · ${edFmt(edIso(a))} → ${edFmt(edIso(b))}`;
+        } else if (tipo === 'Especial') {
+            // Especial: sin número ni periodo sugerido (se limpian las fechas del tipo anterior)
+            document.getElementById('ed-periodo-inicio').value = '';
+            document.getElementById('ed-periodo-fin').value = '';
+            edSinNumero();
+            titulo = 'Prenómina Especial';
+            hint = 'Periodo libre';
+            resumen = 'Especial · periodo manual';
+        } else {
+            return; // Semanal/Quincenal sin día de prenómina: no hay qué sugerir
+        }
+        document.getElementById('ed-num-hint').textContent = hint;
+        document.getElementById('ed-resumen').textContent = resumen;
+        const titEl = document.getElementById('ed-titulo');
+        if (!titEl.value || titEl.value === edTituloAuto) {
+            titEl.value = titulo;
+            edTituloAuto = titulo;
+        }
+    }
+
+    function openEditDetailModal() {
+        const pn = currentDetailPn;
+        const tipo = pn.tipo_pago || 'Semanal';
+        document.getElementById('ed-titulo').value = pn.titulo || '';
+        document.getElementById('ed-fecha-cierre').value = pn.fecha_cierre || '';
+        document.getElementById('ed-periodo-inicio').value = pn.periodo_inicio || '';
+        document.getElementById('ed-periodo-fin').value = pn.periodo_fin || '';
+        document.getElementById('ed-descripcion').value = pn.descripcion || '';
+        document.getElementById('ed-num-hint').textContent = '';
+        document.getElementById('ed-resumen').textContent = '';
+        // Un título con el formato automático se sigue actualizando; uno personalizado se respeta
+        edTituloAuto = /^Prenómina (Semanal|Quincenal|Especial)( — (Semana|Quincena) \d+)?$/.test(pn.titulo || '') ? pn.titulo : '';
+        edPintarTipo(tipo);
+        // Se muestra el número guardado tal cual (vacío si no tenía)
+        const ref = pn.periodo_fin || pn.fecha_cierre;
+        const num = tipo === 'Quincenal' ? pn.numero_quincena : pn.numero_semana;
+        if (tipo === 'Quincenal') {
+            edAnioNum = ref ? edParse(ref).getFullYear() : new Date().getFullYear();
+            edLlenarNumero(24, num);
+        } else if (tipo === 'Semanal') {
+            edAnioNum = ref ? edIsoWeek(edParse(ref)).anio : new Date().getFullYear();
+            edLlenarNumero(53, num);
+        } else {
+            edSinNumero();
+        }
+        if (tipo !== 'Especial' && !num) document.getElementById('ed-semana').value = '';
+        document.getElementById('editDetailModal')?.classList.remove('hidden');
     }
 
     function closeEditDetailModal() {

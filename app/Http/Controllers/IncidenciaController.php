@@ -81,6 +81,8 @@ class IncidenciaController extends Controller
         $sel_puesto = $request->input('matrix_puesto');
         $sel_departamento = $request->input('matrix_departamento');
         $sel_tipo_pago = $request->input('matrix_tipo_pago');
+        // 12-23: filtro por jefe directo ('' = todos, 'sin' = sin jefe asignado, o ID de usuario)
+        $sel_jefe = trim((string) $request->input('matrix_jefe', ''));
 
         // Cargar listas únicas para los dropdowns
         $sucursalesList = DB::table('laborales_empleado')
@@ -103,6 +105,18 @@ class IncidenciaController extends Controller
             ->distinct()
             ->orderBy('Departamento')
             ->pluck('Departamento');
+
+        // 12-23: jefes directos de los empleados activos (laborales_empleado.Jefe_Directo_ID → usuarios)
+        $jefesQuery = DB::table('laborales_empleado as le')
+            ->join('usuarios as u', 'le.Jefe_Directo_ID', '=', 'u.ID')
+            ->where('le.Estatus', 'ACTIVO');
+        if ($empleadosPermitidos !== null) {
+            $jefesQuery->whereIn('le.N_Empleado', $empleadosPermitidos);
+        }
+        $jefesList = $jefesQuery->select('u.ID', 'u.Nombre')
+            ->distinct()
+            ->orderBy('u.Nombre')
+            ->get();
 
         // Query para filtrar empleados de la matriz (activos + bajas cuya Fecha_Egreso o incidencias caen en el rango)
         $bajasEnRangoIds = DB::table('laborales_empleado as le')
@@ -150,6 +164,13 @@ class IncidenciaController extends Controller
         }
         if ($request->filled('matrix_tipo_pago')) {
             $matrixEmployeesQuery->where('laborales_empleado.Tipo_Pago', $sel_tipo_pago);
+        }
+        // 12-23: mismo criterio que el Excel de prenómina ('sin' = sin jefe o con un ID que ya no existe en usuarios)
+        if ($sel_jefe === 'sin') {
+            $matrixEmployeesQuery->leftJoin('usuarios as jefe_dir', 'laborales_empleado.Jefe_Directo_ID', '=', 'jefe_dir.ID')
+                ->whereNull('jefe_dir.ID');
+        } elseif ($sel_jefe !== '' && ctype_digit($sel_jefe)) {
+            $matrixEmployeesQuery->where('laborales_empleado.Jefe_Directo_ID', (int) $sel_jefe);
         }
 
         $matrixEmployees = $matrixEmployeesQuery->select([
@@ -438,6 +459,8 @@ class IncidenciaController extends Controller
             'sel_puesto',
             'sel_departamento',
             'sel_tipo_pago',
+            'sel_jefe',
+            'jefesList',
             'sucursalesList',
             'puestosList',
             'departamentosList',
