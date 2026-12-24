@@ -1609,6 +1609,13 @@
                         headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
                         body: form,
                     });
+
+                    if (res.status === 419) {
+                        mostrarBanner('err', 'Actualizando sesión, intenta registrar de nuevo...');
+                        setTimeout(() => location.reload(), 900);
+                        return;
+                    }
+
                     const data = await res.json();
 
                     if (!res.ok || !data.success) {
