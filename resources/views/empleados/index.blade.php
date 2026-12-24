@@ -323,7 +323,7 @@
 
     <!-- Tabla de Empleados -->
     <div class="table-card">
-        <table id="tablaEmpleados">
+        <table id="tablaEmpleados" data-cols-ajustables>
             <thead>
                 <tr>
                     <th onclick="ordenarTabla(0, true)">N° Empleado</th>
@@ -496,4 +496,9 @@
     })();
     @endcan
 </script>
+@endpush
+
+{{-- 12-23: columnas de la tabla ajustables con el puntero (ancho guardado por navegador) --}}
+@push('scripts')
+<script src="{{ asset('js/columnas-ajustables.js') }}?v=1"></script>
 @endpush

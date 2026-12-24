@@ -938,3 +938,8 @@
     }
 </script>
 @endpush
+
+{{-- 12-23: columnas de la tabla ajustables con el puntero (ancho guardado por navegador) --}}
+@push('scripts')
+<script src="{{ asset('js/columnas-ajustables.js') }}?v=1"></script>
+@endpush
