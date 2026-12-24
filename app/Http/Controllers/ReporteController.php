@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\LaboralEmpleado;
 use App\Models\Personal;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -36,6 +37,30 @@ class ReporteController extends Controller
         $porDepartamento = $activos->countBy('Departamento');
         $porEstatus = LaboralEmpleado::select('Estatus')->get()->countBy('Estatus');
 
+        // Pestaña Plantilla: activos agrupados por puesto + razón social + departamento + sucursal.
+        // Se mandan al navegador para que los filtros recalculen las barras sin recargar la página.
+        $plantillaGrupos = $activos
+            ->groupBy(fn ($a) => $a->Nombre_Puesto . '|' . $a->Nomeclatura . '|' . $a->Departamento . '|' . $a->Fisica)
+            ->map(fn ($g) => [
+                'puesto' => (string) $g[0]->Nombre_Puesto,
+                'razon' => (string) $g[0]->Nomeclatura,
+                'depto' => (string) $g[0]->Departamento,
+                'sucursal' => (string) $g[0]->Fisica,
+                'total' => $g->count(),
+            ])
+            ->values();
+        $totalBajas = (int) ($porEstatus['BAJA'] ?? 0);
+
+        // Gráfica "Empleados por estatus" de la pestaña Plantilla: todos los laborales (como $porEstatus),
+        // agrupados por estatus + razón social + departamento + sucursal para que respondan a los filtros.
+        // LEFT JOIN a puestos para no perder a quien no tenga puesto (el total sigue igual a $porEstatus)
+        $estatusGrupos = DB::table('laborales_empleado as le')
+            ->leftJoin('puestos as pu', 'le.ID_Puesto', '=', 'pu.ID')
+            ->selectRaw("le.Estatus as estatus, COALESCE(le.Nomeclatura, '') as razon, COALESCE(pu.Departamento, '') as depto, COALESCE(le.Fisica, '') as sucursal, COUNT(*) as total")
+            ->groupBy('le.Estatus', 'le.Nomeclatura', 'pu.Departamento', 'le.Fisica')
+            ->get()
+            ->map(fn ($f) => ['estatus' => (string) $f->estatus, 'razon' => $f->razon, 'depto' => $f->depto, 'sucursal' => $f->sucursal, 'total' => (int) $f->total]);
+
         // Comparativa por sucursal: el cruce estimado ↔ actuales se hace EN MySQL (LEFT JOIN), igual que el legacy.
         // Así la collation de la BD trata 'QUERÉTARO' = 'QUERETARO' (acentos/mayúsculas); el === de PHP no lo hacía
         // y dejaba en 0 a los empleados de sucursales escritas con acento en los estimados.
@@ -51,19 +76,27 @@ class ReporteController extends Controller
                 $join->on('ee.Sucursal', '=', 'act.Fisica')
                      ->on('ee.Puesto', '=', 'act.Nombre_Puesto');
             })
-            ->select('ee.Sucursal', 'ee.Puesto', 'ee.Estimado_Empleados')
+            ->select('ee.Sucursal', 'ee.Departamento', 'ee.Puesto', 'ee.Estimado_Empleados')
             ->selectRaw('COALESCE(act.total, 0) as actuales')
             ->orderBy('ee.Sucursal')   // mismo orden que el legacy (botones y renglones)
             ->orderBy('ee.Puesto')
             ->get();
 
         $comparativaPorSucursal = [];
+        $comparativaFilas = []; // misma info en lista plana (con departamento) para el mapa de cobertura
         foreach ($filasComparativa as $f) {
             $comparativaPorSucursal[$f->Sucursal][] = [
                 'puesto' => $f->Puesto,
                 'actuales' => (int) $f->actuales,
                 'estimados' => (int) $f->Estimado_Empleados,
                 'diferencia' => (int) $f->actuales - (int) $f->Estimado_Empleados,
+            ];
+            $comparativaFilas[] = [
+                'sucursal' => (string) $f->Sucursal,
+                'depto' => (string) $f->Departamento,
+                'puesto' => (string) $f->Puesto,
+                'actuales' => (int) $f->actuales,
+                'estimados' => (int) $f->Estimado_Empleados,
             ];
         }
 
@@ -104,13 +137,39 @@ class ReporteController extends Controller
             ];
         }
 
+        // Pestaña Ingresos / Renuncias: totales por mes y sucursal (el periodo se elige en el navegador).
+        // Mismo criterio que ingresosRenuncias(): ingresos = empleados ACTIVOS por Fecha_Ingreso,
+        // renuncias = empleados en BAJA por Fecha_Egreso. Se ignoran fechas de relleno (1900-01-01, 0000-00-00).
+        $movimientosMes = [];
+        foreach (['ingresos' => ['ACTIVO', 'fl.Fecha_Ingreso'], 'renuncias' => ['BAJA', 'fl.Fecha_Egreso']] as $tipo => [$estatus, $campo]) {
+            $filas = DB::table('fechas_laborales as fl')
+                ->join('laborales_empleado as le', 'le.N_Empleado', '=', 'fl.N_Empleado')
+                ->where('le.Estatus', $estatus)
+                ->whereNotNull('le.Fisica')
+                ->where($campo, '>=', '2000-01-01')
+                ->selectRaw("DATE_FORMAT($campo, '%Y-%m') as mes, le.Fisica as sucursal, COUNT(*) as total")
+                ->groupBy('mes', 'le.Fisica')
+                ->get();
+            foreach ($filas as $f) {
+                $movimientosMes[] = ['tipo' => $tipo, 'mes' => $f->mes, 'sucursal' => (string) $f->sucursal, 'total' => (int) $f->total];
+            }
+        }
+
+        $columnasDisponibles = self::COLUMNAS_EXPORTABLES; // pestaña Exportar a Excel
+
         return view('reportes.index', compact(
             'porPuesto',
             'porNomenclatura',
             'porDepartamento',
             'porEstatus',
             'comparativaPorSucursal',
-            'comparativaGlobalPorPuesto'
+            'comparativaGlobalPorPuesto',
+            'plantillaGrupos',
+            'totalBajas',
+            'estatusGrupos',
+            'comparativaFilas',
+            'movimientosMes',
+            'columnasDisponibles'
         ));
     }
 
@@ -177,10 +236,25 @@ class ReporteController extends Controller
         ));
     }
 
-    public function exportar(Request $request): View
+    public function exportar(Request $request): View|JsonResponse
     {
         $columnasSeleccionadas = $request->input('columns', []);
         $previewData = [];
+
+        // Vista previa pedida desde la pestaña "Exportar a Excel" de Reportes (fetch con Accept: application/json):
+        // responde solo las columnas elegidas, sin salir de la página.
+        if ($request->wantsJson()) {
+            $columnas = array_values(array_intersect($columnasSeleccionadas, self::COLUMNAS_EXPORTABLES));
+            $filas = empty($columnas) ? collect() : DB::table('personales as p')
+                ->join('laborales_empleado as le', 'p.N_Empleado', '=', 'le.N_Empleado')
+                ->join('fechas_laborales as fl', 'fl.N_Empleado', '=', 'le.N_Empleado')
+                ->join('puestos as pu', 'pu.ID', '=', 'le.ID_Puesto')
+                ->limit(50)
+                ->get()
+                ->map(fn ($row) => array_map(fn ($c) => $row->{$c} ?? '', $columnas));
+
+            return response()->json(['columnas' => $columnas, 'filas' => $filas]);
+        }
 
         if ($request->isMethod('post') && !empty($columnasSeleccionadas)) {
             $previewData = DB::table('personales as p')
