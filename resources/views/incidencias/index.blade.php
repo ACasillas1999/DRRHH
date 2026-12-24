@@ -688,11 +688,9 @@
                         Solicitar cambio / Justificar
                     </button>
                     @endcan
-                    @can('actions.incidencias_editar')
-                    <button type="button" class="btn-rh-direct" onclick="openDirectRhCodeFromDetail()">
-                        Código RH (PCS/PSS/SUSP/FEST)
-                    </button>
-                    @endcan
+                    {{-- 12-23: se quitó el botón "Código RH" (aplicaba directo sin aprobación). Sus códigos
+                         (PCS/PSS/SUSP/FEST/INC INT) están en "Solicitar cambio / Justificar", que pasa por aprobación de RH.
+                         El modal directRhCodeModal y la ruta incidencias.aplicarDirecto quedan sin uso desde la matriz. --}}
                 </div>
                 <button type="button" class="btn-secondary" onclick="closeMatrixDetailModal()">Cerrar</button>
             </div>
