@@ -211,6 +211,7 @@
                     <span class="legend-item"><span class="matrix-badge m-rh-code">FEST</span> Festivo</span>
                     <span class="legend-item"><span class="matrix-badge m-rh-code">INC</span> Incap. interna</span>
                     <span class="legend-item"><span class="legend-pending-dot"></span> Solicitud pendiente</span>
+                    <span class="legend-item"><span class="legend-remote-dot"></span> Checada remota (Móvil)</span>
                 </div>
             </div>
 
@@ -292,8 +293,10 @@
                                         $justificacion = is_array($dayData) ? ($dayData['justificacion'] ?? '') : '';
                                         $idIncidencia = is_array($dayData) ? ($dayData['id_incidencia'] ?? null) : null;
                                         $pendingSol = is_array($dayData) ? ($dayData['pending_solicitud'] ?? null) : null;
+                                        $remotas = is_array($dayData) ? ($dayData['remotas'] ?? []) : [];
+                                        $tieneRemota = !empty($remotas);
                                     @endphp
-                                    <td class="text-center matrix-cell-code {{ $pendingSol ? 'has-pending-solicitud' : '' }}" 
+                                    <td class="text-center matrix-cell-code {{ $pendingSol ? 'has-pending-solicitud' : '' }} {{ $tieneRemota ? 'has-remote-check' : '' }}" 
                                         data-emp="{{ $row['n_empleado'] }}"
                                         data-name="{{ addslashes($row['nombre']) }}"
                                         data-sucursal="{{ addslashes($row['sucursal']) }}"
@@ -306,8 +309,9 @@
                                         data-justificacion="{{ addslashes($justificacion) }}"
                                         data-incidencia-id="{{ $idIncidencia }}"
                                         data-pending-solicitud="{{ $pendingSol ? e(json_encode($pendingSol)) : '' }}"
+                                        data-remotas="{{ $tieneRemota ? json_encode($remotas) : '' }}"
                                         onclick="openMatrixCellModal(this)"
-                                        title="Ver detalle de {{ $row['nombre'] }} - {{ \Carbon\Carbon::parse($dateStr)->format('d/m/Y') }}{{ $code === 'R' && $pChecada !== '—' ? ' (Checó: ' . $pChecada . ')' : '' }}{{ $pendingSol ? ' (Solicitud pendiente: ' . $pendingSol['tipo_solicitado'] . ')' : '' }}">
+                                        title="Ver detalle de {{ $row['nombre'] }} - {{ \Carbon\Carbon::parse($dateStr)->format('d/m/Y') }}{{ $code === 'R' && $pChecada !== '—' ? ' (Checó: ' . $pChecada . ')' : '' }}{{ $tieneRemota ? ' [Checada remota móvil]' : '' }}{{ $pendingSol ? ' (Solicitud pendiente: ' . $pendingSol['tipo_solicitado'] . ')' : '' }}">
                                         @if($code === 'A')
                                             <span class="matrix-badge m-asistencia" title="A tiempo / Asistencia">A</span>
                                         @elseif($code === 'R')
@@ -332,6 +336,9 @@
                                         @endif
                                         @if($pendingSol)
                                             <span class="pending-dot" title="Solicitud pendiente: {{ $pendingSol['tipo_solicitado'] }}"></span>
+                                        @endif
+                                        @if($tieneRemota)
+                                            <span class="remote-dot" title="Checada remota desde móvil ({{ count($remotas) }})"></span>
                                         @endif
                                     </td>
                                 @endforeach
@@ -596,12 +603,12 @@
 
 <!-- MODAL PARA VER DETALLE DE ASISTENCIA/INCIDENCIA DESDE LA MATRIZ -->
 <div id="matrixDetailModal" class="modal-overlay hidden">
-    <div class="modal-content card animate-fade-in" style="max-width: 520px;">
-        <div class="modal-header">
+    <div class="modal-content card animate-fade-in" style="max-width: 560px; max-height: 90vh; display: flex; flex-direction: column;">
+        <div class="modal-header" style="flex-shrink: 0;">
             <h4>Detalle de Asistencia</h4>
             <button type="button" class="btn-close-modal" onclick="closeMatrixDetailModal()">&times;</button>
         </div>
-        <div class="modal-body">
+        <div class="modal-body" style="overflow-y: auto; flex: 1; min-height: 0;">
             <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 0.85rem;">
                 <div>
                     <span id="md-emp-id" class="font-semibold" style="color: var(--primary); font-size: 0.85rem;"># ---</span>
@@ -647,6 +654,15 @@
                     </div>
                     <div id="md-regreso-comida" style="font-size: 0.98rem; font-weight: 800; color: var(--text-main); margin-top: 0.2rem;">—</div>
                 </div>
+            </div>
+
+            <!-- Evidencia de checadas remotas (Checador Móvil) -->
+            <div id="md-remota-section" style="margin-top: 0.7rem; background-color: rgba(124, 58, 237, 0.07); border: 1px solid rgba(124, 58, 237, 0.3); border-radius: 10px; padding: 0.8rem; display: none;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.55rem;">
+                    <span style="font-size: 0.74rem; font-weight: 700; color: #6d28d9; text-transform: uppercase;">📱 Checada Remota (Móvil)</span>
+                    <a href="{{ route('checadores.movil.index') }}" target="_blank" style="font-size: 0.74rem; font-weight: 600; color: #6d28d9; text-decoration: none;">Ver todas →</a>
+                </div>
+                <div id="md-remota-list" style="display: flex; flex-direction: column; gap: 0.5rem;"></div>
             </div>
 
             <div style="background-color: var(--bg-page); padding: 0.85rem; border-radius: 8px; border: 1px solid var(--border-color); margin-top: 0.5rem;">
@@ -1096,6 +1112,43 @@
         border-radius: 50%;
         background-color: #f59e0b;
         box-shadow: 0 0 0 2px var(--bg-card);
+    }
+
+    .matrix-cell-code.has-remote-check {
+        background-color: rgba(124, 58, 237, 0.08);
+    }
+
+    .remote-dot {
+        position: absolute;
+        bottom: 3px;
+        right: 3px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background-color: #7c3aed;
+        box-shadow: 0 0 0 2px var(--bg-card);
+    }
+
+    .legend-remote-dot {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background-color: #7c3aed;
+        vertical-align: middle;
+    }
+
+    .badge-remota-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        margin-left: 0.4rem;
+        padding: 0.2rem 0.55rem;
+        border-radius: 9999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        background-color: rgba(124, 58, 237, 0.14);
+        color: #6d28d9;
     }
 
     .tab-badge-pending {
@@ -2474,8 +2527,90 @@
                 break;
         }
 
+        // Evidencia de checadas remotas (Checador Móvil)
+        let remotas = [];
+        const remotasAttr = cellEl.getAttribute('data-remotas');
+        if (remotasAttr) {
+            try { remotas = JSON.parse(remotasAttr) || []; } catch (e) { remotas = []; }
+        }
+
+        if (remotas.length > 0) {
+            badgeHtml += `<span class="badge-remota-pill">📱 Remota</span>`;
+        }
+
         badgeContainer.innerHTML = badgeHtml;
         obsEl.textContent = obsText;
+
+        const remotaSection = document.getElementById('md-remota-section');
+        const remotaList = document.getElementById('md-remota-list');
+        if (remotaSection && remotaList) {
+            if (remotas.length > 0) {
+                const renderRemotaCard = (r) => {
+                    const lat = Number(r.latitud);
+                    const lng = Number(r.longitud);
+                    const coordsTxt = (!isNaN(lat) && !isNaN(lng)) ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : '—';
+                    const mapsUrl = `https://www.google.com/maps?q=${encodeURIComponent(r.latitud)},${encodeURIComponent(r.longitud)}`;
+                    const mapsEmbed = `https://maps.google.com/maps?q=${encodeURIComponent(r.latitud)},${encodeURIComponent(r.longitud)}&z=16&output=embed`;
+                    const prec = (r.precision_metros !== null && r.precision_metros !== undefined) ? ` · ±${r.precision_metros} m` : '';
+                    const pillBg = r.tipo === 'ENTRADA' ? 'rgba(22, 163, 74, 0.14)' : 'rgba(37, 99, 235, 0.14)';
+                    const pillColor = r.tipo === 'ENTRADA' ? '#15803d' : '#1d4ed8';
+                    return `
+                        <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:10px; padding:0.6rem; display:flex; flex-direction:column; gap:0.5rem;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+                                <div style="display:flex; align-items:center; gap:0.4rem; font-size:0.82rem; font-weight:700;">
+                                    <span style="padding:0.12rem 0.5rem; border-radius:9999px; font-size:0.68rem; background:${pillBg}; color:${pillColor};">${r.tipo}</span>
+                                    <span>${r.hora}</span>
+                                    <span style="font-size:0.71rem; font-weight:500; color:var(--text-muted);">${coordsTxt}${prec}</span>
+                                </div>
+                                <a href="${mapsUrl}" target="_blank" rel="noopener" style="font-size:0.73rem; font-weight:700; color:var(--primary); text-decoration:none;">
+                                    Abrir en Maps ↗
+                                </a>
+                            </div>
+                            <div style="display:grid; grid-template-columns: 92px 1fr; gap:0.55rem; align-items:stretch;">
+                                <a href="${r.foto_url}" target="_blank" rel="noopener" title="Clic para ver selfie en tamaño completo" style="display:block; border-radius:8px; overflow:hidden; border:1px solid var(--border-color); background:#0f172a;">
+                                    <img src="${r.foto_url}" alt="Selfie de checada" style="width:92px; height:110px; object-fit:cover; display:block;">
+                                </a>
+                                <div style="border-radius:8px; overflow:hidden; border:1px solid var(--border-color); height:110px; background:var(--bg-page);">
+                                    <iframe src="${mapsEmbed}" width="100%" height="110" style="border:0; display:block;" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                };
+
+                const tabsHtml = remotas.length > 1
+                    ? `<div style="display:flex; gap:0.4rem; margin-bottom:0.45rem;">` + remotas.map((r, idx) => `
+                        <button type="button" class="md-remota-tab" data-ridx="${idx}"
+                            style="flex:1; padding:0.35rem 0.5rem; border-radius:8px; border:1px solid ${idx === 0 ? '#7c3aed' : 'var(--border-color)'}; background:${idx === 0 ? '#7c3aed' : 'var(--bg-card)'}; color:${idx === 0 ? '#ffffff' : 'var(--text-main)'}; font-size:0.76rem; font-weight:700; cursor:pointer;">
+                            ${r.tipo} · ${r.hora}
+                        </button>
+                    `).join('') + `</div>`
+                    : '';
+
+                remotaList.innerHTML = tabsHtml + `<div id="md-remota-active-card">${renderRemotaCard(remotas[0])}</div>`;
+
+                remotaList.querySelectorAll('.md-remota-tab').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const idx = parseInt(btn.getAttribute('data-ridx'), 10);
+                        remotaList.querySelectorAll('.md-remota-tab').forEach(b => {
+                            const active = b === btn;
+                            b.style.background = active ? '#7c3aed' : 'var(--bg-card)';
+                            b.style.color = active ? '#ffffff' : 'var(--text-main)';
+                            b.style.borderColor = active ? '#7c3aed' : 'var(--border-color)';
+                        });
+                        const cardWrap = document.getElementById('md-remota-active-card');
+                        if (cardWrap && remotas[idx]) {
+                            cardWrap.innerHTML = renderRemotaCard(remotas[idx]);
+                        }
+                    });
+                });
+
+                remotaSection.style.display = 'block';
+            } else {
+                remotaList.innerHTML = '';
+                remotaSection.style.display = 'none';
+            }
+        }
 
         // Cargar justificación en la sección de solo lectura
         const justificacion = cellEl.getAttribute('data-justificacion') || '';
@@ -3122,7 +3257,10 @@
                             td.setAttribute('data-justificacion', info.justificacion);
                         }
                         const hasPendingDot = td.classList.contains('has-pending-solicitud');
-                        td.innerHTML = renderMatrixBadgeHtml(info.code || '', info.p_checada || '—', info.minutos_tarde ?? 0) + (hasPendingDot ? '<span class="pending-dot" title="Solicitud pendiente de visto bueno"></span>' : '');
+                        const hasRemoteDot = td.classList.contains('has-remote-check');
+                        td.innerHTML = renderMatrixBadgeHtml(info.code || '', info.p_checada || '—', info.minutos_tarde ?? 0)
+                            + (hasPendingDot ? '<span class="pending-dot" title="Solicitud pendiente de visto bueno"></span>' : '')
+                            + (hasRemoteDot ? '<span class="remote-dot" title="Checada remota desde móvil"></span>' : '');
                         const tr = td.closest('tr');
                         if (tr) touchedRows.add(tr);
                     }

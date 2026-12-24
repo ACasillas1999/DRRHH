@@ -287,6 +287,30 @@ class IncidenciaController extends Controller
             }
         }
 
+        // Checadas remotas (Checador Móvil) dentro del rango de la matriz
+        $remotasMatrixMap = [];
+        try {
+            $checadasRemotas = \App\Models\ChecadaMovil::whereBetween('fecha', [$matrix_start_date, $matrix_end_date])
+                ->orderBy('hora')
+                ->get(['id', 'N_Empleado', 'fecha', 'hora', 'tipo', 'latitud', 'longitud', 'precision_metros']);
+
+            foreach ($checadasRemotas as $cm) {
+                $eId = (int) $cm->N_Empleado;
+                $fStr = $cm->fecha instanceof Carbon ? $cm->fecha->toDateString() : (string) $cm->fecha;
+                $remotasMatrixMap[$eId][$fStr][] = [
+                    'id'               => $cm->id,
+                    'tipo'             => $cm->tipo,
+                    'hora'             => substr((string) $cm->hora, 0, 5),
+                    'latitud'          => $cm->latitud,
+                    'longitud'         => $cm->longitud,
+                    'precision_metros' => $cm->precision_metros,
+                    'foto_url'         => route('checadores.movil.foto', ['id' => $cm->id]),
+                ];
+            }
+        } catch (\Throwable $e) {
+            // Silencioso si la tabla aún no existe
+        }
+
         // Bandeja de solicitudes (todas las pendientes + las últimas 250 resueltas)
         $solicitudesPendientes = SolicitudIncidencia::with('personal.laboral.puesto')
             ->where('Estatus', SolicitudIncidencia::ESTATUS_PENDIENTE)
@@ -417,6 +441,7 @@ class IncidenciaController extends Controller
                     'justificacion' => $justificacion,
                     'id_incidencia' => $idIncidencia,
                     'pending_solicitud' => $pendingMatrixMap[$empId][$dateStr] ?? null,
+                    'remotas' => $remotasMatrixMap[$empId][$dateStr] ?? [],
                 ];
             }
 
@@ -974,6 +999,20 @@ class IncidenciaController extends Controller
             $eventsByEmpDate[$canon][$dStr][] = [
                 'hora' => $parsed->format('H:i:s'),
                 'ts' => $parsed->timestamp,
+            ];
+        }
+
+        // Fusionar también las checadas del Checador Móvil para que la sincronización con HikCentral
+        // nunca las pise con "Falta" y las combine si checaron entrada/salida en distinto medio.
+        $checadasMovilRango = \App\Models\ChecadaMovil::whereBetween('fecha', [$queryStart, $queryEnd])->get(['N_Empleado', 'fecha', 'hora']);
+        foreach ($checadasMovilRango as $cm) {
+            $canon = HikCentralService::canonicalCode((string) $cm->N_Empleado);
+            $dStr = $cm->fecha instanceof Carbon ? $cm->fecha->toDateString() : (string) $cm->fecha;
+            $horaStr = (string) $cm->hora;
+            $parsedCm = Carbon::parse("{$dStr} {$horaStr}", 'America/Mexico_City');
+            $eventsByEmpDate[$canon][$dStr][] = [
+                'hora' => $parsedCm->format('H:i:s'),
+                'ts' => $parsedCm->timestamp,
             ];
         }
 

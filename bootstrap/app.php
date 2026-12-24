@@ -13,6 +13,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Confía en proxies inversos (ngrok, Cloudflare Tunnel, etc.) para respetar HTTPS (X-Forwarded-Proto)
+        $middleware->trustProxies(at: '*');
         $middleware->redirectGuestsTo('/login');
         // 12-18: en cada petición web revisa que la cuenta siga activa (usuarios.Activo); si no, la saca
         $middleware->web(append: [\App\Http\Middleware\CuentaActiva::class]);
@@ -34,6 +36,11 @@ return Application::configure(basePath: dirname(__DIR__))
             // Peticiones fetch/AJAX esperan JSON, no una redirección
             if ($request->expectsJson()) {
                 return response()->json(['message' => 'Tu sesión expiró, vuelve a entrar.'], 419);
+            }
+
+            if ($request->is('checador-movil*')) {
+                return redirect()->route('checador-movil.login')
+                    ->withErrors(['acceso' => 'Tu sesión expiró, vuelve a iniciar sesión.']);
             }
 
             return redirect()->route('login')
