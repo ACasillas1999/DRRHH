@@ -968,6 +968,14 @@
                         <span class="subitem-bullet"></span>
                         <span>Consultas HikCentral</span>
                     </a>
+                    <a href="{{ route('checadores.movil.index') }}" class="menu-item menu-subitem {{ Request::is('checadores-movil') ? 'active' : '' }}" data-perm="modules.checadores">
+                        <span class="subitem-bullet"></span>
+                        <span>Checadas Móviles</span>
+                    </a>
+                    <a href="{{ route('checadores.movil.accesos') }}" class="menu-item menu-subitem {{ Request::is('checadores-movil/accesos*') ? 'active' : '' }}" data-perm="modules.checadores">
+                        <span class="subitem-bullet"></span>
+                        <span>Accesos Checador Móvil</span>
+                    </a>
                 </div>
             </div>
 

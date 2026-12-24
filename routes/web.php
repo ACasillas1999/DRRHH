@@ -25,6 +25,7 @@ use App\Http\Controllers\HoraExtraController;
 use App\Http\Controllers\PrenominaController;
 use App\Http\Controllers\IncidenciaController;
 use App\Http\Controllers\ChecadorController;
+use App\Http\Controllers\ChecadorMovilController;
 use App\Http\Controllers\ChecadorSyncController;
 use App\Http\Controllers\HistorialController;
 use App\Http\Controllers\ReclutamientoController;
@@ -49,6 +50,28 @@ Route::get('/kiosko/vacaciones/buscar', [KioskoVacacionController::class, 'busca
 Route::post('/kiosko/vacaciones', [KioskoVacacionController::class, 'store'])
     ->middleware('throttle:15,1')
     ->name('kiosko.vacaciones.store');
+
+// Checador Móvil para empleados (login independiente con N° Empleado + PIN asignado por RH, sin acceso al sistema de RH)
+Route::prefix('checador-movil')->name('checador-movil.')->group(function () {
+    Route::get('/manifest.webmanifest', [ChecadorMovilController::class, 'manifest'])->name('manifest');
+    Route::get('/sw.js', [ChecadorMovilController::class, 'serviceWorker'])->name('sw');
+    Route::get('/login', [ChecadorMovilController::class, 'showLogin'])->name('login');
+    Route::post('/login', [ChecadorMovilController::class, 'login'])
+        ->middleware('throttle:10,1')
+        ->name('login.post');
+    Route::post('/logout', [ChecadorMovilController::class, 'logout'])->name('logout');
+
+    Route::middleware(\App\Http\Middleware\ChecadorMovilAuth::class)->group(function () {
+        Route::get('/', [ChecadorMovilController::class, 'index'])->name('index');
+        Route::post('/checar', [ChecadorMovilController::class, 'checar'])
+            ->middleware('throttle:15,1')
+            ->name('checar');
+        Route::get('/foto/{id}', [ChecadorMovilController::class, 'fotoPropia'])
+            ->whereNumber('id')
+            ->name('foto');
+        Route::get('/mi-foto', [ChecadorMovilController::class, 'miFoto'])->name('mi-foto');
+    });
+});
 
 // Recibe eventos push de los checadores en modo HTTP Listening (sin auth, el dispositivo no tiene sesión)
 Route::post('/webhooks/checador', [ChecadorWebhookController::class, 'receive']);
@@ -333,6 +356,20 @@ Route::middleware('auth')->group(function () {
         Route::get('/checadores-lector', [ChecadorController::class, 'lector'])->name('checadores.lector');
         Route::get('/checadores-lector/datos', [ChecadorController::class, 'leerEventosRaw'])->name('checadores.lector.datos');
 
+        // Checadas Móviles (evidencia selfie + GPS) y Módulo de Accesos / PINs de RH
+        Route::get('/checadores-movil', [ChecadorMovilController::class, 'adminIndex'])->name('checadores.movil.index');
+        Route::get('/checadores-movil/accesos', [ChecadorMovilController::class, 'adminAccesos'])->name('checadores.movil.accesos');
+        Route::post('/checadores-movil/accesos', [ChecadorMovilController::class, 'adminCrearAcceso'])->name('checadores.movil.accesos.store');
+        Route::put('/checadores-movil/accesos/{id}/pin', [ChecadorMovilController::class, 'adminActualizarPin'])
+            ->whereNumber('id')
+            ->name('checadores.movil.accesos.pin');
+        Route::patch('/checadores-movil/accesos/{id}/toggle', [ChecadorMovilController::class, 'adminToggleAcceso'])
+            ->whereNumber('id')
+            ->name('checadores.movil.accesos.toggle');
+        Route::delete('/checadores-movil/accesos/{id}', [ChecadorMovilController::class, 'adminEliminarAcceso'])
+            ->whereNumber('id')
+            ->name('checadores.movil.accesos.destroy');
+
         // Comparador y conciliador de empleados BD Local vs HikCentral
         Route::get('/checadores-hikcentral', [ChecadorSyncController::class, 'index'])->name('checadores.hikcentral.index');
         Route::get('/checadores-hikcentral/datos', [ChecadorSyncController::class, 'datos'])->name('checadores.hikcentral.datos');
@@ -367,6 +404,11 @@ Route::middleware('auth')->group(function () {
         Route::put('/roles/{role}/permisos', [RolController::class, 'permisos'])->name('roles.permisos');
         Route::post('/roles/{role}/duplicar', [RolController::class, 'duplicate'])->name('roles.duplicate');
     });
+
+    // Foto de evidencia móvil (accesible para roles con Checadores o Incidencias)
+    Route::get('/checadores-movil/{id}/foto', [ChecadorMovilController::class, 'adminFoto'])
+        ->whereNumber('id')
+        ->name('checadores.movil.foto');
 
     // Acceso en Red Local (.bat para configurar archivo hosts en equipos cliente)
     Route::get('/configuracion/acceso-red', [AccesoRedController::class, 'index'])->name('configuracion.acceso-red');
