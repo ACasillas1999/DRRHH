@@ -601,8 +601,10 @@
                                         </div>
                                     @else
                                         @if($puedeAprobarRh)
+                                            {{-- 12-28: sin solicitud firmada el Aprobar sale gris + leyenda roja y pide confirmación --}}
+                                            @php $rhSinFormato = empty($vac->Archivo_Solicitud); @endphp
                                             <div class="vac-actions-wrap">
-                                                <button type="button" class="vac-act-btn vac-act-approve" onclick="approveVacacion({{ $vac->ID }}, this)" title="Aprobar vacaciones (RH / Admin)">
+                                                <button type="button" class="vac-act-btn vac-act-approve {{ $rhSinFormato ? 'vac-act-approve-sinformato' : '' }}" onclick="approveVacacion({{ $vac->ID }}, this, {{ $rhSinFormato ? 'false' : 'true' }})" title="{{ $rhSinFormato ? 'No se ha subido la solicitud firmada' : 'Aprobar vacaciones (RH / Admin)' }}">
                                                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8.5 6.5 12 13 4.5"/></svg>
                                                     <span>Aprobar</span>
                                                 </button>
@@ -610,6 +612,9 @@
                                                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="4" y1="4" x2="12" y2="12"/><line x1="12" y1="4" x2="4" y2="12"/></svg>
                                                 </button>
                                             </div>
+                                            @if($rhSinFormato)
+                                                <div class="vac-sinformato-nota">{{ $jefeDirectoId !== null ? 'El jefe no subió formato' : 'Sin formato firmado' }}</div>
+                                            @endif
                                         @else
                                             <span class="vac-wait-chip">En espera de RH</span>
                                         @endif
@@ -1605,6 +1610,10 @@
         box-shadow: 0 1px 2px rgba(16, 185, 129, 0.25);
     }
     .vac-act-approve:hover { background-color: #059669; transform: translateY(-1px); }
+    /* 12-28: Aprobar sin solicitud firmada = gris + leyenda roja */
+    .vac-act-approve.vac-act-approve-sinformato { background-color: #94a3b8; box-shadow: none; }
+    .vac-act-approve.vac-act-approve-sinformato:hover { background-color: #64748b; }
+    .vac-sinformato-nota { font-size: 0.68rem; font-weight: 600; color: #dc2626; margin-top: 0.25rem; }
 
     .vac-act-icon {
         width: 28px;
@@ -2802,7 +2811,22 @@
     }
 
     // --- PASO 2: APROBAR / RECHAZAR (RH / ADMIN) ---
-    async function approveVacacion(id, btnEl) {
+    async function approveVacacion(id, btnEl, tieneFormato = true) {
+        // 12-28: igual que el VoBo del jefe: sin solicitud firmada se avisa primero
+        if (!tieneFormato) {
+            const avisoRes = await Swal.fire({
+                icon: 'warning',
+                title: 'Sin formato firmado',
+                text: 'Aprobará las vacaciones sin el formato firmado. ¿Desea continuar?',
+                showCancelButton: true,
+                confirmButtonText: 'Sí, continuar',
+                cancelButtonText: 'Cancelar',
+                confirmButtonColor: '#64748b',
+                cancelButtonColor: '#16a34a'
+            });
+            if (!avisoRes.isConfirmed) return;
+        }
+
         const confirmRes = await Swal.fire({
             icon: 'question',
             title: '¿Aprobar vacaciones?',
@@ -2828,7 +2852,7 @@
                     'Accept': 'application/json',
                     'X-CSRF-TOKEN': '{{ csrf_token() }}'
                 },
-                body: JSON.stringify({})
+                body: JSON.stringify({ sin_formato: !tieneFormato })
             });
 
             const payload = await resp.json().catch(() => ({}));

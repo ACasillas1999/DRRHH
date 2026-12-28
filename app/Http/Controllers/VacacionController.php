@@ -555,6 +555,15 @@ class VacacionController extends Controller
             ], 422);
         }
 
+        // 12-28: sin solicitud firmada se permite, pero RH debe confirmarlo (la pantalla manda sin_formato)
+        $sinFormato = empty($vacacion->Archivo_Solicitud);
+        if ($sinFormato && !$request->boolean('sin_formato')) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'No se ha subido la solicitud firmada. Confirma que deseas aprobar sin el formato.',
+            ], 422);
+        }
+
         // Verificar que no exista otra solicitud APROBADA traslapada
         $traslape = Vacacion::where('N_Empleado', $vacacion->N_Empleado)
             ->where('ID', '!=', $vacacion->ID)
@@ -573,7 +582,7 @@ class VacacionController extends Controller
         $ahoraMx = now('America/Mexico_City');
         $nuevoSaldo = 0;
 
-        DB::transaction(function () use ($vacacion, $user, $ahoraMx, &$nuevoSaldo) {
+        DB::transaction(function () use ($vacacion, $user, $ahoraMx, $sinFormato, &$nuevoSaldo) {
             $laboral = LaboralEmpleado::where('N_Empleado', $vacacion->N_Empleado)
                 ->lockForUpdate()
                 ->first();
@@ -608,7 +617,7 @@ class VacacionController extends Controller
             HistorialCambio::create([
                 'Usuario_ID' => $user?->ID,
                 'N_Empleado' => $vacacion->N_Empleado,
-                'Cambio'     => "Vacaciones aprobadas ({$fi} al {$ff}, {$vacacion->Tomadas} día(s)). Saldo restante: {$nuevoSaldo}.",
+                'Cambio'     => "Vacaciones aprobadas ({$fi} al {$ff}, {$vacacion->Tomadas} día(s))" . ($sinFormato ? ' SIN formato firmado' : '') . ". Saldo restante: {$nuevoSaldo}.",
                 'Fecha_Hora' => $ahoraMx,
             ]);
         });
