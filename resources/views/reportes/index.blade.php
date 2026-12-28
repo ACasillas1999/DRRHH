@@ -23,7 +23,9 @@
     .rep-tab { padding: 0.7rem 1rem; font-weight: 600; font-size: 0.875rem; color: var(--text-muted); cursor: pointer; border: none; background: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
     .rep-tab:hover { color: var(--text-main); }
     .rep-tab.on { color: var(--primary); border-bottom-color: var(--primary); }
-    .rep-tabs-bar .acciones { margin-left: auto; padding-bottom: 0.5rem; }
+    .rep-tabs-bar .acciones { margin-left: auto; padding-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem; }
+    .btn-icon-cake { padding: 0.55rem 0.7rem; color: var(--text-main); }
+    .btn-icon-cake:hover { border-color: var(--primary); color: var(--primary); }
     .rep-panel { display: none; }
     .rep-panel.on { display: block; }
 
@@ -108,6 +110,19 @@
             <button type="button" class="rep-tab" data-tab="exportar">Exportar a Excel</button>
         </div>
         <div class="acciones">
+            <a href="{{ route('reportes.cumpleanos') }}" class="btn btn-icon-cake" title="Reporte de cumpleaños" aria-label="Reporte de cumpleaños">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"></path>
+                    <path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"></path>
+                    <path d="M2 21h20"></path>
+                    <path d="M7 8v3"></path>
+                    <path d="M12 8v3"></path>
+                    <path d="M17 8v3"></path>
+                    <path d="M7 4h.01"></path>
+                    <path d="M12 4h.01"></path>
+                    <path d="M17 4h.01"></path>
+                </svg>
+            </a>
             <a href="{{ route('estimados.index') }}" class="btn">Actualizar estimados</a>
         </div>
     </div>

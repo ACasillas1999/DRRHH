@@ -309,4 +309,125 @@ class ReporteController extends Controller
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
     }
+
+    /**
+     * Reporte de cumpleaños de empleados ACTIVOS agrupados/filtrables por mes.
+     */
+    public function cumpleanos(Request $request): View
+    {
+        $ahoraMx = now('America/Mexico_City');
+        $mesActual = $ahoraMx->month;
+        $diaActual = $ahoraMx->day;
+        $mesSeleccionado = $request->query('mes');
+        if ($mesSeleccionado !== null && $mesSeleccionado !== 'todos') {
+            $mesNum = (int) $mesSeleccionado;
+            $mesSeleccionado = ($mesNum >= 1 && $mesNum <= 12) ? (string) $mesNum : (string) $mesActual;
+        } elseif ($mesSeleccionado === null) {
+            $mesSeleccionado = (string) $mesActual;
+        }
+
+        $empleados = $this->consultarCumpleanosActivos();
+
+        $ubicaciones = $empleados
+            ->pluck('Fisica')
+            ->filter(fn ($v) => trim((string) $v) !== '')
+            ->unique()
+            ->sort()
+            ->values();
+
+        return view('reportes.cumpleanos', compact(
+            'empleados',
+            'ubicaciones',
+            'mesActual',
+            'diaActual',
+            'mesSeleccionado'
+        ));
+    }
+
+    /**
+     * Exporta a Excel el reporte de cumpleaños de empleados ACTIVOS (filtrado por mes/ubicación opcional).
+     */
+    public function exportarCumpleanosExcel(Request $request): StreamedResponse
+    {
+        $mes = $request->query('mes');
+        $ubicacion = trim((string) $request->query('ubicacion', ''));
+
+        $mesesNombre = [
+            1 => 'Enero', 2 => 'Febrero', 3 => 'Marzo', 4 => 'Abril',
+            5 => 'Mayo', 6 => 'Junio', 7 => 'Julio', 8 => 'Agosto',
+            9 => 'Septiembre', 10 => 'Octubre', 11 => 'Noviembre', 12 => 'Diciembre',
+        ];
+
+        $filas = $this->consultarCumpleanosActivos(
+            ($mes !== null && $mes !== '' && $mes !== 'todos' && (int) $mes >= 1 && (int) $mes <= 12) ? (int) $mes : null,
+            $ubicacion !== '' ? $ubicacion : null
+        );
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Cumpleaños');
+
+        $encabezados = ['N° Empleado', 'Nombre Completo', 'Fecha de Nacimiento', 'Puesto', 'Ubicación Física'];
+        foreach ($encabezados as $i => $titulo) {
+            $celda = Coordinate::stringFromColumnIndex($i + 1) . '1';
+            $sheet->setCellValue($celda, $titulo);
+            $sheet->getStyle($celda)->getFont()->setBold(true);
+        }
+
+        foreach ($filas as $idx => $emp) {
+            $r = $idx + 2;
+            $fechaFmt = $emp->Fecha_Nacimiento ? date('d/m/Y', strtotime($emp->Fecha_Nacimiento)) : '';
+            $sheet->setCellValue("A{$r}", $emp->N_Empleado);
+            $sheet->setCellValue("B{$r}", $emp->Nombre_Completo);
+            $sheet->setCellValue("C{$r}", $fechaFmt);
+            $sheet->setCellValue("D{$r}", $emp->Nombre_Puesto);
+            $sheet->setCellValue("E{$r}", $emp->Fisica);
+        }
+
+        foreach (range('A', 'E') as $col) {
+            $sheet->getColumnDimension($col)->setAutoSize(true);
+        }
+
+        $sufijo = ($mes && isset($mesesNombre[(int) $mes])) ? '_' . $mesesNombre[(int) $mes] : '_Todos';
+        $writer = new Xlsx($spreadsheet);
+
+        return response()->streamDownload(function () use ($writer) {
+            $writer->save('php://output');
+        }, "Cumpleanos_Activos{$sufijo}.xlsx", [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    private function consultarCumpleanosActivos(?int $mes = null, ?string $ubicacion = null)
+    {
+        $query = DB::table('personales as p')
+            ->join('laborales_empleado as le', 'p.N_Empleado', '=', 'le.N_Empleado')
+            ->leftJoin('puestos as pu', 'le.ID_Puesto', '=', 'pu.ID')
+            ->where('le.Estatus', 'ACTIVO')
+            ->whereNotNull('p.Fecha_Nacimiento')
+            ->where('p.Fecha_Nacimiento', '>', '1900-01-01');
+
+        if ($mes !== null) {
+            $query->whereMonth('p.Fecha_Nacimiento', $mes);
+        }
+
+        if ($ubicacion !== null) {
+            $query->where('le.Fisica', $ubicacion);
+        }
+
+        return $query
+            ->select([
+                'p.N_Empleado',
+                'p.Nombre_Completo',
+                'p.Fecha_Nacimiento',
+                DB::raw("COALESCE(pu.Nombre_Puesto, '') as Nombre_Puesto"),
+                DB::raw("COALESCE(le.Fisica, '') as Fisica"),
+                DB::raw('MONTH(p.Fecha_Nacimiento) as mes'),
+                DB::raw('DAY(p.Fecha_Nacimiento) as dia'),
+            ])
+            ->orderByRaw('MONTH(p.Fecha_Nacimiento) ASC')
+            ->orderByRaw('DAY(p.Fecha_Nacimiento) ASC')
+            ->orderBy('p.Nombre_Completo')
+            ->get();
+    }
 }

@@ -16,6 +16,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // Confía en proxies inversos (ngrok, Cloudflare Tunnel, etc.) para respetar HTTPS (X-Forwarded-Proto)
         $middleware->trustProxies(at: '*');
         $middleware->redirectGuestsTo('/login');
+        // Si entra por el subdominio público de Cloudflare Tunnel, solo permite /checador-movil*
+        $middleware->web(prepend: [\App\Http\Middleware\SoloChecadorMovilPublico::class]);
         // 12-18: en cada petición web revisa que la cuenta siga activa (usuarios.Activo); si no, la saca
         $middleware->web(append: [\App\Http\Middleware\CuentaActiva::class]);
         $middleware->validateCsrfTokens(except: [
