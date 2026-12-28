@@ -582,7 +582,8 @@
                                     @if($faltaVoBoJefe)
                                         <div class="vac-actions-wrap">
                                             @if($soySuJefe)
-                                                <button type="button" class="vac-act-btn vac-act-vobo" onclick="voboJefeVacacion({{ $vac->ID }}, this)" title="Otorgar visto bueno de Jefe Directo">
+                                                {{-- 12-28: en gris si aún no hay solicitud firmada; pide confirmación antes de continuar --}}
+                                                <button type="button" class="vac-act-btn vac-act-vobo {{ $vac->Archivo_Solicitud ? '' : 'vac-act-vobo-sinformato' }}" onclick="voboJefeVacacion({{ $vac->ID }}, this, {{ $vac->Archivo_Solicitud ? 'true' : 'false' }})" title="{{ $vac->Archivo_Solicitud ? 'Otorgar visto bueno de Jefe Directo' : 'Aún no se sube la solicitud firmada' }}">
                                                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8.5 6.5 12 13 4.5"/></svg>
                                                     <span>VoBo Jefe</span>
                                                 </button>
@@ -1594,6 +1595,9 @@
         box-shadow: 0 1px 2px rgba(37, 99, 235, 0.25);
     }
     .vac-act-vobo:hover { background-color: #1d4ed8; transform: translateY(-1px); }
+    /* 12-28: VoBo sin solicitud firmada = gris (se puede dar, pero con confirmación) */
+    .vac-act-vobo.vac-act-vobo-sinformato { background-color: #94a3b8; box-shadow: none; }
+    .vac-act-vobo.vac-act-vobo-sinformato:hover { background-color: #64748b; }
 
     .vac-act-approve {
         background-color: #10b981;
@@ -2726,7 +2730,22 @@
         }
     }
 
-    async function voboJefeVacacion(id, btnEl) {
+    async function voboJefeVacacion(id, btnEl, tieneFormato = true) {
+        // 12-28: sin solicitud firmada se avisa primero; si continúa, se manda sin_formato al servidor
+        if (!tieneFormato) {
+            const avisoRes = await Swal.fire({
+                icon: 'warning',
+                title: 'Sin formato firmado',
+                text: 'Aprobará las vacaciones sin el formato firmado. ¿Desea continuar?',
+                showCancelButton: true,
+                confirmButtonText: 'Sí, continuar',
+                cancelButtonText: 'Cancelar',
+                confirmButtonColor: '#64748b',
+                cancelButtonColor: '#2563eb'
+            });
+            if (!avisoRes.isConfirmed) return;
+        }
+
         const confirmRes = await Swal.fire({
             icon: 'question',
             title: '¿Dar visto bueno de Jefe Directo?',
@@ -2752,7 +2771,7 @@
                     'Accept': 'application/json',
                     'X-CSRF-TOKEN': '{{ csrf_token() }}'
                 },
-                body: JSON.stringify({})
+                body: JSON.stringify({ sin_formato: !tieneFormato })
             });
 
             const payload = await resp.json().catch(() => ({}));

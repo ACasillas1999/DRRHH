@@ -356,11 +356,12 @@ class VacacionController extends Controller
             ], 403);
         }
 
-        // 12-28: la solicitud firmada es obligatoria antes del VoBo del jefe
-        if (empty($vacacion->Archivo_Solicitud)) {
+        // 12-28: sin solicitud firmada se permite, pero el jefe debe confirmarlo (la pantalla manda sin_formato)
+        $sinFormato = empty($vacacion->Archivo_Solicitud);
+        if ($sinFormato && !$request->boolean('sin_formato')) {
             return response()->json([
                 'success' => false,
-                'error'   => 'Primero sube la solicitud de vacaciones firmada (columna "Solicitud") antes de dar el VoBo.',
+                'error'   => 'No se ha subido la solicitud firmada. Confirma que deseas continuar sin el formato.',
             ], 422);
         }
 
@@ -379,7 +380,7 @@ class VacacionController extends Controller
         HistorialCambio::create([
             'Usuario_ID' => $user->ID,
             'N_Empleado' => $vacacion->N_Empleado,
-            'Cambio'     => "VoBo de Jefe Directo otorgado para vacaciones ({$fi} al {$ff}, {$vacacion->Tomadas} día(s)). Pendiente de aprobación final de RH.",
+            'Cambio'     => "VoBo de Jefe Directo otorgado para vacaciones ({$fi} al {$ff}, {$vacacion->Tomadas} día(s))" . ($sinFormato ? ' SIN formato firmado' : '') . '. Pendiente de aprobación final de RH.',
             'Fecha_Hora' => $ahoraMx,
         ]);
 
