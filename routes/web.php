@@ -186,6 +186,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:modules.reportes')->group(function () {
         Route::get('/reportes', [ReporteController::class, 'index'])->name('reportes.index');
         Route::get('/reportes/ingresos-renuncias', [ReporteController::class, 'ingresosRenuncias'])->name('reportes.ingresosRenuncias');
+        Route::get('/reportes/cumpleanos', [ReporteController::class, 'cumpleanos'])->name('reportes.cumpleanos');
+        Route::get('/reportes/cumpleanos/excel', [ReporteController::class, 'exportarCumpleanosExcel'])->name('reportes.cumpleanos.excel');
         Route::match(['get', 'post'], '/reportes/exportar', [ReporteController::class, 'exportar'])->name('reportes.exportar');
         Route::post('/reportes/exportar/excel', [ReporteController::class, 'exportarExcel'])->name('reportes.exportarExcel');
         Route::resource('estimados', EstimadoController::class)->only(['index', 'store', 'update', 'destroy']);
