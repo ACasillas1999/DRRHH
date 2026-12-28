@@ -9,6 +9,7 @@ use App\Models\NotificacionUsuario;
 use App\Models\Personal;
 use App\Models\Usuario;
 use App\Models\Vacacion;
+use App\Services\FormatoSolicitudVacacionService;
 use App\Services\WhatsAppService;
 use App\Support\AsistenciaHelper;
 use Carbon\Carbon;
@@ -446,6 +447,45 @@ class VacacionController extends Controller
         abort_unless(file_exists($ruta), 404, 'No se encontró el formato de solicitud de vacaciones.');
 
         return response()->download($ruta, 'Formato_Solicitud_Vacaciones.xlsx');
+    }
+
+    /**
+     * 12-28: formato de solicitud llenado con los datos de ESTA solicitud (mismo llenado que el kiosko).
+     * Saldo antes = saldo guardado en la solicitud + sus días (Saldo es el proyectado después de tomarlas).
+     */
+    public function descargarSolicitudLlenada(int $id, FormatoSolicitudVacacionService $formato): BinaryFileResponse|JsonResponse
+    {
+        $vacacion = Vacacion::with('personal.laboral.razonSocial')->find($id);
+        abort_unless($vacacion && $vacacion->personal?->laboral, 404, 'Solicitud no encontrada.');
+
+        if ($bloqueo = $this->bloqueoTipoPago($vacacion->N_Empleado)) {
+            return $bloqueo;
+        }
+        // Solo quien ve a ese empleado (jefe de su gente; RH/Admin ven a todos)
+        $permitidos = auth()->user()?->empleadosACargoIds();
+        abort_if($permitidos !== null && !in_array((int) $vacacion->N_Empleado, $permitidos, true), 403, 'No tienes acceso a este empleado.');
+
+        $laboral = $vacacion->personal->laboral;
+        $tomadas = (int) $vacacion->Tomadas;
+        $diasLab = AsistenciaHelper::diasLaboralesDe((int) $vacacion->N_Empleado, AsistenciaHelper::cargarMapaDiasLaborales());
+        $fechaSolicitud = $vacacion->Fecha_Solicitud
+            ? Carbon::parse($vacacion->Fecha_Solicitud)
+            : now('America/Mexico_City');
+
+        $ruta = $formato->generar($formato->datosEmpleado(
+            $laboral,
+            Carbon::parse($vacacion->Fecha_Inicial),
+            Carbon::parse($vacacion->Fecha_Final),
+            $tomadas,
+            (int) $vacacion->Saldo + $tomadas,
+            $diasLab,
+            $fechaSolicitud,
+            (int) $vacacion->ID
+        ));
+
+        $nombreDescarga = 'Solicitud_Vacaciones_' . $vacacion->N_Empleado . '_' . Carbon::parse($vacacion->Fecha_Inicial)->format('Ymd') . '.xlsx';
+
+        return response()->download($ruta, $nombreDescarga)->deleteFileAfterSend(true);
     }
 
     /**

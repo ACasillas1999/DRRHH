@@ -221,6 +221,8 @@ Route::middleware('auth')->group(function () {
             ->whereNumber('id')->name('vacaciones.solicitud.subir');
         Route::get('/vacaciones/{id}/solicitud-firmada', [VacacionController::class, 'verSolicitud'])
             ->whereNumber('id')->name('vacaciones.solicitud.ver');
+        Route::get('/vacaciones/{id}/solicitud-llenada', [VacacionController::class, 'descargarSolicitudLlenada'])
+            ->whereNumber('id')->name('vacaciones.solicitud.llenada');
     });
 
     Route::middleware('can:actions.vacaciones_solicitar')->group(function () {

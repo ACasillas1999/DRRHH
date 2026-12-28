@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\FechaLaboral;
 use App\Models\HistorialCambio;
 use App\Models\LaboralEmpleado;
 use App\Models\Personal;
@@ -293,32 +292,7 @@ class KioskoVacacionController extends Controller
         $disponibles = (int) ($laboral->Dias_Vacaciones_Disponibles ?? 0);
         $hoy = now('America/Mexico_City')->startOfDay();
 
-        // Fecha de ingreso (se ignoran las de relleno del legacy)
-        $ingresoRaw = FechaLaboral::where('N_Empleado', $nEmpleado)->value('Fecha_Ingreso');
-        $ingreso = $this->fechaValida($ingresoRaw);
-
-        // Regreso = siguiente día laboral después de la fecha final, según su jornada
-        $regreso = $fin->copy()->addDay();
-        for ($i = 0; $i < 7 && !in_array((int) $regreso->dayOfWeekIso, $diasLab, true); $i++) {
-            $regreso->addDay();
-        }
-
-        $nombre = (string) $laboral->personal->Nombre_Completo;
-        $ruta = $formato->generar([
-            // nombre completo de la razón social (algunos traen doble espacio en BD)
-            'empresa'          => preg_replace('/\s+/', ' ', trim((string) ($laboral->razonSocial?->Razon_Social_IMSS ?: $laboral->Nomeclatura))),
-            'fecha_solicitud'  => $hoy,
-            'nombre'           => $nombre,
-            'fecha_ingreso'    => $ingreso,
-            'disfrutados'      => $ingreso ? $this->diasDisfrutadosPeriodo($nEmpleado, $ingreso, $hoy) : null,
-            'saldo'            => $disponibles,
-            'dias_solicitados' => $tomadas,
-            'fecha_inicial'    => $inicio,
-            'fecha_final'      => $fin,
-            'fecha_regreso'    => $regreso,
-            'firma_nombre'     => $nombre,
-            'saldo_despues'    => $disponibles - $tomadas,
-        ]);
+        $ruta = $formato->generar($formato->datosEmpleado($laboral, $inicio, $fin, $tomadas, $disponibles, $diasLab, $hoy));
 
         $nombreDescarga = 'Solicitud_Vacaciones_' . $nEmpleado . '_' . $inicio->format('Ymd') . '.xlsx';
 
@@ -364,36 +338,5 @@ class KioskoVacacionController extends Controller
         }
 
         return $tomadas;
-    }
-
-    /**
-     * 12-28: días de vacaciones APROBADAS desde su último aniversario de ingreso (periodo vigente).
-     * No se usa "iniciales - disponibles" porque hay empleados con días acumulados de años anteriores.
-     */
-    private function diasDisfrutadosPeriodo(int $nEmpleado, Carbon $ingreso, Carbon $hoy): int
-    {
-        $aniversario = $ingreso->copy()->year($hoy->year);
-        if ($aniversario->gt($hoy)) {
-            $aniversario->subYear();
-        }
-
-        return (int) Vacacion::where('N_Empleado', $nEmpleado)
-            ->where('Estatus', Vacacion::ESTATUS_APROBADO)
-            ->where('Fecha_Inicial', '>=', $aniversario->toDateString())
-            ->sum('Tomadas');
-    }
-
-    /** Fecha real o null si viene vacía / de relleno (0000-00-00, 1900-01-01) */
-    private function fechaValida($valor): ?Carbon
-    {
-        if (empty($valor)) {
-            return null;
-        }
-        $iso = substr((string) $valor, 0, 10);
-        if ($iso < '1950-01-01') {
-            return null;
-        }
-
-        return Carbon::parse($iso)->startOfDay();
     }
 }

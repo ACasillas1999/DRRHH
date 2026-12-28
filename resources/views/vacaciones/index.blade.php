@@ -556,9 +556,13 @@
                             @endphp
                             <td style="white-space: nowrap;">
                                 <div class="vac-sol-wrap">
-                                    <a href="{{ route('vacaciones.formato') }}" class="vac-sol-link" title="Descargar formato de solicitud en blanco">
+                                    <a href="{{ route('vacaciones.solicitud.llenada', $vac->ID) }}" class="vac-sol-link" title="Descargar la solicitud llenada con los datos del empleado y estas fechas">
                                         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8"/><polyline points="4.5 6.5 8 10 11.5 6.5"/><line x1="3" y1="13.5" x2="13" y2="13.5"/></svg>
-                                        <span>Descargar solicitud</span>
+                                        <span>Descargar llenada</span>
+                                    </a>
+                                    <a href="{{ route('vacaciones.formato') }}" class="vac-sol-link vac-sol-blank" title="Descargar formato de solicitud en blanco">
+                                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8"/><polyline points="4.5 6.5 8 10 11.5 6.5"/><line x1="3" y1="13.5" x2="13" y2="13.5"/></svg>
+                                        <span>Formato en blanco</span>
                                     </a>
                                     @if($vac->Archivo_Solicitud)
                                         <a href="{{ route('vacaciones.solicitud.ver', $vac->ID) }}" target="_blank" rel="noopener" class="vac-sol-link vac-sol-ok" title="Ver solicitud firmada">
@@ -1591,6 +1595,7 @@
     .vac-sol-link svg { width: 14px; height: 14px; flex-shrink: 0; }
     .vac-sol-link:hover span { text-decoration: underline; }
     .vac-sol-ok { color: #16a34a; }
+    .vac-sol-blank { color: var(--text-muted); font-weight: 500; }
     .vac-sol-upload.is-loading { opacity: 0.6; pointer-events: none; }
     .vac-sol-missing { font-size: 0.72rem; color: var(--text-muted); font-style: italic; }
 

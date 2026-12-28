@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\FechaLaboral;
+use App\Models\LaboralEmpleado;
+use App\Models\Vacacion;
 use Carbon\Carbon;
 use RuntimeException;
 use ZipArchive;
@@ -30,6 +33,85 @@ class FormatoSolicitudVacacionService
         'firma_nombre'     => 'B42',
         'saldo_despues'    => 'E45',
     ];
+
+    /**
+     * Arma los datos del formato para un empleado y un periodo (lo usan el kiosko y la bandeja).
+     *
+     * @param  int  $saldoAntes  días disponibles ANTES de este periodo
+     * @param  array<int>  $diasLab  días de la semana de su jornada (1 = lunes ... 7 = domingo)
+     * @param  int|null  $excluirVacacionId  la propia solicitud, para no contarla como "disfrutada"
+     */
+    public function datosEmpleado(
+        LaboralEmpleado $laboral,
+        Carbon $inicio,
+        Carbon $fin,
+        int $tomadas,
+        int $saldoAntes,
+        array $diasLab,
+        Carbon $fechaSolicitud,
+        ?int $excluirVacacionId = null
+    ): array {
+        $nEmpleado = (int) $laboral->N_Empleado;
+        $nombre = (string) ($laboral->personal?->Nombre_Completo ?? '');
+
+        // Fecha de ingreso (se ignoran las de relleno del legacy)
+        $ingreso = $this->fechaValida(FechaLaboral::where('N_Empleado', $nEmpleado)->value('Fecha_Ingreso'));
+
+        // Regreso = siguiente día laboral después de la fecha final, según su jornada
+        $regreso = $fin->copy()->addDay();
+        for ($i = 0; $i < 7 && !in_array((int) $regreso->dayOfWeekIso, $diasLab, true); $i++) {
+            $regreso->addDay();
+        }
+
+        return [
+            // nombre completo de la razón social (algunos traen doble espacio en BD)
+            'empresa'          => preg_replace('/\s+/', ' ', trim((string) ($laboral->razonSocial?->Razon_Social_IMSS ?: $laboral->Nomeclatura))),
+            'fecha_solicitud'  => $fechaSolicitud->copy()->startOfDay(),
+            'nombre'           => $nombre,
+            'fecha_ingreso'    => $ingreso,
+            'disfrutados'      => $ingreso ? $this->diasDisfrutadosPeriodo($nEmpleado, $ingreso, $fechaSolicitud, $excluirVacacionId) : null,
+            'saldo'            => $saldoAntes,
+            'dias_solicitados' => $tomadas,
+            'fecha_inicial'    => $inicio->copy()->startOfDay(),
+            'fecha_final'      => $fin->copy()->startOfDay(),
+            'fecha_regreso'    => $regreso->startOfDay(),
+            'firma_nombre'     => $nombre,
+            'saldo_despues'    => $saldoAntes - $tomadas,
+        ];
+    }
+
+    /**
+     * Días de vacaciones APROBADAS desde su último aniversario de ingreso (periodo vigente).
+     * No se usa "iniciales - disponibles" porque hay empleados con días acumulados de años anteriores.
+     */
+    private function diasDisfrutadosPeriodo(int $nEmpleado, Carbon $ingreso, Carbon $referencia, ?int $excluirVacacionId): int
+    {
+        $ref = $referencia->copy()->startOfDay();
+        $aniversario = $ingreso->copy()->year($ref->year);
+        if ($aniversario->gt($ref)) {
+            $aniversario->subYear();
+        }
+
+        return (int) Vacacion::where('N_Empleado', $nEmpleado)
+            ->where('Estatus', Vacacion::ESTATUS_APROBADO)
+            ->where('Fecha_Inicial', '>=', $aniversario->toDateString())
+            ->when($excluirVacacionId, fn ($q) => $q->where('ID', '!=', $excluirVacacionId))
+            ->sum('Tomadas');
+    }
+
+    /** Fecha real o null si viene vacía / de relleno (0000-00-00, 1900-01-01) */
+    private function fechaValida($valor): ?Carbon
+    {
+        if (empty($valor)) {
+            return null;
+        }
+        $iso = substr((string) $valor, 0, 10);
+        if ($iso < '1950-01-01') {
+            return null;
+        }
+
+        return Carbon::parse($iso)->startOfDay();
+    }
 
     public static function rutaPlantilla(): string
     {
