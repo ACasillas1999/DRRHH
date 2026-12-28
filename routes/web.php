@@ -50,6 +50,13 @@ Route::get('/kiosko/vacaciones/buscar', [KioskoVacacionController::class, 'busca
 Route::post('/kiosko/vacaciones', [KioskoVacacionController::class, 'store'])
     ->middleware('throttle:15,1')
     ->name('kiosko.vacaciones.store');
+// 12-28: formato de solicitud en blanco y llenado con los datos del empleado (este pide verificación de identidad)
+Route::get('/kiosko/vacaciones/formato', [KioskoVacacionController::class, 'formatoBlanco'])
+    ->middleware('throttle:30,1')
+    ->name('kiosko.vacaciones.formato');
+Route::post('/kiosko/vacaciones/formato-llenado', [KioskoVacacionController::class, 'formatoLlenado'])
+    ->middleware('throttle:15,1')
+    ->name('kiosko.vacaciones.formatoLlenado');
 
 // Checador Móvil para empleados (login independiente con N° Empleado + PIN asignado por RH, sin acceso al sistema de RH)
 Route::prefix('checador-movil')->name('checador-movil.')->group(function () {

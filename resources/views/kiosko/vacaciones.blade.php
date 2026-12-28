@@ -518,6 +518,37 @@
             border-color: var(--primary);
         }
 
+        /* 12-28: formato de solicitud y solicitud firmada */
+        .formato-box {
+            border: 1.5px dashed var(--border-color);
+            border-radius: 12px;
+            padding: 0.85rem 0.95rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+        }
+        .formato-acciones { display: flex; gap: 0.55rem; flex-wrap: wrap; }
+        .btn-formato {
+            display: inline-flex; align-items: center; gap: 0.45rem;
+            padding: 0.55rem 0.9rem; border-radius: 10px;
+            border: 1.5px solid var(--border-color); background: transparent;
+            color: var(--text-main); font: inherit; font-size: 0.85rem; font-weight: 700;
+            text-decoration: none; cursor: pointer;
+        }
+        .btn-formato:hover { border-color: var(--primary); }
+        .btn-formato-main { border-color: var(--primary); color: var(--primary); }
+        .btn-formato:disabled { opacity: 0.6; cursor: wait; }
+        .formato-hint { font-size: 0.78rem; color: var(--text-muted); }
+        .formato-upload {
+            display: flex !important; align-items: center; gap: 0.5rem;
+            padding: 0.7rem 0.9rem; border-radius: 10px;
+            background-color: var(--bg-page); border: 1.5px solid var(--border-color);
+            font-size: 0.85rem !important; font-weight: 700 !important; text-transform: none !important;
+            letter-spacing: 0 !important; color: var(--text-main) !important; margin: 0 !important; cursor: pointer;
+        }
+        .formato-upload:hover { border-color: var(--primary); }
+        .formato-upload.has-file { border-color: var(--ok); color: var(--ok) !important; }
+
         .days-summary-bar {
             display: flex;
             align-items: center;
@@ -760,6 +791,30 @@
                     <textarea id="kioskConcepto" rows="2" maxlength="500" placeholder="Ej. Vacaciones familiares, descanso programado..."></textarea>
                 </div>
 
+                {{-- 12-28: formato de solicitud (en blanco o llenado) + solicitud firmada opcional --}}
+                <div class="campo">
+                    <label>Solicitud de vacaciones (formato)</label>
+                    <div class="formato-box">
+                        <div class="formato-acciones">
+                            <button type="button" class="btn-formato btn-formato-main" id="btnFormatoLlenado" onclick="descargarFormatoLlenado()">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><line x1="4" y1="20" x2="20" y2="20"/></svg>
+                                <span>Descargar solicitud llenada</span>
+                            </button>
+                            <a href="{{ route('kiosko.vacaciones.formato') }}" class="btn-formato">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><line x1="4" y1="20" x2="20" y2="20"/></svg>
+                                <span>Descargar formato en blanco</span>
+                            </a>
+                        </div>
+                        <div class="formato-hint">La solicitud llenada trae tus datos y las fechas de arriba. Imprímela, fírmala y súbela aquí.</div>
+
+                        <label class="formato-upload" for="kioskArchivo">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><polyline points="7 8 12 3 17 8"/><line x1="4" y1="20" x2="20" y2="20"/></svg>
+                            <span id="kioskArchivoNombre">Subir solicitud firmada (opcional) · PDF, foto o Excel</span>
+                        </label>
+                        <input type="file" id="kioskArchivo" hidden accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls" onchange="onKioskArchivo(this)">
+                    </div>
+                </div>
+
                 <button type="button" id="btnEnviarKiosk" class="btn-submit-kiosk" onclick="submitKioskVacacion()">
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
                     Enviar Solicitud de Vacaciones
@@ -909,6 +964,7 @@
 
         function resetKiosk() {
             selectedEmp = null;
+            limpiarKioskArchivo();
             document.getElementById('stepFormCard').classList.add('hidden');
             document.getElementById('stepSearchCard').classList.remove('hidden');
             setHeroStep(1);
@@ -979,6 +1035,80 @@
             return dias;
         }
 
+        // 12-28: solicitud firmada opcional
+        function onKioskArchivo(input) {
+            const archivo = input.files && input.files[0];
+            const etiqueta = document.querySelector('label[for="kioskArchivo"]');
+            if (archivo && archivo.size > 10 * 1024 * 1024) {
+                Swal.fire({ icon: 'warning', title: 'Archivo muy pesado', text: 'La solicitud firmada no debe pesar más de 10 MB.', confirmButtonText: 'Entendido' });
+                limpiarKioskArchivo();
+                return;
+            }
+            document.getElementById('kioskArchivoNombre').textContent = archivo
+                ? `Solicitud firmada: ${archivo.name} (toca para cambiarla)`
+                : 'Subir solicitud firmada (opcional) · PDF, foto o Excel';
+            etiqueta.classList.toggle('has-file', !!archivo);
+        }
+
+        function limpiarKioskArchivo() {
+            const input = document.getElementById('kioskArchivo');
+            if (input) { input.value = ''; onKioskArchivo(input); }
+        }
+
+        // 12-28: descarga la solicitud llenada con los datos del empleado y las fechas elegidas
+        async function descargarFormatoLlenado() {
+            if (!selectedEmp) return;
+            const fechaInicial = document.getElementById('kioskFechaIni').value;
+            const fechaFinal = document.getElementById('kioskFechaFin').value;
+            const fnac = document.getElementById('kioskFnac').value;
+
+            if (selectedEmp.requiere_fnac && !fnac) {
+                Swal.fire({ icon: 'warning', title: 'Confirma tu identidad', text: 'Ingresa tu fecha de nacimiento para descargar tu solicitud llenada.', confirmButtonText: 'Entendido' });
+                return;
+            }
+            if (!fechaInicial || !fechaFinal || recalcKioskDays() < 1) {
+                Swal.fire({ icon: 'warning', title: 'Fechas inválidas', text: 'Primero selecciona las fechas de tus vacaciones.', confirmButtonText: 'Entendido' });
+                return;
+            }
+
+            const btn = document.getElementById('btnFormatoLlenado');
+            btn.disabled = true;
+            try {
+                const resp = await fetch(`{{ route('kiosko.vacaciones.formatoLlenado') }}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': CSRF_TOKEN,
+                    },
+                    body: JSON.stringify({
+                        n_empleado: selectedEmp.n_empleado,
+                        fecha_inicial: fechaInicial,
+                        fecha_final: fechaFinal,
+                        fecha_nacimiento: fnac || null,
+                    }),
+                });
+                if (!resp.ok) {
+                    const payload = await resp.json().catch(() => ({}));
+                    throw new Error(payload.error || (payload.errors ? Object.values(payload.errors).flat()[0] : null) || 'No se pudo generar tu solicitud.');
+                }
+                // El servidor regresa el Excel: se descarga como archivo
+                const blob = await resp.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `Solicitud_Vacaciones_${selectedEmp.n_empleado}_${fechaInicial.replaceAll('-', '')}.xlsx`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'No se pudo descargar', text: err.message, confirmButtonText: 'Entendido' });
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
         async function submitKioskVacacion() {
             if (!selectedEmp) return;
 
@@ -1004,7 +1134,7 @@
             const confirm = await Swal.fire({
                 icon: 'question',
                 title: '¿Enviar solicitud de vacaciones?',
-                html: `<strong>${escHtml(selectedEmp.nombre)}</strong><br>Del <strong>${fechaInicial}</strong> al <strong>${fechaFinal}</strong> (<strong>${dias} día(s)</strong>)<br><small>Se enviará a: ${escHtml(selectedEmp.jefe_directo)}</small>`,
+                html: `<strong>${escHtml(selectedEmp.nombre)}</strong><br>Del <strong>${fechaInicial}</strong> al <strong>${fechaFinal}</strong> (<strong>${dias} día(s)</strong>)<br><small>Se enviará a: ${escHtml(selectedEmp.jefe_directo)}</small><br><small>${document.getElementById('kioskArchivo').files[0] ? 'Con solicitud firmada' : '<span style="color:#dc2626">Sin solicitud firmada</span>'}</small>`,
                 showCancelButton: true,
                 confirmButtonText: 'Sí, enviar solicitud',
                 cancelButtonText: 'Revisar',
@@ -1016,20 +1146,23 @@
             const btn = document.getElementById('btnEnviarKiosk');
             btn.disabled = true;
             try {
+                // 12-28: FormData (en vez de JSON) para poder mandar la solicitud firmada
+                const datos = new FormData();
+                datos.append('n_empleado', selectedEmp.n_empleado);
+                datos.append('fecha_inicial', fechaInicial);
+                datos.append('fecha_final', fechaFinal);
+                datos.append('concepto', concepto);
+                if (fnac) datos.append('fecha_nacimiento', fnac);
+                const archivoFirmado = document.getElementById('kioskArchivo').files[0];
+                if (archivoFirmado) datos.append('archivo', archivoFirmado);
+
                 const resp = await fetch(`{{ route('kiosko.vacaciones.store') }}`, {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
                         'Accept': 'application/json',
                         'X-CSRF-TOKEN': CSRF_TOKEN,
                     },
-                    body: JSON.stringify({
-                        n_empleado: selectedEmp.n_empleado,
-                        fecha_inicial: fechaInicial,
-                        fecha_final: fechaFinal,
-                        concepto: concepto,
-                        fecha_nacimiento: fnac || null,
-                    }),
+                    body: datos,
                 });
                 const payload = await resp.json().catch(() => ({}));
                 if (!resp.ok || !payload.success) {

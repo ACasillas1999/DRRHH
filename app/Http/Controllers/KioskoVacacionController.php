@@ -2,17 +2,20 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\FechaLaboral;
 use App\Models\HistorialCambio;
 use App\Models\LaboralEmpleado;
 use App\Models\Personal;
 use App\Models\Usuario;
 use App\Models\Vacacion;
+use App\Services\FormatoSolicitudVacacionService;
 use App\Services\WhatsAppService;
 use App\Support\AsistenciaHelper;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class KioskoVacacionController extends Controller
 {
@@ -101,7 +104,11 @@ class KioskoVacacionController extends Controller
             'fecha_final'      => ['required', 'date', 'after_or_equal:fecha_inicial'],
             'concepto'         => ['required', 'string', 'min:3', 'max:500'],
             'fecha_nacimiento' => ['nullable', 'date'],
+            // 12-28: solicitud firmada opcional (si no la sube, el jefe verá el VoBo en gris)
+            'archivo'          => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,xlsx,xls', 'max:10240'],
         ], [
+            'archivo.mimes'              => 'La solicitud firmada debe ser PDF, imagen (JPG/PNG) o Excel.',
+            'archivo.max'                => 'La solicitud firmada no debe pesar más de 10 MB.',
             'n_empleado.required'        => 'Búscate y selecciona tu nombre de la lista.',
             'fecha_inicial.required'     => 'Selecciona la fecha de inicio de tus vacaciones.',
             'fecha_final.required'       => 'Selecciona la fecha final de tus vacaciones.',
@@ -126,37 +133,13 @@ class KioskoVacacionController extends Controller
         }
 
         // Verificación ligera de identidad: si el empleado tiene Fecha_Nacimiento registrada, debe coincidir
-        $fnacDb = $laboral->personal->Fecha_Nacimiento;
-        if (!empty($fnacDb) && !in_array((string) $fnacDb, ['0000-00-00', '1900-01-01'], true)) {
-            $fnacIngresada = $validated['fecha_nacimiento'] ?? null;
-            if (!$fnacIngresada) {
-                return response()->json([
-                    'success' => false,
-                    'error'   => 'Ingresa tu fecha de nacimiento para confirmar tu identidad.',
-                ], 422);
-            }
-            $dbIso = Carbon::parse($fnacDb)->toDateString();
-            $inIso = Carbon::parse($fnacIngresada)->toDateString();
-            if ($dbIso !== $inIso) {
-                return response()->json([
-                    'success' => false,
-                    'error'   => 'La fecha de nacimiento no coincide con tu expediente. Verifica el dato o acude a RH.',
-                ], 422);
-            }
+        if ($errorIdentidad = $this->errorIdentidad($laboral, $validated['fecha_nacimiento'] ?? null)) {
+            return $errorIdentidad;
         }
 
         // Calcular días hábiles según la jornada real del empleado (nunca confiar en el cliente)
-        $diasLaboralesMap = AsistenciaHelper::cargarMapaDiasLaborales();
-        $diasLab = AsistenciaHelper::diasLaboralesDe($nEmpleado, $diasLaboralesMap);
-        $tomadas = 0;
-        $cursor = Carbon::parse($fechaInicial);
-        $fin = Carbon::parse($fechaFinal);
-        while ($cursor->lte($fin)) {
-            if (in_array((int) $cursor->dayOfWeekIso, $diasLab, true)) {
-                $tomadas++;
-            }
-            $cursor->addDay();
-        }
+        $diasLab = AsistenciaHelper::diasLaboralesDe($nEmpleado, AsistenciaHelper::cargarMapaDiasLaborales());
+        $tomadas = $this->contarDiasLaborales($fechaInicial, $fechaFinal, $diasLab);
 
         if ($tomadas < 1) {
             return response()->json([
@@ -201,6 +184,13 @@ class KioskoVacacionController extends Controller
             'VoBo_Jefe_Fecha'  => null,
         ]);
 
+        // 12-28: si subió la solicitud firmada, se guarda igual que desde la bandeja (disco local, vacaciones/{ID})
+        if ($request->hasFile('archivo')) {
+            $archivo = $request->file('archivo');
+            $nombreArchivo = 'solicitud_' . $vacacion->ID . '_' . $ahoraMx->format('Ymd_His') . '.' . strtolower($archivo->getClientOriginalExtension());
+            $vacacion->update(['Archivo_Solicitud' => $archivo->storeAs("vacaciones/{$vacacion->ID}", $nombreArchivo, 'local')]);
+        }
+
         $fiFmt = Carbon::parse($fechaInicial)->format('d/m/Y');
         $ffFmt = Carbon::parse($fechaFinal)->format('d/m/Y');
         $nombreEmp = $laboral->personal->Nombre_Completo ?: "Empleado #{$nEmpleado}";
@@ -209,7 +199,7 @@ class KioskoVacacionController extends Controller
         HistorialCambio::create([
             'Usuario_ID' => 0,
             'N_Empleado' => $nEmpleado,
-            'Cambio'     => "Solicitud de vacaciones desde Kiosko ({$fiFmt} al {$ffFmt}, {$tomadas} día(s)). Folio #{$vacacion->ID}.",
+            'Cambio'     => "Solicitud de vacaciones desde Kiosko ({$fiFmt} al {$ffFmt}, {$tomadas} día(s))" . ($vacacion->Archivo_Solicitud ? ' con solicitud firmada' : ' sin solicitud firmada') . ". Folio #{$vacacion->ID}.",
             'Fecha_Hora' => $ahoraMx,
         ]);
 
@@ -259,5 +249,151 @@ class KioskoVacacionController extends Controller
                 ? "Tu solicitud (#{$vacacion->ID}) fue enviada a {$jefeNombre} para su visto bueno y después pasará a RH."
                 : "Tu solicitud (#{$vacacion->ID}) fue enviada a Recursos Humanos para su aprobación.",
         ]);
+    }
+
+    /**
+     * 12-28: formato de solicitud en blanco (el mismo que se descarga en la bandeja).
+     */
+    public function formatoBlanco(): BinaryFileResponse
+    {
+        $ruta = FormatoSolicitudVacacionService::rutaPlantilla();
+        abort_unless(file_exists($ruta), 404, 'No se encontró el formato de solicitud de vacaciones.');
+
+        return response()->download($ruta, 'Formato_Solicitud_Vacaciones.xlsx');
+    }
+
+    /**
+     * 12-28: formato de solicitud llenado con los datos del empleado y las fechas elegidas en el kiosko.
+     * Pide la misma verificación de identidad que al enviar, porque el kiosko es público.
+     */
+    public function formatoLlenado(Request $request, FormatoSolicitudVacacionService $formato): BinaryFileResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'n_empleado'       => ['required', 'integer'],
+            'fecha_inicial'    => ['required', 'date'],
+            'fecha_final'      => ['required', 'date', 'after_or_equal:fecha_inicial'],
+            'fecha_nacimiento' => ['nullable', 'date'],
+        ], [
+            'fecha_final.after_or_equal' => 'La fecha final debe ser igual o posterior a la fecha inicial.',
+        ]);
+
+        $nEmpleado = (int) $validated['n_empleado'];
+        $laboral = LaboralEmpleado::with(['personal', 'razonSocial'])->where('N_Empleado', $nEmpleado)->first();
+        if (!$laboral || !$laboral->personal || strtoupper((string) $laboral->Estatus) !== 'ACTIVO') {
+            return response()->json(['success' => false, 'error' => 'No se encontró un empleado activo con ese número.'], 404);
+        }
+        if ($errorIdentidad = $this->errorIdentidad($laboral, $validated['fecha_nacimiento'] ?? null)) {
+            return $errorIdentidad;
+        }
+
+        $inicio = Carbon::parse($validated['fecha_inicial'])->startOfDay();
+        $fin = Carbon::parse($validated['fecha_final'])->startOfDay();
+        $diasLab = AsistenciaHelper::diasLaboralesDe($nEmpleado, AsistenciaHelper::cargarMapaDiasLaborales());
+        $tomadas = $this->contarDiasLaborales($inicio->toDateString(), $fin->toDateString(), $diasLab);
+        $disponibles = (int) ($laboral->Dias_Vacaciones_Disponibles ?? 0);
+        $hoy = now('America/Mexico_City')->startOfDay();
+
+        // Fecha de ingreso (se ignoran las de relleno del legacy)
+        $ingresoRaw = FechaLaboral::where('N_Empleado', $nEmpleado)->value('Fecha_Ingreso');
+        $ingreso = $this->fechaValida($ingresoRaw);
+
+        // Regreso = siguiente día laboral después de la fecha final, según su jornada
+        $regreso = $fin->copy()->addDay();
+        for ($i = 0; $i < 7 && !in_array((int) $regreso->dayOfWeekIso, $diasLab, true); $i++) {
+            $regreso->addDay();
+        }
+
+        $nombre = (string) $laboral->personal->Nombre_Completo;
+        $ruta = $formato->generar([
+            // nombre completo de la razón social (algunos traen doble espacio en BD)
+            'empresa'          => preg_replace('/\s+/', ' ', trim((string) ($laboral->razonSocial?->Razon_Social_IMSS ?: $laboral->Nomeclatura))),
+            'fecha_solicitud'  => $hoy,
+            'nombre'           => $nombre,
+            'fecha_ingreso'    => $ingreso,
+            'disfrutados'      => $ingreso ? $this->diasDisfrutadosPeriodo($nEmpleado, $ingreso, $hoy) : null,
+            'saldo'            => $disponibles,
+            'dias_solicitados' => $tomadas,
+            'fecha_inicial'    => $inicio,
+            'fecha_final'      => $fin,
+            'fecha_regreso'    => $regreso,
+            'firma_nombre'     => $nombre,
+            'saldo_despues'    => $disponibles - $tomadas,
+        ]);
+
+        $nombreDescarga = 'Solicitud_Vacaciones_' . $nEmpleado . '_' . $inicio->format('Ymd') . '.xlsx';
+
+        return response()->download($ruta, $nombreDescarga)->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Si el empleado tiene Fecha_Nacimiento registrada, la ingresada debe coincidir. Regresa la respuesta de error o null.
+     */
+    private function errorIdentidad(LaboralEmpleado $laboral, ?string $fnacIngresada): ?JsonResponse
+    {
+        $fnacDb = $laboral->personal->Fecha_Nacimiento;
+        if (empty($fnacDb) || in_array((string) $fnacDb, ['0000-00-00', '1900-01-01'], true)) {
+            return null;
+        }
+        if (!$fnacIngresada) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'Ingresa tu fecha de nacimiento para confirmar tu identidad.',
+            ], 422);
+        }
+        if (Carbon::parse($fnacDb)->toDateString() !== Carbon::parse($fnacIngresada)->toDateString()) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'La fecha de nacimiento no coincide con tu expediente. Verifica el dato o acude a RH.',
+            ], 422);
+        }
+
+        return null;
+    }
+
+    /** Días del rango que caen en la jornada del empleado */
+    private function contarDiasLaborales(string $fechaInicial, string $fechaFinal, array $diasLab): int
+    {
+        $tomadas = 0;
+        $cursor = Carbon::parse($fechaInicial);
+        $fin = Carbon::parse($fechaFinal);
+        while ($cursor->lte($fin)) {
+            if (in_array((int) $cursor->dayOfWeekIso, $diasLab, true)) {
+                $tomadas++;
+            }
+            $cursor->addDay();
+        }
+
+        return $tomadas;
+    }
+
+    /**
+     * 12-28: días de vacaciones APROBADAS desde su último aniversario de ingreso (periodo vigente).
+     * No se usa "iniciales - disponibles" porque hay empleados con días acumulados de años anteriores.
+     */
+    private function diasDisfrutadosPeriodo(int $nEmpleado, Carbon $ingreso, Carbon $hoy): int
+    {
+        $aniversario = $ingreso->copy()->year($hoy->year);
+        if ($aniversario->gt($hoy)) {
+            $aniversario->subYear();
+        }
+
+        return (int) Vacacion::where('N_Empleado', $nEmpleado)
+            ->where('Estatus', Vacacion::ESTATUS_APROBADO)
+            ->where('Fecha_Inicial', '>=', $aniversario->toDateString())
+            ->sum('Tomadas');
+    }
+
+    /** Fecha real o null si viene vacía / de relleno (0000-00-00, 1900-01-01) */
+    private function fechaValida($valor): ?Carbon
+    {
+        if (empty($valor)) {
+            return null;
+        }
+        $iso = substr((string) $valor, 0, 10);
+        if ($iso < '1950-01-01') {
+            return null;
+        }
+
+        return Carbon::parse($iso)->startOfDay();
     }
 }
