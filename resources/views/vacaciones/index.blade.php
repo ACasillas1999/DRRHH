@@ -353,6 +353,7 @@
                         <th class="th-sortable" onclick="sortVacSolicitudesTable('concepto', 'text', this)">Concepto <span class="sort-icon">⇅</span></th>
                         <th class="th-sortable" onclick="sortVacSolicitudesTable('solicitante', 'text', this)">Solicitado por <span class="sort-icon">⇅</span></th>
                         <th class="th-sortable" onclick="sortVacSolicitudesTable('estatus', 'text', this)">Estatus / Revisión <span class="sort-icon">⇅</span></th>
+                        <th>Solicitud</th>
                         <th>Acción</th>
                     </tr>
                 </thead>
@@ -549,6 +550,33 @@
                                     </div>
                                 @endif
                             </td>
+                            {{-- 12-28: formato en blanco + solicitud firmada (obligatoria antes del VoBo del jefe) --}}
+                            @php
+                                $puedeSubirSol = $est === 'PENDIENTE' && ($soySuJefe || $puedeAprobarRh);
+                            @endphp
+                            <td style="white-space: nowrap;">
+                                <div class="vac-sol-wrap">
+                                    <a href="{{ route('vacaciones.formato') }}" class="vac-sol-link" title="Descargar formato de solicitud en blanco">
+                                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8"/><polyline points="4.5 6.5 8 10 11.5 6.5"/><line x1="3" y1="13.5" x2="13" y2="13.5"/></svg>
+                                        <span>Descargar solicitud</span>
+                                    </a>
+                                    @if($vac->Archivo_Solicitud)
+                                        <a href="{{ route('vacaciones.solicitud.ver', $vac->ID) }}" target="_blank" rel="noopener" class="vac-sol-link vac-sol-ok" title="Ver solicitud firmada">
+                                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8.5 6.5 12 13 4.5"/></svg>
+                                            <span>Ver firmada</span>
+                                        </a>
+                                    @endif
+                                    @if($puedeSubirSol)
+                                        <label class="vac-sol-link vac-sol-upload" title="{{ $vac->Archivo_Solicitud ? 'Reemplazar la solicitud firmada' : 'Subir la solicitud firmada (PDF, imagen o Excel)' }}">
+                                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11V3"/><polyline points="4.5 6.5 8 3 11.5 6.5"/><line x1="3" y1="13.5" x2="13" y2="13.5"/></svg>
+                                            <span>{{ $vac->Archivo_Solicitud ? 'Reemplazar archivo' : 'Subir archivo' }}</span>
+                                            <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls" onchange="subirSolicitudVac({{ $vac->ID }}, this)">
+                                        </label>
+                                    @elseif(!$vac->Archivo_Solicitud && $faltaVoBoJefe)
+                                        <span class="vac-sol-missing">Sin archivo</span>
+                                    @endif
+                                </div>
+                            </td>
                             <td style="white-space: nowrap;">
                                 @if($est === 'PENDIENTE')
                                     @if($faltaVoBoJefe)
@@ -615,11 +643,11 @@
                         </tr>
                     @empty
                         <tr class="vac-empty-default">
-                            <td colspan="8" class="no-records-row">No hay solicitudes de vacaciones registradas.</td>
+                            <td colspan="9" class="no-records-row">No hay solicitudes de vacaciones registradas.</td>
                         </tr>
                     @endforelse
                     <tr id="vac-empty-filtered" class="hidden">
-                        <td colspan="8" class="no-records-row">No hay solicitudes que coincidan con el filtro seleccionado.</td>
+                        <td colspan="9" class="no-records-row">No hay solicitudes que coincidan con el filtro seleccionado.</td>
                     </tr>
                 </tbody>
             </table>
@@ -1547,6 +1575,19 @@
         flex-shrink: 0;
     }
 
+    /* 12-28: columna Solicitud (formato en blanco / firmada) */
+    .vac-sol-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; }
+    .vac-sol-link {
+        display: inline-flex; align-items: center; gap: 0.35rem;
+        font-size: 0.75rem; font-weight: 600; color: var(--primary, #2563eb);
+        text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0;
+    }
+    .vac-sol-link svg { width: 14px; height: 14px; flex-shrink: 0; }
+    .vac-sol-link:hover span { text-decoration: underline; }
+    .vac-sol-ok { color: #16a34a; }
+    .vac-sol-upload.is-loading { opacity: 0.6; pointer-events: none; }
+    .vac-sol-missing { font-size: 0.72rem; color: var(--text-muted); font-style: italic; }
+
     .vac-act-vobo {
         background-color: #2563eb;
         color: #ffffff;
@@ -2049,7 +2090,8 @@
             text-align: left !important;
             padding: 0.55rem 0 !important;
         }
-        #vacacionesTable tbody tr td:nth-child(8) {
+        #vacacionesTable tbody tr td:nth-child(8)::before { content: "Solicitud"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; flex-shrink: 0; }
+        #vacacionesTable tbody tr td:nth-child(9) {
             flex-wrap: wrap;
             gap: 0.45rem;
         }
@@ -2635,6 +2677,55 @@
     }
 
     // --- PASO 1: VOBO JEFE DIRECTO ---
+    // 12-28: sube (o reemplaza) la solicitud de vacaciones firmada
+    async function subirSolicitudVac(id, inputEl) {
+        const archivo = inputEl.files && inputEl.files[0];
+        if (!archivo) return;
+        if (archivo.size > 10 * 1024 * 1024) {
+            Swal.fire({ icon: 'warning', title: 'Archivo muy pesado', text: 'El archivo no debe pesar más de 10 MB.' });
+            inputEl.value = '';
+            return;
+        }
+
+        const label = inputEl.closest('label');
+        if (label) label.classList.add('is-loading');
+
+        const datos = new FormData();
+        datos.append('archivo', archivo);
+
+        try {
+            const resp = await fetch(`/vacaciones/${id}/solicitud-firmada`, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                },
+                body: datos
+            });
+            const payload = await resp.json().catch(() => ({}));
+            if (!resp.ok || !payload.success) {
+                // Errores de validación de Laravel llegan en payload.errors
+                const errVal = payload.errors ? Object.values(payload.errors).flat()[0] : null;
+                throw new Error(payload.error || errVal || payload.message || 'No se pudo subir el archivo.');
+            }
+
+            await Swal.fire({
+                icon: 'success',
+                title: 'Archivo guardado',
+                text: 'La solicitud firmada quedó guardada. Ya se puede dar el VoBo.',
+                confirmButtonColor: '#2563eb'
+            });
+            // Recargar para refrescar la columna (Ver firmada / Reemplazar)
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', 'vac-solicitudes-tab');
+            window.location.href = url.toString();
+        } catch (e) {
+            Swal.fire({ icon: 'error', title: 'No se pudo subir', text: e.message });
+            if (label) label.classList.remove('is-loading');
+            inputEl.value = '';
+        }
+    }
+
     async function voboJefeVacacion(id, btnEl) {
         const confirmRes = await Swal.fire({
             icon: 'question',

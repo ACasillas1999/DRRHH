@@ -16,7 +16,10 @@ use App\Http\Controllers\Concerns\ValidaTipoPago;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class VacacionController extends Controller
 {
@@ -353,6 +356,14 @@ class VacacionController extends Controller
             ], 403);
         }
 
+        // 12-28: la solicitud firmada es obligatoria antes del VoBo del jefe
+        if (empty($vacacion->Archivo_Solicitud)) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'Primero sube la solicitud de vacaciones firmada (columna "Solicitud") antes de dar el VoBo.',
+            ], 422);
+        }
+
         $ahoraMx = now('America/Mexico_City');
         $nombreRevisor = $user->Nombre ?: ($user->Username ?: 'Jefe Directo');
 
@@ -423,6 +434,92 @@ class VacacionController extends Controller
             'success' => true,
             'message' => 'Visto bueno de Jefe Directo registrado. Ahora queda lista para aprobación final de RH.',
         ]);
+    }
+
+    /**
+     * 12-28: descarga el formato de solicitud de vacaciones en blanco (Excel) para imprimir y firmar.
+     */
+    public function descargarFormato(): BinaryFileResponse
+    {
+        $ruta = resource_path('plantillas/Formato_Solicitud_Vacaciones.xlsx');
+        abort_unless(file_exists($ruta), 404, 'No se encontró el formato de solicitud de vacaciones.');
+
+        return response()->download($ruta, 'Formato_Solicitud_Vacaciones.xlsx');
+    }
+
+    /**
+     * 12-28: sube (o reemplaza) la solicitud firmada de una solicitud de vacaciones.
+     * Solo el jefe directo del empleado o RH (permiso de aprobar), y solo mientras esté PENDIENTE.
+     */
+    public function subirSolicitud(Request $request, int $id): JsonResponse
+    {
+        $request->validate([
+            'archivo' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,xlsx,xls', 'max:10240'],
+        ], [
+            'archivo.required' => 'Selecciona el archivo de la solicitud firmada.',
+            'archivo.mimes'    => 'El archivo debe ser PDF, imagen (JPG/PNG) o Excel.',
+            'archivo.max'      => 'El archivo no debe pesar más de 10 MB.',
+        ]);
+
+        $vacacion = Vacacion::with('personal.laboral')->find($id);
+        if (!$vacacion) {
+            return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
+        }
+
+        if ($bloqueo = $this->bloqueoTipoPago($vacacion->N_Empleado)) {
+            return $bloqueo;
+        }
+
+        if ($vacacion->Estatus !== Vacacion::ESTATUS_PENDIENTE) {
+            return response()->json(['success' => false, 'error' => 'Solo se puede subir el archivo mientras la solicitud está pendiente.'], 422);
+        }
+
+        $user = auth()->user();
+        $jefeDirectoId = $vacacion->personal?->laboral?->Jefe_Directo_ID
+            ? (int) $vacacion->personal->laboral->Jefe_Directo_ID
+            : null;
+        $esSuJefe = $jefeDirectoId !== null && (int) $user->ID === $jefeDirectoId;
+        if (!$esSuJefe && !$user->can('actions.vacaciones_aprobar')) {
+            return response()->json(['success' => false, 'error' => 'Solo el jefe directo del empleado o RH pueden subir la solicitud firmada.'], 403);
+        }
+
+        // Nombre propio para no depender del nombre original (evita caracteres raros y choques)
+        $archivo = $request->file('archivo');
+        $nombre = 'solicitud_' . $vacacion->ID . '_' . now('America/Mexico_City')->format('Ymd_His') . '.' . strtolower($archivo->getClientOriginalExtension());
+        $ruta = $archivo->storeAs("vacaciones/{$vacacion->ID}", $nombre, 'local');
+
+        // Si ya había uno, se reemplaza: borrar el anterior del disco
+        $anterior = $vacacion->Archivo_Solicitud;
+        $vacacion->update(['Archivo_Solicitud' => $ruta]);
+        if ($anterior && $anterior !== $ruta) {
+            Storage::disk('local')->delete($anterior);
+        }
+
+        HistorialCambio::create([
+            'Usuario_ID' => $user->ID,
+            'N_Empleado' => $vacacion->N_Empleado,
+            'Cambio'     => ($anterior ? 'Reemplazó' : 'Subió') . " la solicitud de vacaciones firmada. Folio #{$vacacion->ID}.",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Solicitud firmada guardada.',
+            'url'     => route('vacaciones.solicitud.ver', $vacacion->ID),
+        ]);
+    }
+
+    /**
+     * 12-28: abre / descarga la solicitud firmada que se subió.
+     */
+    public function verSolicitud(int $id): StreamedResponse
+    {
+        $vacacion = Vacacion::find($id);
+        abort_unless($vacacion && $vacacion->Archivo_Solicitud, 404, 'Esta solicitud no tiene archivo.');
+        abort_unless(Storage::disk('local')->exists($vacacion->Archivo_Solicitud), 404, 'No se encontró el archivo en el servidor.');
+
+        // inline: PDF e imágenes se abren en el navegador; Excel se descarga
+        return Storage::disk('local')->response($vacacion->Archivo_Solicitud, basename($vacacion->Archivo_Solicitud));
     }
 
     /**

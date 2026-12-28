@@ -206,6 +206,12 @@ Route::middleware('auth')->group(function () {
         Route::post('/vacaciones/{id}/vobo-jefe', [VacacionController::class, 'voboJefe'])->name('vacaciones.voboJefe');
         Route::post('/vacaciones/{id}/rechazar', [VacacionController::class, 'rechazar'])->name('vacaciones.rechazar');
         Route::post('/vacaciones/{id}/nomina', [VacacionController::class, 'toggleNomina'])->name('vacaciones.nomina');
+        // 12-28: formato en blanco + solicitud firmada (subir: jefe directo o RH, se valida en el controlador)
+        Route::get('/vacaciones/formato-solicitud', [VacacionController::class, 'descargarFormato'])->name('vacaciones.formato');
+        Route::post('/vacaciones/{id}/solicitud-firmada', [VacacionController::class, 'subirSolicitud'])
+            ->whereNumber('id')->name('vacaciones.solicitud.subir');
+        Route::get('/vacaciones/{id}/solicitud-firmada', [VacacionController::class, 'verSolicitud'])
+            ->whereNumber('id')->name('vacaciones.solicitud.ver');
     });
 
     Route::middleware('can:actions.vacaciones_solicitar')->group(function () {
