@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Checar Asistencia - Grupo Ascencio</title>
+    <link rel="icon" type="image/png" href="{{ asset('images/favicon.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/favicon.png') }}">
     <link rel="manifest" href="{{ route('checador-movil.manifest') }}">
     <meta name="theme-color" content="#1d4ed8">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -896,9 +898,9 @@
             <div class="splash-ring">
                 <div class="splash-badge">
                     @if(!empty($fotoPerfilUrl))
-                        <img src="{{ $fotoPerfilUrl }}" alt="{{ $empleado->Nombre_Completo }}" onerror="this.remove();">
+                        <img src="{{ $fotoPerfilUrl }}" alt="{{ $empleado->Nombre_Completo }}" onerror="this.src='{{ asset('images/favicon.png') }}';">
                     @else
-                        AS
+                        <img src="{{ asset('images/favicon.png') }}" alt="Grupo Ascencio">
                     @endif
                 </div>
             </div>

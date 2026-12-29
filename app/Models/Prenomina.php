@@ -20,17 +20,27 @@ class Prenomina extends Model
         'Snapshot_Json'     => 'array',
     ];
 
-    public const ESTATUS_PROGRAMADA = 'PROGRAMADA';
-    public const ESTATUS_EN_PROCESO = 'EN_PROCESO';
-    public const ESTATUS_CORRECCION = 'CORRECCION';
-    public const ESTATUS_CERRADA    = 'CERRADA';
+    public const ESTATUS_PROGRAMADA       = 'PROGRAMADA';
+    public const ESTATUS_EN_PROCESO       = 'EN_PROCESO';
+    public const ESTATUS_CORRECCION       = 'CORRECCION';
+    public const ESTATUS_CERRADA          = 'CERRADA';
+    public const ESTATUS_REVISADA_NOMINAS = 'REVISADA_NOMINAS';
 
     public const ESTATUS_LABELS = [
-        self::ESTATUS_PROGRAMADA => 'Programada',
-        self::ESTATUS_EN_PROCESO => 'En proceso',
-        self::ESTATUS_CORRECCION => 'Con corrección',
-        self::ESTATUS_CERRADA    => 'Cerrada',
+        self::ESTATUS_PROGRAMADA       => 'Programada',
+        self::ESTATUS_EN_PROCESO       => 'En proceso',
+        self::ESTATUS_CORRECCION       => 'Con corrección',
+        self::ESTATUS_CERRADA          => 'Cerrada',
+        self::ESTATUS_REVISADA_NOMINAS => 'Revisada por Nóminas',
     ];
+
+    /**
+     * Indica si la prenómina ya fue cerrada (incluye la revisión posterior de Nóminas).
+     */
+    public function estaCerrada(): bool
+    {
+        return in_array($this->Estatus, [self::ESTATUS_CERRADA, self::ESTATUS_REVISADA_NOMINAS], true);
+    }
 
     public const TIPOS_PAGO = ['Semanal', 'Quincenal', 'Especial'];
 

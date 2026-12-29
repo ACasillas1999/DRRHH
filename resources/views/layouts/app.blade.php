@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Recursos Humanos') - Grupo Ascencio</title>
+    <link rel="icon" type="image/png" href="{{ asset('images/favicon.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/favicon.png') }}">
+    <link rel="apple-touch-icon" href="{{ asset('images/favicon.png') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -98,36 +101,34 @@
             gap: 0.75rem;
         }
 
-        .logo-box {
+        .sidebar-logo {
+            max-height: 40px;
+            max-width: 195px;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            display: block;
+        }
+
+        .sidebar-logo-dark {
+            display: none;
+        }
+
+        [data-theme="dark"] .sidebar-logo-light {
+            display: none;
+        }
+
+        [data-theme="dark"] .sidebar-logo-dark {
+            display: block;
+        }
+
+        .sidebar-logo-icon {
+            display: none;
             width: 36px;
             height: 36px;
-            background: linear-gradient(135deg, var(--primary) 0%, #4f46e5 100%);
             border-radius: 8px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: white;
-            font-weight: 700;
-            font-size: 1rem;
+            object-fit: contain;
             flex-shrink: 0;
-        }
-
-        .logo-text {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .logo-title {
-            font-size: 1.1rem;
-            font-weight: 700;
-            letter-spacing: -0.02em;
-        }
-
-        .logo-subtitle {
-            font-size: 0.65rem;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
         }
 
         .sidebar-menu {
@@ -326,10 +327,14 @@
             width: var(--sidebar-collapsed-width);
         }
 
-        aside.collapsed .logo-text,
+        aside.collapsed .sidebar-logo,
         aside.collapsed .menu-item span,
         aside.collapsed .menu-item-soon-tag {
             display: none;
+        }
+
+        aside.collapsed .sidebar-logo-icon {
+            display: block;
         }
 
         aside.collapsed .sidebar-header {
@@ -767,11 +772,9 @@
     <!-- BARRA LATERAL (SIDEBAR) -->
     <aside id="appSidebar">
         <div class="sidebar-header">
-            <div class="logo-box">AS</div>
-            <div class="logo-text">
-                <span class="logo-title">Gpo Ascencio</span>
-                <span class="logo-subtitle">Recursos Humanos</span>
-            </div>
+            <img src="{{ asset('images/logo-claro.png') }}" alt="Grupo Ascencio" class="sidebar-logo sidebar-logo-light">
+            <img src="{{ asset('images/logo-oscuro.png') }}?v=2" alt="Grupo Ascencio" class="sidebar-logo sidebar-logo-dark">
+            <img src="{{ asset('images/favicon.png') }}" alt="Grupo Ascencio" class="sidebar-logo-icon">
         </div>
 
         <nav class="sidebar-menu">

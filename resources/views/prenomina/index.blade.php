@@ -53,6 +53,11 @@
                     <span class="kp-lbl">Cerradas</span>
                     <strong>{{ $kpis['cerradas'] }}</strong>
                 </button>
+                <button type="button" class="pn-kpi-pill kpi-rev" onclick="switchPnTab('pn-list-tab'); setPnListFilter('REVISADA_NOMINAS')" title="Prenóminas revisadas por Nóminas">
+                    <i class="dot dot-revisada"></i>
+                    <span class="kp-lbl">Rev. Nóminas</span>
+                    <strong>{{ $kpis['revisadas_nominas'] }}</strong>
+                </button>
             </div>
         </div>
 
@@ -88,6 +93,7 @@
                     <span class="pn-legend-item"><i class="dot dot-proceso"></i>En proceso</span>
                     <span class="pn-legend-item"><i class="dot dot-correccion"></i>Con corrección</span>
                     <span class="pn-legend-item"><i class="dot dot-cerrada"></i>Cerrada</span>
+                    <span class="pn-legend-item"><i class="dot dot-revisada"></i>Revisada por Nóminas</span>
                 </div>
             </div>
 
@@ -116,6 +122,7 @@
                     <button type="button" class="pn-filter-pill" data-status="EN_PROCESO" onclick="setPnListFilter('EN_PROCESO')">En Proceso</button>
                     <button type="button" class="pn-filter-pill" data-status="PROGRAMADA" onclick="setPnListFilter('PROGRAMADA')">Programadas</button>
                     <button type="button" class="pn-filter-pill" data-status="CERRADA" onclick="setPnListFilter('CERRADA')">Cerradas</button>
+                    <button type="button" class="pn-filter-pill" data-status="REVISADA_NOMINAS" onclick="setPnListFilter('REVISADA_NOMINAS')">Revisadas por Nóminas</button>
                 </div>
                 <div class="search-input-box">
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="search-icon">
@@ -146,7 +153,8 @@
                                 $stClass = match ($st) {
                                     'CORRECCION' => 'pn-badge-corr',
                                     'EN_PROCESO' => 'pn-badge-proc',
-                                    'CERRADA'    => 'pn-badge-cerr',
+                                    'CERRADA'          => 'pn-badge-cerr',
+                                    'REVISADA_NOMINAS' => 'pn-badge-rev',
                                     default      => 'pn-badge-prog',
                                 };
                             @endphp
@@ -401,6 +409,7 @@
     .pn-kpi-pill.kpi-corr strong { color: #dc2626; }
     .pn-kpi-pill.kpi-active strong { color: #d97706; }
     .pn-kpi-pill.kpi-closed strong { color: #059669; }
+    .pn-kpi-pill.kpi-rev strong { color: #7c3aed; }
     .pn-btn-new { border-radius: 10px; padding: 0.48rem 1rem; font-size: 0.82rem; }
 
     .pn-tab-panel { display: none; }
@@ -442,6 +451,7 @@
     .dot-proceso { background: #f59e0b; }
     .dot-correccion { background: #ef4444; }
     .dot-cerrada { background: #10b981; }
+    .dot-revisada { background: #7c3aed; }
 
     .pn-cal-weekdays {
         display: grid; grid-template-columns: repeat(7, 1fr);
@@ -500,6 +510,7 @@
     .pn-event-chip.st-EN_PROCESO { border-color: rgba(245, 158, 11, 0.28); border-left-color: #f59e0b; background: rgba(245, 158, 11, 0.1); color: #92400e; }
     .pn-event-chip.st-CORRECCION { border-color: rgba(239, 68, 68, 0.3); border-left-color: #ef4444; background: rgba(239, 68, 68, 0.1); color: #991b1b; }
     .pn-event-chip.st-CERRADA { border-color: rgba(16, 185, 129, 0.28); border-left-color: #10b981; background: rgba(16, 185, 129, 0.1); color: #065f46; }
+    .pn-event-chip.st-REVISADA_NOMINAS { border-color: rgba(124, 58, 237, 0.28); border-left-color: #7c3aed; background: rgba(124, 58, 237, 0.1); color: #5b21b6; }
     .pn-event-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
     .pn-event-meta { font-size: 0.64rem; opacity: 0.86; display: flex; align-items: center; gap: 0.45rem; }
 
@@ -544,6 +555,7 @@
     .pn-badge-proc { background: rgba(245, 158, 11, 0.14); color: #b45309; }
     .pn-badge-corr { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
     .pn-badge-cerr { background: rgba(16, 185, 129, 0.14); color: #047857; }
+    .pn-badge-rev { background: rgba(124, 58, 237, 0.14); color: #6d28d9; }
 
     .btn-open-pn {
         background: rgba(37, 99, 235, 0.1); color: var(--primary); border: 1px solid rgba(37, 99, 235, 0.25);
@@ -838,14 +850,22 @@
         border-left-color: #34d399;
         color: #d1fae5;
     }
+    [data-theme="dark"] .pn-event-chip.st-REVISADA_NOMINAS {
+        background: rgba(124, 58, 237, 0.24);
+        border-color: rgba(167, 139, 250, 0.45);
+        border-left-color: #a78bfa;
+        color: #ede9fe;
+    }
     [data-theme="dark"] .pn-kpi-pill.kpi-month strong { color: #60a5fa; }
     [data-theme="dark"] .pn-kpi-pill.kpi-corr strong { color: #f87171; }
     [data-theme="dark"] .pn-kpi-pill.kpi-active strong { color: #fbbf24; }
     [data-theme="dark"] .pn-kpi-pill.kpi-closed strong { color: #34d399; }
+    [data-theme="dark"] .pn-kpi-pill.kpi-rev strong { color: #c4b5fd; }
     [data-theme="dark"] .pn-badge-prog { background: rgba(59, 130, 246, 0.24); color: #bfdbfe; }
     [data-theme="dark"] .pn-badge-proc { background: rgba(245, 158, 11, 0.24); color: #fde68a; }
     [data-theme="dark"] .pn-badge-corr { background: rgba(239, 68, 68, 0.26); color: #fecaca; }
     [data-theme="dark"] .pn-badge-cerr { background: rgba(16, 185, 129, 0.24); color: #a7f3d0; }
+    [data-theme="dark"] .pn-badge-rev { background: rgba(124, 58, 237, 0.26); color: #ddd6fe; }
 
     /* ===== Responsive Móvil ===== */
     @media (max-width: 768px) {
@@ -1406,6 +1426,7 @@
                 CORRECCION: 'pn-badge-corr',
                 EN_PROCESO: 'pn-badge-proc',
                 CERRADA: 'pn-badge-cerr',
+                REVISADA_NOMINAS: 'pn-badge-rev',
                 PROGRAMADA: 'pn-badge-prog'
             }[pn.estatus] || 'pn-badge-prog');
 

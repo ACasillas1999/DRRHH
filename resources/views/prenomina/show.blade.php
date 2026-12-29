@@ -19,6 +19,14 @@
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
                 Ver Incidencias del Periodo
             </a>
+            @can('actions.prenomina_participar')
+                @if(in_array(auth()->user()?->Rol, ['Nominas', 'Admin', 'RH'], true))
+                    <button type="button" id="pnd-btn-revisada-nominas" class="btn-revisada-nominas {{ ($prenominaData['estatus'] ?? '') === 'CERRADA' ? '' : 'hidden' }}" onclick="marcarRevisadaNominas(this)" title="Confirmar que Nóminas ya revisó esta prenómina cerrada">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+                        Marcar como Revisada por Nóminas
+                    </button>
+                @endif
+            @endcan
             @can('actions.prenomina_gestionar')
                 <div class="pnd-status-control">
                     <label for="pnd-estatus-select">Estatus:</label>
@@ -621,6 +629,15 @@
     .pn-badge-proc { background: rgba(245, 158, 11, 0.14); color: #b45309; }
     .pn-badge-corr { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
     .pn-badge-cerr { background: rgba(16, 185, 129, 0.14); color: #047857; }
+    .pn-badge-rev { background: rgba(124, 58, 237, 0.14); color: #6d28d9; }
+    .btn-revisada-nominas {
+        display: inline-flex; align-items: center; gap: 0.4rem;
+        background: #7c3aed; color: #fff; border: 1px solid #6d28d9;
+        padding: 0.45rem 0.9rem; border-radius: 9px; font-size: 0.8rem; font-weight: 600;
+        cursor: pointer; font-family: inherit; transition: background 0.15s ease;
+    }
+    .btn-revisada-nominas:hover { background: #6d28d9; }
+    .btn-revisada-nominas:disabled { opacity: 0.65; cursor: not-allowed; }
     .pn-mini-pill {
         font-size: 0.7rem; padding: 0.08rem 0.45rem; border-radius: 9999px;
         background: var(--bg-page); border: 1px solid var(--border-color); color: var(--text-muted);
@@ -789,6 +806,7 @@
     [data-theme="dark"] .pn-badge-proc { background: rgba(245, 158, 11, 0.24); color: #fde68a; }
     [data-theme="dark"] .pn-badge-corr { background: rgba(239, 68, 68, 0.26); color: #fecaca; }
     [data-theme="dark"] .pn-badge-cerr { background: rgba(16, 185, 129, 0.24); color: #a7f3d0; }
+    [data-theme="dark"] .pn-badge-rev { background: rgba(124, 58, 237, 0.26); color: #ddd6fe; }
     [data-theme="dark"] .pnd-pendientes-bar.is-ok { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
     [data-theme="dark"] .pnd-pendientes-bar.has-warn { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
     [data-theme="dark"] .pnd-pend-chip { color: #fde68a; border-color: rgba(251, 191, 36, 0.4); }
@@ -966,11 +984,17 @@
             CORRECCION: 'pn-badge-corr',
             EN_PROCESO: 'pn-badge-proc',
             CERRADA: 'pn-badge-cerr',
+            REVISADA_NOMINAS: 'pn-badge-rev',
             PROGRAMADA: 'pn-badge-prog'
         }[pn.estatus] || 'pn-badge-prog');
 
         const stSel = document.getElementById('pnd-estatus-select');
         if (stSel) stSel.value = pn.estatus;
+
+        const btnRevNom = document.getElementById('pnd-btn-revisada-nominas');
+        if (btnRevNom) {
+            btnRevNom.classList.toggle('hidden', pn.estatus !== 'CERRADA');
+        }
 
         const incLink = document.getElementById('pnd-incidencias-link');
         if (incLink) {
@@ -1443,8 +1467,41 @@
         }
     }
 
+    async function marcarRevisadaNominas(btnEl) {
+        if (!currentDetailPn || currentDetailPn.estatus !== 'CERRADA') return;
+
+        const c = await Swal.fire({
+            icon: 'question',
+            title: '¿Marcar como Revisada por Nóminas?',
+            text: 'El estatus de esta prenómina cambiará de "Cerrada" a "Revisada por Nóminas" y quedará registrado en el historial.',
+            showCancelButton: true,
+            confirmButtonText: 'Sí, marcar como revisada',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#7c3aed',
+            cancelButtonColor: '#64748b'
+        });
+        if (!c.isConfirmed) return;
+
+        if (btnEl) btnEl.disabled = true;
+        try {
+            const resp = await fetch(`/prenomina/${currentDetailPn.id}/revisada-nominas`, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' }
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success) throw new Error(data.error || 'No se pudo actualizar el estatus.');
+            renderDetailPage(data.prenomina);
+            loadPrenominaIncidencias();
+            Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Marcada como Revisada por Nóminas', showConfirmButton: false, timer: 2000 });
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message, confirmButtonText: 'Entendido' });
+        } finally {
+            if (btnEl) btnEl.disabled = false;
+        }
+    }
+
     function openCellEditModal(nEmp, nombre, fechaIso, fechaFmt, currentCode) {
-        if (!PUEDE_EDITAR_CELDAS || currentDetailPn.estatus === 'CERRADA') return;
+        if (!PUEDE_EDITAR_CELDAS || currentDetailPn.estatus === 'CERRADA' || currentDetailPn.estatus === 'REVISADA_NOMINAS') return;
         document.getElementById('ce-emp').value = nEmp;
         document.getElementById('ce-fecha').value = fechaIso;
         document.getElementById('ce-subtitle').textContent = `#${nEmp} — ${nombre} · ${fechaFmt}`;
@@ -1941,7 +1998,7 @@
             return;
         }
 
-        const canClickCell = PUEDE_EDITAR_CELDAS && !pndIncPayload.is_snapshot && currentDetailPn.estatus !== 'CERRADA';
+        const canClickCell = PUEDE_EDITAR_CELDAS && !pndIncPayload.is_snapshot && currentDetailPn.estatus !== 'CERRADA' && currentDetailPn.estatus !== 'REVISADA_NOMINAS';
         tbody.innerHTML = slice.map(r => {
             const safeName = escapeHtmlPnd(r.nombre).replace(/'/g, "\\'");
             const daysTds = (r.days || []).map((code, idx) => {

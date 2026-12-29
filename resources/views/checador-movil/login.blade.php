@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Checador Móvil - Grupo Ascencio</title>
+    <link rel="icon" type="image/png" href="{{ asset('images/favicon.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/favicon.png') }}">
     <link rel="manifest" href="{{ route('checador-movil.manifest') }}">
     <meta name="theme-color" content="#1d4ed8">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -219,16 +221,28 @@
         .pwa-install-btn:hover { background: #dbeafe; }
         .pwa-install-btn:active { transform: scale(0.99); }
         .pwa-install-btn.hidden { display: none; }
+        .brand-logo-img {
+            max-width: 210px;
+            max-height: 52px;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            display: block;
+        }
+        .loader-badge img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: inherit;
+            display: block;
+        }
     </style>
 </head>
 <body>
     <div class="shell">
-        <div class="brand">
-            <div class="brand-badge">AS</div>
-            <div>
-                <div class="brand-title">Gpo Ascencio</div>
-                <div class="brand-sub">Checador Móvil</div>
-            </div>
+        <div class="brand" style="flex-direction: column; gap: 0.35rem; text-align: center;">
+            <img src="{{ asset('images/logo-claro.png') }}" alt="Grupo Ascencio" class="brand-logo-img">
+            <div class="brand-sub">Checador Móvil</div>
         </div>
 
         <div class="card">
@@ -281,7 +295,9 @@
 
     <div class="transition-overlay" id="loginOverlay" aria-hidden="true">
         <div class="loader-ring">
-            <div class="loader-badge">AS</div>
+            <div class="loader-badge" style="padding: 0; overflow: hidden; background: transparent;">
+                <img src="{{ asset('images/favicon.png') }}" alt="Grupo Ascencio">
+            </div>
         </div>
         <div class="loader-text">Verificando acceso...</div>
     </div>
