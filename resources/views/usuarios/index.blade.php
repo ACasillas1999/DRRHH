@@ -10,6 +10,21 @@
     .status-error { border: 1px solid var(--baja); color: var(--baja); background-color: rgba(220, 38, 38, 0.05); }
 
     .top-row { display: flex; justify-content: flex-end; margin-bottom: 1.5rem; }
+
+    /* 12-29: buscador + filtros (Rol / Estado) en la misma fila que "+ Agregar Usuario" */
+    .top-row { justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+    .filtros-usuarios { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; flex: 1; }
+    .filtros-usuarios input,
+    .filtros-usuarios select {
+        padding: 0.5rem 0.75rem;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        background-color: var(--bg-card);
+        color: var(--text-main);
+        font-size: 0.85rem;
+    }
+    .filtros-usuarios input { flex: 1; min-width: 220px; max-width: 420px; }
+    .contador-usuarios { font-size: 0.78rem; color: var(--text-muted); margin: -1rem 0 0.75rem 0.25rem; }
     /* .btn, .modal-*, .campo, .form-actions y .errores vienen del partial usuarios._modal-crear */
 
     .table-card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 20px; box-shadow: var(--shadow-sm); overflow-x: auto; }
@@ -77,8 +92,27 @@
     @endif
 
     <div class="top-row">
+        {{-- 12-29: buscador y filtros; filtran en el navegador las filas ya cargadas (no recargan la página) --}}
+        <div class="filtros-usuarios">
+            <input type="search" id="buscar-usuario" placeholder="Buscar por usuario, nombre, rol, correo o teléfono..."
+                   oninput="filtrarUsuarios()" autocomplete="off">
+            {{-- Roles que tienen los usuarios de la tabla (incluye roles que ya no existen en /roles, p. ej. BAJA) --}}
+            <select id="filtro-rol" onchange="filtrarUsuarios()">
+                <option value="">Todos los roles</option>
+                @foreach($usuarios->pluck('Rol')->filter()->unique()->sort() as $rolOpcion)
+                    <option value="{{ $rolOpcion }}">{{ $rolOpcion }}</option>
+                @endforeach
+            </select>
+            <select id="filtro-estado" onchange="filtrarUsuarios()">
+                <option value="">Activos y desactivados</option>
+                <option value="1">Solo activos</option>
+                <option value="0">Solo desactivados</option>
+            </select>
+        </div>
         <button type="button" class="btn btn-primary" onclick="abrirModalCrear()">+ Agregar Usuario</button>
     </div>
+    {{-- Cuántos usuarios quedan visibles con los filtros --}}
+    <p id="contador-usuarios" class="contador-usuarios"></p>
 
     <div class="table-card">
         <table>
@@ -99,7 +133,11 @@
                             : null;
                         $enLinea = $ultimaConn && $ultimaConn->diffInMinutes($ahoraMxTabla, false) <= 5 && $ultimaConn->diffInMinutes($ahoraMxTabla, false) >= -1;
                     @endphp
-                    <tr class="{{ $activo ? '' : 'fila-inactiva' }}">
+                    {{-- 12-29: data-* para el buscador: texto donde se busca, rol exacto y si está activo --}}
+                    <tr class="fila-usuario {{ $activo ? '' : 'fila-inactiva' }}"
+                        data-busqueda="{{ $u->Username }} {{ $u->Nombre }} {{ $u->Rol }} {{ $u->Correo }} {{ $u->Telefono }}"
+                        data-rol="{{ $u->Rol }}"
+                        data-activo="{{ $activo ? '1' : '0' }}">
                         <td>
                             {{ $u->Username }}
                             @unless($activo)
@@ -148,6 +186,10 @@
                 @empty
                     <tr><td colspan="7" class="empty-state">No hay usuarios registrados.</td></tr>
                 @endforelse
+                {{-- 12-29: se muestra cuando los filtros no dejan ningún usuario --}}
+                <tr id="sin-resultados-usuarios" style="display: none;">
+                    <td colspan="7" class="empty-state">Ningún usuario coincide con la búsqueda.</td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -164,6 +206,43 @@
 
 @push('scripts')
 <script>
+    // --- 12-29: BUSCADOR Y FILTROS DE USUARIOS (en el navegador, sobre las filas ya cargadas) ---
+
+    // Quita acentos y pasa a minúsculas: "GARCÍA" y "garcia" quedan iguales
+    function normalizarBusqueda(texto) {
+        return (texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    }
+
+    // Muestra solo las filas que cumplen texto + rol + estado, y actualiza el contador
+    function filtrarUsuarios() {
+        const texto = normalizarBusqueda(document.getElementById('buscar-usuario').value);
+        const rol = document.getElementById('filtro-rol').value;
+        const estado = document.getElementById('filtro-estado').value; // '' = todos, '1' activos, '0' desactivados
+
+        const filas = document.querySelectorAll('tr.fila-usuario');
+        let visibles = 0;
+
+        filas.forEach(fila => {
+            const coincideTexto = !texto || normalizarBusqueda(fila.dataset.busqueda).includes(texto);
+            const coincideRol = !rol || fila.dataset.rol === rol;
+            const coincideEstado = !estado || fila.dataset.activo === estado;
+            const mostrar = coincideTexto && coincideRol && coincideEstado;
+
+            fila.style.display = mostrar ? '' : 'none';
+            if (mostrar) visibles++;
+        });
+
+        // Mensaje "ningún usuario coincide" solo si hay usuarios pero ninguno pasa los filtros
+        document.getElementById('sin-resultados-usuarios').style.display =
+            (filas.length > 0 && visibles === 0) ? '' : 'none';
+
+        document.getElementById('contador-usuarios').textContent =
+            `Mostrando ${visibles} de ${filas.length} usuarios`;
+    }
+
+    // Al cargar la página: poner el contador (y respetar lo que el navegador haya dejado escrito al regresar)
+    document.addEventListener('DOMContentLoaded', filtrarUsuarios);
+
     // 12-18: confirma antes de desactivar/activar. Regresa false para detener el envío normal del
     // formulario; si la persona confirma, se manda a mano con form.submit().
     function confirmarCambioActivo(event, form, username, activo) {
