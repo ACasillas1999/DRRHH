@@ -750,24 +750,29 @@
                         <option value="INC INT">Incapacidad interna (INC INT)</option>
                     </select>
                 </div>
-                {{-- 12-29: formatos de permiso; solo se muestra con PCS / PSS (lo controla actualizarFormatoPermiso()) --}}
-                <div id="me-formato-permiso" class="hidden" style="background-color: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25); padding: 0.6rem 0.75rem; border-radius: 8px;">
-                    <p id="me-formato-titulo" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main); margin: 0 0 0.45rem 0;">Formato de permiso</p>
-                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                        {{-- Formato vacío, para llenar a mano --}}
-                        <button type="button" class="btn-secondary" onclick="descargarFormatoPermiso(false)" style="padding: 0.4rem 0.8rem; font-size: 0.78rem; height: auto;">
-                            Formato en blanco
-                        </button>
-                        {{-- Formato con empresa, nombre, puesto, fechas y el motivo escrito abajo --}}
-                        <button type="button" class="btn-secondary" onclick="descargarFormatoPermiso(true)" style="padding: 0.4rem 0.8rem; font-size: 0.78rem; height: auto;">
-                            Formato autorrellenado
-                        </button>
-                    </div>
-                </div>
                 <div>
                     <label for="me-edit-justificacion-text" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Justificación / Motivo (obligatorio):</label>
                     <textarea id="me-edit-justificacion-text" class="form-control" rows="3" style="width: 100%; margin-top: 0.25rem; padding: 0.45rem; border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-card); color: var(--text-main); font-family: inherit;" placeholder="Ej. Presentó justificante médico o aviso de retraso..."></textarea>
                     <span class="error-msg-modal hidden" id="me-justificacion-error">La justificación debe tener al menos 4 caracteres.</span>
+                </div>
+                {{-- 12-29: formatos de permiso, DEBAJO del motivo para que primero se escriba el motivo.
+                     Solo se muestra con PCS / PSS (lo controla actualizarFormatoPermiso()) --}}
+                <div id="me-formato-permiso" class="hidden" style="background-color: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25); padding: 0.6rem 0.75rem; border-radius: 8px;">
+                    <p id="me-formato-titulo" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main); margin: 0 0 0.45rem 0;">Formato de permiso</p>
+                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                        {{-- Formato vacío, para llenar a mano (siempre disponible) --}}
+                        <button type="button" class="btn-secondary" onclick="descargarFormatoPermiso(false)" style="padding: 0.4rem 0.8rem; font-size: 0.78rem; height: auto;">
+                            Formato en blanco
+                        </button>
+                        {{-- Formato con empresa, nombre, puesto, fechas y el motivo; se habilita cuando hay motivo (mín. 4 caracteres) --}}
+                        <button type="button" id="me-btn-formato-llenado" class="btn-secondary" onclick="descargarFormatoPermiso(true)" disabled style="padding: 0.4rem 0.8rem; font-size: 0.78rem; height: auto;">
+                            Formato autorrellenado
+                        </button>
+                    </div>
+                    {{-- Aviso mientras el botón de autorrellenado está deshabilitado --}}
+                    <p id="me-formato-aviso" style="font-size: 0.74rem; color: var(--text-muted); margin: 0.4rem 0 0 0;">
+                        Escribe el motivo para generar el formato autorrellenado.
+                    </p>
                 </div>
             </div>
         </div>
@@ -2793,6 +2798,8 @@
         if (editJust) {
             editJust.value = data.justificacion;
         }
+        // 12-29: el motivo puede venir ya escrito (justificación anterior) → revisar el botón de autorrellenado
+        revisarMotivoFormato();
 
         // Mostrar modal de edición
         const editModal = document.getElementById('matrixEditModal');
@@ -2934,6 +2941,27 @@
                 ? 'Formato de permiso con goce de sueldo'
                 : 'Formato de permiso sin goce de sueldo';
         }
+        revisarMotivoFormato();
+    }
+
+    // Habilita "Formato autorrellenado" solo si el motivo tiene al menos 4 caracteres
+    // (misma regla que "Enviar Solicitud"); mientras no, se ve gris y aparece el aviso
+    function motivoFormatoValido() {
+        const motivo = (document.getElementById('me-edit-justificacion-text')?.value || '').trim();
+        return motivo.length >= 4;
+    }
+
+    function revisarMotivoFormato() {
+        const btn = document.getElementById('me-btn-formato-llenado');
+        const aviso = document.getElementById('me-formato-aviso');
+        const valido = motivoFormatoValido();
+
+        if (btn) {
+            btn.disabled = !valido;
+            btn.style.opacity = valido ? '1' : '0.5';
+            btn.style.cursor = valido ? 'pointer' : 'not-allowed';
+        }
+        if (aviso) aviso.classList.toggle('hidden', valido);
     }
 
     // Descarga el formato del tipo elegido: en blanco, o llenado con empleado + fecha + motivo escrito
@@ -2943,6 +2971,12 @@
 
         if (!llenado) {
             window.location.href = FORMATO_PERMISO_URL.replace('__TIPO__', tipo);
+            return;
+        }
+
+        // Por si acaso: sin motivo válido no se genera el autorrellenado
+        if (!motivoFormatoValido()) {
+            revisarMotivoFormato();
             return;
         }
 
@@ -2956,6 +2990,8 @@
 
     // Al cambiar el estado solicitado, se actualiza el recuadro
     document.getElementById('me-edit-tipo')?.addEventListener('change', actualizarFormatoPermiso);
+    // Mientras se escribe el motivo, se revisa si ya se puede generar el autorrellenado
+    document.getElementById('me-edit-justificacion-text')?.addEventListener('input', revisarMotivoFormato);
 
     function saveMatrixJustification(btnEl) {
         const nEmpleado = document.getElementById('me-edit-emp').value;
