@@ -55,8 +55,9 @@ class PrenominaController extends Controller
                 ->whereMonth('Fecha_Cierre', $mesActual)
                 ->count(),
             'en_correccion' => Prenomina::where('Estatus', Prenomina::ESTATUS_CORRECCION)->count(),
-            'activas'       => Prenomina::whereIn('Estatus', [Prenomina::ESTATUS_PROGRAMADA, Prenomina::ESTATUS_EN_PROCESO])->count(),
-            'cerradas'      => Prenomina::where('Estatus', Prenomina::ESTATUS_CERRADA)->count(),
+            'activas'           => Prenomina::whereIn('Estatus', [Prenomina::ESTATUS_PROGRAMADA, Prenomina::ESTATUS_EN_PROCESO])->count(),
+            'cerradas'          => Prenomina::where('Estatus', Prenomina::ESTATUS_CERRADA)->count(),
+            'revisadas_nominas' => Prenomina::where('Estatus', Prenomina::ESTATUS_REVISADA_NOMINAS)->count(),
         ];
 
         $tiposPago = Prenomina::TIPOS_PAGO;
@@ -116,7 +117,7 @@ class PrenominaController extends Controller
 
         $pendientes = $this->calcularPendientes($prenomina);
 
-        if ($prenomina->Estatus === Prenomina::ESTATUS_CERRADA && is_array($prenomina->Snapshot_Json) && !empty($prenomina->Snapshot_Json['has_period'])) {
+        if ($prenomina->estaCerrada() && is_array($prenomina->Snapshot_Json) && !empty($prenomina->Snapshot_Json['has_period'])) {
             $snap = $prenomina->Snapshot_Json;
             $snap['is_snapshot'] = true;
             $snap['snapshot_fecha'] = $prenomina->Snapshot_Fecha ? $prenomina->Snapshot_Fecha->format('d/m/Y H:i') : '';
@@ -651,6 +652,12 @@ class PrenominaController extends Controller
             'Usuario_Rol'    => $user?->Rol ?: '',
         ]);
 
+        $fechaCierreFmt = Carbon::parse($fechaCierre)->format('d/m/Y');
+        $labelInicial = Prenomina::ESTATUS_LABELS[$prenomina->Estatus] ?? $prenomina->Estatus;
+        $this->registrarHistorialPrenomina(
+            "Prenómina #{$prenomina->id} creada: \"{$prenomina->Titulo}\" ({$prenomina->Tipo_Pago}, cierre {$fechaCierreFmt}) — Estatus: {$labelInicial}."
+        );
+
         $prenomina->load(['adjuntos', 'mensajes']);
 
         return response()->json([
@@ -724,7 +731,11 @@ class PrenominaController extends Controller
         }
         if (array_key_exists('estatus', $validated)) {
             $updates['Estatus'] = $validated['estatus'];
-            if ($validated['estatus'] === Prenomina::ESTATUS_CERRADA && $estatusAnterior !== Prenomina::ESTATUS_CERRADA) {
+            $estadosCerrados = [Prenomina::ESTATUS_CERRADA, Prenomina::ESTATUS_REVISADA_NOMINAS];
+            $eraCerrada = in_array($estatusAnterior, $estadosCerrados, true);
+            $seraCerrada = in_array($validated['estatus'], $estadosCerrados, true);
+
+            if ($seraCerrada && !$eraCerrada) {
                 $pendientes = $this->calcularPendientes($prenomina);
                 if ($pendientes['total'] > 0 && !$request->boolean('forzar_cierre')) {
                     return response()->json([
@@ -741,7 +752,7 @@ class PrenominaController extends Controller
                 $updates['Cerrado_Fecha'] = $ahoraMx;
                 $updates['Snapshot_Json'] = $this->buildIncidenciasPayload($prenomina);
                 $updates['Snapshot_Fecha'] = $ahoraMx;
-            } elseif ($estatusAnterior === Prenomina::ESTATUS_CERRADA && $validated['estatus'] !== Prenomina::ESTATUS_CERRADA) {
+            } elseif ($eraCerrada && !$seraCerrada) {
                 $updates['Cerrado_Por'] = null;
                 $updates['Cerrado_Nombre'] = null;
                 $updates['Cerrado_Fecha'] = null;
@@ -753,6 +764,7 @@ class PrenominaController extends Controller
         $prenomina->update($updates);
 
         if (isset($updates['Estatus']) && $updates['Estatus'] !== $estatusAnterior) {
+            $labelAnterior = Prenomina::ESTATUS_LABELS[$estatusAnterior] ?? $estatusAnterior;
             $labelNuevo = Prenomina::ESTATUS_LABELS[$updates['Estatus']] ?? $updates['Estatus'];
             $extraMsg = $updates['Estatus'] === Prenomina::ESTATUS_CERRADA
                 ? ' (Se guardó foto congelada de los datos del periodo).'
@@ -765,6 +777,8 @@ class PrenominaController extends Controller
                 'Usuario_Nombre' => $nombreUsuario,
                 'Usuario_Rol'    => $user?->Rol ?: '',
             ]);
+
+            $this->registrarCambioEstatusHistorial($prenomina, $estatusAnterior, $updates['Estatus']);
         }
 
         $prenomina->load(['adjuntos', 'mensajes']);
@@ -847,7 +861,9 @@ class PrenominaController extends Controller
 
         // Si estaba PROGRAMADA, al subir el primer documento pasa automáticamente a EN_PROCESO
         if ($prenomina->Estatus === Prenomina::ESTATUS_PROGRAMADA) {
+            $estatusAnterior = $prenomina->Estatus;
             $prenomina->update(['Estatus' => Prenomina::ESTATUS_EN_PROCESO]);
+            $this->registrarCambioEstatusHistorial($prenomina, $estatusAnterior, Prenomina::ESTATUS_EN_PROCESO, 'al adjuntar documento');
         }
 
         PrenominaMensaje::create([
@@ -1043,10 +1059,15 @@ class PrenominaController extends Controller
         ]);
 
         // Al notificar una corrección, marcar la prenómina en estatus CORRECCION (si no está cerrada)
-        if ($tipo === PrenominaMensaje::TIPO_CORRECCION && $prenomina->Estatus !== Prenomina::ESTATUS_CERRADA) {
-            $prenomina->update(['Estatus' => Prenomina::ESTATUS_CORRECCION]);
-        } elseif ($prenomina->Estatus === Prenomina::ESTATUS_PROGRAMADA) {
+        $estatusAnterior = $prenomina->Estatus;
+        if ($tipo === PrenominaMensaje::TIPO_CORRECCION && !$prenomina->estaCerrada()) {
+            if ($estatusAnterior !== Prenomina::ESTATUS_CORRECCION) {
+                $prenomina->update(['Estatus' => Prenomina::ESTATUS_CORRECCION]);
+                $this->registrarCambioEstatusHistorial($prenomina, $estatusAnterior, Prenomina::ESTATUS_CORRECCION, 'corrección notificada');
+            }
+        } elseif ($estatusAnterior === Prenomina::ESTATUS_PROGRAMADA) {
             $prenomina->update(['Estatus' => Prenomina::ESTATUS_EN_PROCESO]);
+            $this->registrarCambioEstatusHistorial($prenomina, $estatusAnterior, Prenomina::ESTATUS_EN_PROCESO, 'al publicar comentario');
         }
 
         $prenomina->load(['adjuntos', 'mensajes']);
@@ -1096,7 +1117,9 @@ class PrenominaController extends Controller
             ->count();
 
         if ($restantes === 0 && $prenomina->Estatus === Prenomina::ESTATUS_CORRECCION) {
+            $estatusAnterior = $prenomina->Estatus;
             $prenomina->update(['Estatus' => Prenomina::ESTATUS_EN_PROCESO]);
+            $this->registrarCambioEstatusHistorial($prenomina, $estatusAnterior, Prenomina::ESTATUS_EN_PROCESO, 'correcciones resueltas');
         }
 
         PrenominaMensaje::create([
@@ -1131,15 +1154,20 @@ class PrenominaController extends Controller
         $nombreUsuario = $user?->Nombre ?: ($user?->Username ?: 'RH');
         $ahoraMx = now('America/Mexico_City');
 
+        $estatusAnterior = $prenomina->Estatus;
         $updates = [
             'VoBo_RH_Por'    => $user?->ID,
             'VoBo_RH_Nombre' => $nombreUsuario,
             'VoBo_RH_Fecha'  => $ahoraMx,
         ];
-        if ($prenomina->Estatus === Prenomina::ESTATUS_PROGRAMADA) {
+        if ($estatusAnterior === Prenomina::ESTATUS_PROGRAMADA) {
             $updates['Estatus'] = Prenomina::ESTATUS_EN_PROCESO;
         }
         $prenomina->update($updates);
+
+        if (isset($updates['Estatus']) && $updates['Estatus'] !== $estatusAnterior) {
+            $this->registrarCambioEstatusHistorial($prenomina, $estatusAnterior, $updates['Estatus'], 'VoBo de RH');
+        }
 
         PrenominaMensaje::create([
             'prenomina_id'   => $prenomina->id,
@@ -1262,6 +1290,58 @@ class PrenominaController extends Controller
     }
 
     /**
+     * Después de que la prenómina está CERRADA, Nóminas (o Admin/RH) puede cambiar el estatus
+     * a REVISADA_NOMINAS para dejar constancia de que ya fue revisada por su área.
+     */
+    public function marcarRevisadaNominas(Request $request, int $id): JsonResponse
+    {
+        $prenomina = Prenomina::find($id);
+        if (!$prenomina) {
+            return response()->json(['success' => false, 'error' => 'Prenómina no encontrada.'], 404);
+        }
+
+        $user = auth()->user();
+        $puedeRevisar = $user && in_array($user->Rol, ['Nominas', 'Admin', 'RH'], true);
+        if (!$puedeRevisar) {
+            return response()->json(['success' => false, 'error' => 'Solo Nóminas, RH o Admin pueden marcar la prenómina como Revisada por Nóminas.'], 403);
+        }
+
+        if ($prenomina->Estatus === Prenomina::ESTATUS_REVISADA_NOMINAS) {
+            return response()->json(['success' => false, 'error' => 'Esta prenómina ya se encuentra marcada como Revisada por Nóminas.'], 422);
+        }
+
+        if ($prenomina->Estatus !== Prenomina::ESTATUS_CERRADA) {
+            return response()->json(['success' => false, 'error' => 'La prenómina debe estar en estatus "Cerrada" antes de marcarla como Revisada por Nóminas.'], 422);
+        }
+
+        $nombreUsuario = $user->Nombre ?: ($user->Username ?: 'Nóminas');
+        $estatusAnterior = $prenomina->Estatus;
+
+        $prenomina->update([
+            'Estatus' => Prenomina::ESTATUS_REVISADA_NOMINAS,
+        ]);
+
+        PrenominaMensaje::create([
+            'prenomina_id'   => $prenomina->id,
+            'Tipo'           => PrenominaMensaje::TIPO_SISTEMA,
+            'Mensaje'        => 'Marcó la prenómina como Revisada por Nóminas.',
+            'Usuario_ID'     => $user->ID,
+            'Usuario_Nombre' => $nombreUsuario,
+            'Usuario_Rol'    => $user->Rol ?: '',
+        ]);
+
+        $this->registrarCambioEstatusHistorial($prenomina, $estatusAnterior, Prenomina::ESTATUS_REVISADA_NOMINAS, 'revisión de Nóminas');
+
+        $prenomina->load(['adjuntos', 'mensajes']);
+
+        return response()->json([
+            'success'   => true,
+            'message'   => 'Prenómina marcada como Revisada por Nóminas.',
+            'prenomina' => $this->serializeDetail($prenomina),
+        ]);
+    }
+
+    /**
      * Actualiza un punto del checklist de control de la prenómina.
      */
     public function actualizarChecklist(Request $request, int $id): JsonResponse
@@ -1315,7 +1395,7 @@ class PrenominaController extends Controller
             return response()->json(['success' => false, 'error' => 'Prenómina no encontrada.'], 404);
         }
 
-        if ($prenomina->Estatus === Prenomina::ESTATUS_CERRADA) {
+        if ($prenomina->estaCerrada()) {
             return response()->json(['success' => false, 'error' => 'La prenómina está cerrada; reábrela para modificar incidencias.'], 422);
         }
 
@@ -1382,6 +1462,31 @@ class PrenominaController extends Controller
     /**
      * Serializa el resumen para tarjetas del calendario.
      */
+    private function registrarCambioEstatusHistorial(Prenomina $prenomina, string $estatusAnterior, string $estatusNuevo, ?string $motivo = null): void
+    {
+        if ($estatusAnterior === $estatusNuevo) {
+            return;
+        }
+
+        $labelAnterior = Prenomina::ESTATUS_LABELS[$estatusAnterior] ?? $estatusAnterior;
+        $labelNuevo = Prenomina::ESTATUS_LABELS[$estatusNuevo] ?? $estatusNuevo;
+        $sufijo = $motivo ? " ({$motivo})" : '';
+
+        $this->registrarHistorialPrenomina(
+            "Cambio de estatus en Prenómina #{$prenomina->id} \"{$prenomina->Titulo}\" ({$prenomina->Tipo_Pago}): {$labelAnterior} → {$labelNuevo}{$sufijo}."
+        );
+    }
+
+    private function registrarHistorialPrenomina(string $cambio): void
+    {
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => 0,
+            'Cambio'     => Str::limit($cambio, 255, ''),
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+    }
+
     private function serializeSummary(Prenomina $p): array
     {
         return [
@@ -1439,7 +1544,7 @@ class PrenominaController extends Controller
             'vobo_nomina_fecha'       => $p->VoBo_Nomina_Fecha ? $p->VoBo_Nomina_Fecha->format('d/m/Y H:i') : '',
             'cerrado_nombre'          => $p->Cerrado_Nombre ?: '',
             'cerrado_fecha'           => $p->Cerrado_Fecha ? $p->Cerrado_Fecha->format('d/m/Y H:i') : '',
-            'is_snapshot'             => $p->Estatus === Prenomina::ESTATUS_CERRADA && is_array($p->Snapshot_Json),
+            'is_snapshot'             => $p->estaCerrada() && is_array($p->Snapshot_Json),
             'snapshot_fecha'          => $p->Snapshot_Fecha ? $p->Snapshot_Fecha->format('d/m/Y H:i') : '',
             'checklist'               => $p->checklistNormalizado(),
             'correcciones_pendientes' => $correccionesPendientes,

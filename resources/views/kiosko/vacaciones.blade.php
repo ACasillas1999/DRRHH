@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kiosko de Vacaciones - Grupo Ascencio</title>
+    <link rel="icon" type="image/png" href="{{ asset('images/favicon.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/favicon.png') }}">
+    <link rel="apple-touch-icon" href="{{ asset('images/favicon.png') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -98,8 +101,17 @@
 
         .hero-brand {
             display: flex;
-            align-items: center;
-            gap: 0.9rem;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.45rem;
+        }
+        .hero-logo-img {
+            max-width: 210px;
+            max-height: 52px;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            display: block;
         }
         .hero-logo {
             width: 48px;
@@ -636,11 +648,8 @@
         <aside class="kiosk-hero">
             <div class="hero-inner">
                 <div class="hero-brand">
-                    <div class="hero-logo">AS</div>
-                    <div>
-                        <div class="hero-brand-title">Grupo Ascencio</div>
-                        <div class="hero-brand-sub">Kiosko de Autoservicio · Recursos Humanos</div>
-                    </div>
+                    <img src="{{ asset('images/logo-oscuro.png') }}?v=2" alt="Grupo Ascencio" class="hero-logo-img">
+                    <div class="hero-brand-sub">Kiosko de Autoservicio · Recursos Humanos</div>
                 </div>
 
                 <div class="hero-clock-block">
