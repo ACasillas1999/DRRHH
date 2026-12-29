@@ -128,10 +128,23 @@
                         </div>
                     </div>
 
+                    @php
+                        $notifKeys = [
+                            'vacaciones_notificar_rh',
+                            'vacaciones_notificar_nomina',
+                            'incapacidades_notificar_rh',
+                            'incapacidades_notificar_nomina',
+                        ];
+                    @endphp
                     @foreach ($catalogo as $section => $items)
+                        @php
+                            $itemsSeccion = $section === 'actions'
+                                ? array_filter($items, fn ($k) => !in_array($k, $notifKeys, true), ARRAY_FILTER_USE_KEY)
+                                : $items;
+                        @endphp
                         <div class="perm-seccion">
                             <h3>{{ $section === 'modules' ? 'Acceso a módulos' : 'Acciones' }}</h3>
-                            @foreach ($items as $key => $def)
+                            @foreach ($itemsSeccion as $key => $def)
                                 @php $on = $role->hasPermission("{$section}.{$key}"); @endphp {{-- Estado real: tabla pivote --}}
                                 <div class="perm-row">
                                     <div>
@@ -145,6 +158,27 @@
                             @endforeach
                         </div>
                     @endforeach
+
+                    @php
+                        $itemsNotif = array_filter($catalogo['actions'] ?? [], fn ($k) => in_array($k, $notifKeys, true), ARRAY_FILTER_USE_KEY);
+                    @endphp
+                    @if (!empty($itemsNotif))
+                        <div class="perm-seccion">
+                            <h3>Notificaciones (WhatsApp y Campana)</h3>
+                            @foreach ($itemsNotif as $key => $def)
+                                @php $on = $role->hasPermission("actions.{$key}"); @endphp
+                                <div class="perm-row">
+                                    <div>
+                                        <div class="perm-label">{{ $def['label'] }}</div>
+                                        <div class="perm-desc">{{ $def['desc'] }}</div>
+                                    </div>
+                                    <button type="button" class="perm-toggle {{ $on ? 'on' : '' }}"
+                                            aria-pressed="{{ $on ? 'true' : 'false' }}" aria-label="{{ $def['label'] }}"
+                                            onclick="togglePermiso(this, {{ $role->id }}, 'actions', '{{ $key }}')"></button>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             @empty
                 <p style="color: var(--text-muted); text-align: center; padding: 2rem;">No hay roles. Corre <code>php artisan db:seed --class=RolesSeeder</code>.</p>

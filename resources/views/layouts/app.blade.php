@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Recursos Humanos') - Grupo Ascencio</title>
-    <link rel="icon" type="image/png" href="{{ asset('images/favicon.png') }}">
-    <link rel="shortcut icon" type="image/png" href="{{ asset('images/favicon.png') }}">
-    <link rel="apple-touch-icon" href="{{ asset('images/favicon.png') }}">
+    <link rel="icon" type="image/png" href="{{ asset('images/favicon.png') }}?v=2">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/favicon.png') }}?v=2">
+    <link rel="apple-touch-icon" href="{{ asset('images/favicon.png') }}?v=2">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -774,7 +774,7 @@
         <div class="sidebar-header">
             <img src="{{ asset('images/logo-claro.png') }}" alt="Grupo Ascencio" class="sidebar-logo sidebar-logo-light">
             <img src="{{ asset('images/logo-oscuro.png') }}?v=2" alt="Grupo Ascencio" class="sidebar-logo sidebar-logo-dark">
-            <img src="{{ asset('images/favicon.png') }}" alt="Grupo Ascencio" class="sidebar-logo-icon">
+            <img src="{{ asset('images/favicon.png') }}?v=2" alt="Grupo Ascencio" class="sidebar-logo-icon">
         </div>
 
         <nav class="sidebar-menu">

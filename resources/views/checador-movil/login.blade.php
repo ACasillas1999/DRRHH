@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Checador Móvil - Grupo Ascencio</title>
-    <link rel="icon" type="image/png" href="{{ asset('images/favicon.png') }}">
-    <link rel="shortcut icon" type="image/png" href="{{ asset('images/favicon.png') }}">
+    <link rel="icon" type="image/png" href="{{ asset('images/favicon.png') }}?v=2">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/favicon.png') }}?v=2">
     <link rel="manifest" href="{{ route('checador-movil.manifest') }}">
     <meta name="theme-color" content="#1d4ed8">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -296,7 +296,7 @@
     <div class="transition-overlay" id="loginOverlay" aria-hidden="true">
         <div class="loader-ring">
             <div class="loader-badge" style="padding: 0; overflow: hidden; background: transparent;">
-                <img src="{{ asset('images/favicon.png') }}" alt="Grupo Ascencio">
+                <img src="{{ asset('images/favicon.png') }}?v=2" alt="Grupo Ascencio">
             </div>
         </div>
         <div class="loader-text">Verificando acceso...</div>

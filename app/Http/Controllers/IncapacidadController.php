@@ -7,7 +7,10 @@ use App\Models\Incapacidad;
 use App\Models\IncapacidadDocumento;
 use App\Models\Incidencia;
 use App\Models\LaboralEmpleado;
+use App\Models\NotificacionUsuario;
 use App\Models\Personal;
+use App\Models\Usuario;
+use App\Services\WhatsAppService;
 use App\Support\AsistenciaHelper;
 use Carbon\Carbon;
 use App\Http\Controllers\Concerns\ValidaTipoPago;
@@ -353,6 +356,48 @@ class IncapacidadController extends Controller
             $this->registrarDocumento($incapacidad, Incapacidad::FASE_INICIO, $tipoDocInicial, $rutaDocumento, $nombreOriginal);
         }
 
+        // Notificación por WhatsApp (misma plantilla notificacion_rh_sistema)
+        $laboral->loadMissing(['personal', 'jefeDirecto']);
+        $wa = app(WhatsAppService::class);
+        $fiFmt = Carbon::parse($fechaInicio)->format('d/m/Y');
+        $ffFmt = Carbon::parse($fechaFin)->format('d/m/Y');
+        $tipoLabel = Incapacidad::etiquetaTipo($incapacidad->Descripcion);
+        $nombreEmp = $laboral->personal?->Nombre_Completo ?: "Empleado #{$nEmpleado}";
+        $periodoTxt = "{$fiFmt} al {$ffFmt} ({$totalDias} día(s))";
+
+        if ($jefeDirectoId !== null && $incapacidad->VoBo_Jefe_Fecha === null) {
+            $jefeUser = $laboral->jefeDirecto ?: Usuario::find($jefeDirectoId);
+            $wa->notifySolicitudToUser(
+                $jefeUser,
+                'Incapacidades',
+                $incapacidad->ID,
+                "{$nombreEmp} (#{$nEmpleado})",
+                $periodoTxt,
+                "Pendiente tu VoBo de Jefe Directo ({$tipoLabel})",
+                $user ? (int) $user->ID : null
+            );
+        } else {
+            $wa->notifySolicitudToPermission(
+                'actions.incapacidades_notificar_rh',
+                'Incapacidades',
+                $incapacidad->ID,
+                "{$nombreEmp} (#{$nEmpleado})",
+                $periodoTxt,
+                "Pendiente aprobación final de RH ({$tipoLabel})",
+                $laboral->Tipo_Pago,
+                $user ? (int) $user->ID : null
+            );
+        }
+
+        $wa->notifySolicitudToEmpleado(
+            $laboral->personal,
+            'Incapacidades',
+            $incapacidad->ID,
+            $periodoTxt,
+            "Solicitud registrada ({$tipoLabel}) — Pendiente de autorización",
+            [$user?->Telefono]
+        );
+
         // Si la registró el propio jefe directo su VoBo ya quedó puesto (12-17): pasa directo a RH
         $mensaje = ($jefeDirectoId !== null && $incapacidad->VoBo_Jefe_Fecha === null)
             ? 'Solicitud de incapacidad enviada. Primero requiere el visto bueno del Jefe Directo y después la aprobación final de RH.'
@@ -440,6 +485,54 @@ class IncapacidadController extends Controller
             'Fecha_Hora' => $ahoraMx,
         ]);
 
+        // Notificar al solicitante (campana) + WhatsApp a RH, solicitante y empleado
+        $nombreEmp = $incapacidad->personal?->Nombre_Completo ?: 'Empleado #' . $incapacidad->N_Empleado;
+        $tipoLabel = Incapacidad::etiquetaTipo($incapacidad->Descripcion);
+        $periodoTxt = "{$fi} al {$ff} ({$incapacidad->Total_Dias} día(s))";
+
+        NotificacionUsuario::notificar(
+            $incapacidad->Solicitante ? (int) $incapacidad->Solicitante : null,
+            'incapacidades',
+            'VOBO_JEFE',
+            "VoBo de Jefe Directo — {$nombreEmp}",
+            "Tu solicitud de incapacidad ({$tipoLabel}, {$periodoTxt}) recibió VoBo de {$nombreRevisor}. Pendiente de aprobación final de RH.",
+            route('incapacidades.index'),
+            (int) $incapacidad->ID,
+            (int) $user->ID
+        );
+
+        $wa = app(WhatsAppService::class);
+        $wa->notifySolicitudToPermission(
+            'actions.incapacidades_notificar_rh',
+            'Incapacidades',
+            $incapacidad->ID,
+            "{$nombreEmp} (#{$incapacidad->N_Empleado})",
+            $periodoTxt,
+            "VoBo de Jefe Directo por {$nombreRevisor} ({$tipoLabel}) — Pendiente aprobación final de RH",
+            $incapacidad->personal?->laboral?->Tipo_Pago,
+            (int) $user->ID
+        );
+        $solUserVobo = $incapacidad->Solicitante ? Usuario::find((int) $incapacidad->Solicitante) : null;
+        if ($solUserVobo) {
+            $wa->notifySolicitudToUser(
+                $solUserVobo,
+                'Incapacidades',
+                $incapacidad->ID,
+                "{$nombreEmp} (#{$incapacidad->N_Empleado})",
+                $periodoTxt,
+                "VoBo de Jefe Directo por {$nombreRevisor} — Pendiente aprobación de RH",
+                (int) $user->ID
+            );
+        }
+        $wa->notifySolicitudToEmpleado(
+            $incapacidad->personal,
+            'Incapacidades',
+            $incapacidad->ID,
+            $periodoTxt,
+            "VoBo de Jefe Directo otorgado ({$tipoLabel}) — Pendiente aprobación final de RH",
+            [$solUserVobo?->Telefono, $user->Telefono]
+        );
+
         return response()->json([
             'success' => true,
             'message' => 'Visto bueno de Jefe Directo registrado. Ahora queda lista para aprobación final de RH.',
@@ -518,6 +611,54 @@ class IncapacidadController extends Controller
             'Fecha_Hora' => $ahoraMx,
         ]);
 
+        // Notificar al solicitante (campana) + WhatsApp a Nóminas, solicitante y empleado
+        $nombreEmp = $incapacidad->personal?->Nombre_Completo ?: 'Empleado #' . $incapacidad->N_Empleado;
+        $nombreRh = $user?->Nombre ?: ($user?->Username ?: 'RH');
+        $periodoTxt = "{$fi} al {$ff} ({$incapacidad->Total_Dias} día(s))";
+
+        NotificacionUsuario::notificar(
+            $incapacidad->Solicitante ? (int) $incapacidad->Solicitante : null,
+            'incapacidades',
+            'APROBADO',
+            "Incapacidad aprobada — {$nombreEmp}",
+            "Tu solicitud de incapacidad ({$tipoLabel}, {$periodoTxt}) fue aprobada por {$nombreRh}.",
+            route('incapacidades.index'),
+            (int) $incapacidad->ID,
+            $user ? (int) $user->ID : null
+        );
+
+        $wa = app(WhatsAppService::class);
+        $wa->notifySolicitudToPermission(
+            'actions.incapacidades_notificar_nomina',
+            'Incapacidades',
+            $incapacidad->ID,
+            "{$nombreEmp} (#{$incapacidad->N_Empleado})",
+            $periodoTxt,
+            "Aprobada por {$nombreRh} ({$tipoLabel})",
+            $incapacidad->personal?->laboral?->Tipo_Pago,
+            $user ? (int) $user->ID : null
+        );
+        $solUserAprob = $incapacidad->Solicitante ? Usuario::find((int) $incapacidad->Solicitante) : null;
+        if ($solUserAprob) {
+            $wa->notifySolicitudToUser(
+                $solUserAprob,
+                'Incapacidades',
+                $incapacidad->ID,
+                "{$nombreEmp} (#{$incapacidad->N_Empleado})",
+                $periodoTxt,
+                "Aprobada por {$nombreRh} ({$tipoLabel})",
+                $user ? (int) $user->ID : null
+            );
+        }
+        $wa->notifySolicitudToEmpleado(
+            $incapacidad->personal,
+            'Incapacidades',
+            $incapacidad->ID,
+            $periodoTxt,
+            "Aprobada por {$nombreRh} ({$tipoLabel})",
+            [$solUserAprob?->Telefono, $user?->Telefono]
+        );
+
         return response()->json([
             'success' => true,
             'message' => 'Incapacidad aprobada. Ya se refleja en la Matriz de Asistencia, Prenómina y Diario.',
@@ -584,6 +725,44 @@ class IncapacidadController extends Controller
             'Cambio'     => "Solicitud de incapacidad rechazada ({$fi} al {$ff}). Motivo: {$motivo}",
             'Fecha_Hora' => $ahoraMx,
         ]);
+
+        // Notificar al solicitante (campana) + WhatsApp al solicitante y al empleado
+        $nombreEmp = $incapacidad->personal?->Nombre_Completo ?: 'Empleado #' . $incapacidad->N_Empleado;
+        $nombreRevisor = $user?->Nombre ?: ($user?->Username ?: 'Revisor');
+        $periodoRech = "{$fi} al {$ff} ({$incapacidad->Total_Dias} día(s))";
+
+        NotificacionUsuario::notificar(
+            $incapacidad->Solicitante ? (int) $incapacidad->Solicitante : null,
+            'incapacidades',
+            'RECHAZADO',
+            "Incapacidad rechazada — {$nombreEmp}",
+            "Tu solicitud ({$periodoRech}) fue rechazada por {$nombreRevisor}. Motivo: {$motivo}",
+            route('incapacidades.index'),
+            (int) $incapacidad->ID,
+            $user ? (int) $user->ID : null
+        );
+
+        $waRech = app(WhatsAppService::class);
+        $solUserRech = $incapacidad->Solicitante ? Usuario::find((int) $incapacidad->Solicitante) : null;
+        if ($solUserRech) {
+            $waRech->notifySolicitudToUser(
+                $solUserRech,
+                'Incapacidades',
+                $incapacidad->ID,
+                "{$nombreEmp} (#{$incapacidad->N_Empleado})",
+                $periodoRech,
+                "Rechazada por {$nombreRevisor}. Motivo: {$motivo}",
+                $user ? (int) $user->ID : null
+            );
+        }
+        $waRech->notifySolicitudToEmpleado(
+            $incapacidad->personal,
+            'Incapacidades',
+            $incapacidad->ID,
+            $periodoRech,
+            "Rechazada por {$nombreRevisor}. Motivo: {$motivo}",
+            [$solUserRech?->Telefono, $user?->Telefono]
+        );
 
         return response()->json([
             'success' => true,
@@ -948,6 +1127,44 @@ class IncapacidadController extends Controller
             'Fecha_Hora' => $ahoraMx,
         ]);
 
+        // WhatsApp para nueva extensión de incapacidad
+        $inicio->loadMissing('personal.laboral.jefeDirecto');
+        $waExt = app(WhatsAppService::class);
+        $nombreEmpExt = $inicio->personal?->Nombre_Completo ?: "Empleado #{$inicio->N_Empleado}";
+        $periodoExt = $nuevoInicio->format('d/m/Y') . ' al ' . $nuevoFin->format('d/m/Y') . " ({$totalDias} día(s))";
+
+        if ($jefeDirectoId !== null && $extension->VoBo_Jefe_Fecha === null) {
+            $jefeUserExt = $inicio->personal?->laboral?->jefeDirecto ?: Usuario::find($jefeDirectoId);
+            $waExt->notifySolicitudToUser(
+                $jefeUserExt,
+                'Incapacidades',
+                $extension->ID,
+                "{$nombreEmpExt} (#{$inicio->N_Empleado})",
+                $periodoExt,
+                "Extensión solicitada (Caso #{$inicio->ID}) — Pendiente tu VoBo de Jefe Directo",
+                $user ? (int) $user->ID : null
+            );
+        } else {
+            $waExt->notifySolicitudToPermission(
+                'actions.incapacidades_notificar_rh',
+                'Incapacidades',
+                $extension->ID,
+                "{$nombreEmpExt} (#{$inicio->N_Empleado})",
+                $periodoExt,
+                "Extensión solicitada (Caso #{$inicio->ID}) — Pendiente aprobación final de RH",
+                $inicio->personal?->laboral?->Tipo_Pago,
+                $user ? (int) $user->ID : null
+            );
+        }
+        $waExt->notifySolicitudToEmpleado(
+            $inicio->personal,
+            'Incapacidades',
+            $extension->ID,
+            $periodoExt,
+            "Extensión de incapacidad registrada (Caso #{$inicio->ID}) — Pendiente de autorización",
+            [$user?->Telefono]
+        );
+
         return response()->json([
             'success' => true,
             'message' => $extension->VoBo_Jefe_Fecha !== null
@@ -1047,6 +1264,21 @@ class IncapacidadController extends Controller
             'Fecha_Hora' => $ahoraMx,
         ]);
 
+        // WhatsApp a RH: el jefe directo solicitó el alta del caso
+        $inicio->loadMissing('personal.laboral');
+        $nombreEmpAlta = $inicio->personal?->Nombre_Completo ?: "Empleado #{$inicio->N_Empleado}";
+        $nombreSolAlta = $user?->Nombre ?: ($user?->Username ?: 'Jefe Directo');
+        app(WhatsAppService::class)->notifySolicitudToPermission(
+            'actions.incapacidades_notificar_rh',
+            'Incapacidades',
+            $inicio->ID,
+            "{$nombreEmpAlta} (#{$inicio->N_Empleado})",
+            'Regreso: ' . $alta->format('d/m/Y'),
+            "Solicitud de alta por {$nombreSolAlta} — Pendiente autorización de RH",
+            $inicio->personal?->laboral?->Tipo_Pago,
+            $user ? (int) $user->ID : null
+        );
+
         return response()->json([
             'success' => true,
             'message' => 'Solicitud de alta enviada (regresa el ' . $alta->format('d/m/Y') . '). Queda pendiente de autorización de RH.',
@@ -1087,21 +1319,53 @@ class IncapacidadController extends Controller
         }
 
         $fechaPedida = $inicio->Alta_Solicitada_Fecha->format('d/m/Y');
+        $solAltaPorId = $inicio->Alta_Solicitada_Por ? (int) $inicio->Alta_Solicitada_Por : null;
+        $motivoRechazoAlta = trim($validated['motivo']);
+
         $inicio->update([
             'Alta_Solicitada_Fecha'  => null,
             'Alta_Solicitada_Por'    => null,
             'Alta_Solicitada_Nombre' => null,
             'Alta_Solicitada_En'     => null,
-            'Alta_Rechazo_Motivo'    => trim($validated['motivo']),
+            'Alta_Rechazo_Motivo'    => $motivoRechazoAlta,
         ]);
 
         HistorialCambio::create([
             'Usuario_ID' => auth()->id(),
             'N_Empleado' => $inicio->N_Empleado,
             'Cambio'     => \Illuminate\Support\Str::limit(
-                "Solicitud de alta rechazada (caso #{$inicio->ID}, pedía regreso el {$fechaPedida}). Motivo: " . trim($validated['motivo']), 255, ''),
+                "Solicitud de alta rechazada (caso #{$inicio->ID}, pedía regreso el {$fechaPedida}). Motivo: " . $motivoRechazoAlta, 255, ''),
             'Fecha_Hora' => now('America/Mexico_City'),
         ]);
+
+        // Notificar al jefe que solicitó el alta (campana + WhatsApp)
+        if ($solAltaPorId) {
+            $inicio->loadMissing('personal');
+            $nombreEmpRechAlta = $inicio->personal?->Nombre_Completo ?: "Empleado #{$inicio->N_Empleado}";
+            $revisorAlta = auth()->user();
+            $nombreRevAlta = $revisorAlta?->Nombre ?: ($revisorAlta?->Username ?: 'RH');
+
+            NotificacionUsuario::notificar(
+                $solAltaPorId,
+                'incapacidades',
+                'RECHAZADO',
+                "Solicitud de alta rechazada — {$nombreEmpRechAlta}",
+                "Tu solicitud de alta (regreso {$fechaPedida}, caso #{$inicio->ID}) fue rechazada por {$nombreRevAlta}. Motivo: {$motivoRechazoAlta}",
+                route('incapacidades.index'),
+                (int) $inicio->ID,
+                $revisorAlta ? (int) $revisorAlta->ID : null
+            );
+
+            app(WhatsAppService::class)->notifySolicitudToUser(
+                Usuario::find($solAltaPorId),
+                'Incapacidades',
+                $inicio->ID,
+                "{$nombreEmpRechAlta} (#{$inicio->N_Empleado})",
+                "Regreso solicitado: {$fechaPedida}",
+                "Solicitud de alta rechazada por {$nombreRevAlta}. Motivo: {$motivoRechazoAlta}",
+                $revisorAlta ? (int) $revisorAlta->ID : null
+            );
+        }
 
         return response()->json(['success' => true, 'message' => 'Solicitud de alta rechazada. El caso sigue abierto y el jefe puede volver a solicitarla.']);
     }
@@ -1208,6 +1472,59 @@ class IncapacidadController extends Controller
                 "{$titulo} (caso #{$inicio->ID}), alta el " . $alta->format('d/m/Y') . ".{$pidio}{$detalle}", 255, ''),
             'Fecha_Hora' => $ahoraMx,
         ]);
+
+        // Notificaciones (campana + WhatsApp) al finalizar / autorizar alta
+        $inicio->loadMissing('personal.laboral');
+        $altaFmt = $alta->format('d/m/Y');
+        $nombreEmpFin = $inicio->personal?->Nombre_Completo ?: "Empleado #{$inicio->N_Empleado}";
+        $destinatarioId = $inicio->Alta_Solicitada_Por
+            ? (int) $inicio->Alta_Solicitada_Por
+            : ($inicio->Solicitante ? (int) $inicio->Solicitante : null);
+
+        NotificacionUsuario::notificar(
+            $destinatarioId,
+            'incapacidades',
+            'APROBADO',
+            "{$titulo} — {$nombreEmpFin}",
+            "El caso #{$inicio->ID} quedó cerrado con fecha de alta {$altaFmt} por {$nombreUsuario}.",
+            route('incapacidades.index'),
+            (int) $inicio->ID,
+            $user ? (int) $user->ID : null
+        );
+
+        $waFin = app(WhatsAppService::class);
+        $destUserFin = $destinatarioId ? Usuario::find($destinatarioId) : null;
+        if ($destUserFin) {
+            $waFin->notifySolicitudToUser(
+                $destUserFin,
+                'Incapacidades',
+                $inicio->ID,
+                "{$nombreEmpFin} (#{$inicio->N_Empleado})",
+                "Alta / regreso: {$altaFmt}",
+                "{$titulo} por {$nombreUsuario}",
+                $user ? (int) $user->ID : null
+            );
+        }
+        if ($avisoNomina) {
+            $waFin->notifySolicitudToPermission(
+                'actions.incapacidades_notificar_nomina',
+                'Incapacidades',
+                $inicio->ID,
+                "{$nombreEmpFin} (#{$inicio->N_Empleado})",
+                "Alta anticipada: {$altaFmt}",
+                "Se recortaron días ya cargados en Nómina — Revisar ajuste",
+                $inicio->personal?->laboral?->Tipo_Pago,
+                $user ? (int) $user->ID : null
+            );
+        }
+        $waFin->notifySolicitudToEmpleado(
+            $inicio->personal,
+            'Incapacidades',
+            $inicio->ID,
+            "Alta / regreso: {$altaFmt}",
+            "{$titulo} por {$nombreUsuario}",
+            [$destUserFin?->Telefono, $user?->Telefono]
+        );
 
         $mensaje = "{$titulo}: alta el " . $alta->format('d/m/Y') . '. El caso quedó cerrado.';
         if ($cambios) {
