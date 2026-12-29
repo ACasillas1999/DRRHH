@@ -3,6 +3,9 @@
 Shared handoff notes for any AI tool editing this project. See `.claude/skills/ai-context/SKILL.md`
 for the read/write rules. Capped at 10 entries, most recent first.
 
+## 2026-12-29 (b) — Claude Code (Opus 5.5) · 23skidoo23
+Incidencias PCS/PSS: formato firmado OPCIONAL (decisión del usuario). Columna `solicitudes_incidencias.Archivo_Formato` (ruta en disco 'local', `incidencias/{id}/`; tabla creada por el compañero). Se sube con "Enviar Solicitud" (fetch pasó de JSON a FormData) o después desde la tabla de solicitudes mientras PENDIENTE (quien la envió o `actions.incidencias_aprobar`); "Ver formato firmado" para quien ve al empleado. Aprobar NO exige el formato. Migración corrida en local con `--path` (hay 2 del checador móvil del compañero pendientes en local); FALTA correrla en .117 y .142.
+
 ## 2026-12-29 — Claude Code (Opus 5.5) · 23skidoo23
 Incidencias, modal "Solicitar cambio / Justificación": con PCS o PSS aparecen "Formato en blanco" y "Formato autorrellenado" (rutas `incidencias.formatoPermiso` / `incidencias.formatoPermisoLlenado`, permiso `actions.incidencias_solicitar`; el llenado valida tipo de pago + empleados a cargo con abort 403 porque es descarga, no JSON). Plantillas `resources/plantillas/Formato_Permiso_PCS.xlsx` / `_PSS.xlsx` (originales del usuario "Editable PCGS/PSGS"); `FormatoPermisoService` edita el XML igual que vacaciones. Gotcha: TODO se escribe como texto (fechas dd/mm/aaaa) porque C14 de la plantilla no tiene formato fecha. Un solo día por formato ("1 día", inicial = fin = fecha de la celda); motivo = textarea; nombre también en A27 bajo la firma (decisión del usuario). Solo descarga: no se sube el firmado (a diferencia de vacaciones).
 
@@ -29,6 +32,3 @@ INCIDENCIAS filtro Jefe directo: `IncidenciaController::index` recibe `matrix_je
 
 ## 2026-12-23 (c) — Claude Code (Opus 5.5) · 23skidoo23
 PRENÓMINA modal Editar del detalle (`prenomina/show`, `ed-*`): mismo diseño que Programar de la lista (entrada b): botones de tipo (hidden `ed-tipo-pago`), select `ed-semana`, periodo sugerido editable, resumen. Al abrir muestra lo guardado; solo recalcula al cambiar tipo/número (no por fecha). En ambos modales, al editar, un título con formato automático (`Prenómina X — Semana/Quincena N`) se sigue actualizando; uno personalizado se respeta. Funciones duplicadas con prefijo ed* (vistas separadas). Backend sin cambios.
-
-## 2026-12-23 (b) — Claude Code (Opus 5.5) · 23skidoo23
-PRENÓMINA modal Programar (solo `prenomina/index`, NO el editar de `show`): rediseño según maqueta aprobada. Tipo de pago con botones (hidden `fp-tipo-pago`), `fp-semana` ahora select. Sugiere periodo que TERMINA más cerca del día de prenómina: Semanal miércoles→martes (número = semana ISO del martes), Quincenal corte 23→7 / 8→22 (1–24), Especial sin número y periodo libre. Inicio/fin quedan editables (decisión usuario). Título auto sin fechas; uno escrito a mano no se pisa. En editar se muestran datos guardados; cambiar solo la fecha no recalcula, cambiar tipo/número sí. Backend sin cambios.

@@ -423,7 +423,27 @@
                                         {{ $sol->Tipo_Solicitado }}
                                     </span>
                                 </td>
-                                <td style="max-width: 280px; font-size: 0.82rem; line-height: 1.35;">{{ $sol->Justificacion }}</td>
+                                <td style="max-width: 280px; font-size: 0.82rem; line-height: 1.35;">
+                                    {{ $sol->Justificacion }}
+                                    {{-- 12-29: formato de permiso firmado (solo PCS / PSS) --}}
+                                    @if(in_array($sol->Tipo_Solicitado, ['PCS', 'PSS'], true))
+                                        <div style="margin-top: 0.35rem; font-size: 0.75rem;">
+                                            @if($sol->Archivo_Formato)
+                                                <a href="{{ route('incidencias.solicitudes.verFormato', $sol->id) }}" target="_blank" style="color: #2563eb; font-weight: 600;">Ver formato firmado</a>
+                                            @else
+                                                <span style="color: #b45309;">Sin formato firmado</span>
+                                            @endif
+
+                                            {{-- Subir / reemplazar: mientras esté pendiente, quien la envió o RH --}}
+                                            @if($sol->Estatus === 'PENDIENTE' && ((int) $sol->Solicitado_Por === (int) auth()->id() || auth()->user()?->can('actions.incidencias_aprobar')))
+                                                <input type="file" id="formato-sol-{{ $sol->id }}" class="hidden" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls" onchange="subirFormatoSolicitud({{ $sol->id }}, this)">
+                                                <button type="button" class="btn-secondary" onclick="document.getElementById('formato-sol-{{ $sol->id }}').click()" style="display: block; margin-top: 0.3rem; padding: 0.25rem 0.6rem; font-size: 0.72rem; height: auto;">
+                                                    {{ $sol->Archivo_Formato ? 'Reemplazar formato' : 'Subir formato firmado' }}
+                                                </button>
+                                            @endif
+                                        </div>
+                                    @endif
+                                </td>
                                 <td style="font-size: 0.8rem;">
                                     <div class="font-semibold">{{ $sol->Solicitado_Nombre ?: 'Usuario' }}</div>
                                     <div style="font-size: 0.72rem; color: var(--text-muted);">
@@ -773,6 +793,13 @@
                     <p id="me-formato-aviso" style="font-size: 0.74rem; color: var(--text-muted); margin: 0.4rem 0 0 0;">
                         Escribe el motivo para generar el formato autorrellenado.
                     </p>
+                    {{-- 12-29: formato ya firmado (opcional). Viaja con "Enviar Solicitud"; también se puede subir
+                         después desde la tabla de solicitudes mientras siga pendiente --}}
+                    <div style="margin-top: 0.6rem; padding-top: 0.55rem; border-top: 1px dashed rgba(37, 99, 235, 0.3);">
+                        <label for="me-formato-archivo" style="font-size: 0.78rem; font-weight: 600; color: var(--text-main);">Subir formato firmado (opcional):</label>
+                        <input type="file" id="me-formato-archivo" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls" style="display: block; width: 100%; margin-top: 0.25rem; font-size: 0.78rem;">
+                        <p style="font-size: 0.72rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">PDF, imagen o Excel, máx. 10 MB. Si aún no está firmado, puedes subirlo después en la tabla de solicitudes.</p>
+                    </div>
                 </div>
             </div>
         </div>
@@ -2800,6 +2827,9 @@
         }
         // 12-29: el motivo puede venir ya escrito (justificación anterior) → revisar el botón de autorrellenado
         revisarMotivoFormato();
+        // 12-29: limpiar el archivo elegido en una apertura anterior del modal
+        const archivoInput = document.getElementById('me-formato-archivo');
+        if (archivoInput) archivoInput.value = '';
 
         // Mostrar modal de edición
         const editModal = document.getElementById('matrixEditModal');
@@ -3010,19 +3040,25 @@
         const originalText = btnEl.textContent;
         btnEl.textContent = 'Enviando...';
 
+        // 12-29: FormData en lugar de JSON para poder mandar el formato firmado (archivo).
+        // Sin 'Content-Type': el navegador lo pone solo (multipart/form-data con su separador).
+        const formData = new FormData();
+        formData.append('n_empleado', nEmpleado);
+        formData.append('fecha', fecha);
+        formData.append('tipo_incidencia', tipoIncidencia);
+        formData.append('justificacion', justificacion);
+        const archivoFormato = document.getElementById('me-formato-archivo')?.files?.[0];
+        if (archivoFormato && (tipoIncidencia === 'PCS' || tipoIncidencia === 'PSS')) {
+            formData.append('archivo', archivoFormato);
+        }
+
         fetch(`{{ route('incidencias.guardar') }}`, {
             method: 'POST',
             headers: {
-                'Content-Type': 'application/json',
                 'Accept': 'application/json',
                 'X-CSRF-TOKEN': '{{ csrf_token() }}'
             },
-            body: JSON.stringify({
-                n_empleado: nEmpleado,
-                fecha: fecha,
-                tipo_incidencia: tipoIncidencia,
-                justificacion: justificacion
-            })
+            body: formData
         })
         .then(async response => {
             const payload = await response.json().catch(() => ({}));
@@ -3067,6 +3103,50 @@
             });
             btnEl.disabled = false;
             btnEl.textContent = originalText;
+        });
+    }
+
+    // --- 12-29: SUBIR / REEMPLAZAR FORMATO FIRMADO DESDE LA TABLA DE SOLICITUDES ---
+    function subirFormatoSolicitud(id, inputEl) {
+        const archivo = inputEl.files?.[0];
+        if (!archivo) return;
+
+        const formData = new FormData();
+        formData.append('archivo', archivo);
+
+        Swal.fire({ title: 'Subiendo formato...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+        fetch(`/incidencias/solicitudes/${id}/formato`, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: formData
+        })
+        .then(async response => {
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || !payload.success) {
+                const msg = payload.error
+                    || (payload.errors ? Object.values(payload.errors).flat()[0] : null)
+                    || 'No se pudo subir el formato.';
+                throw new Error(msg);
+            }
+            return payload;
+        })
+        .then(data => {
+            Swal.fire({
+                icon: 'success',
+                title: 'Formato guardado',
+                text: data.message || 'Formato firmado guardado.',
+                confirmButtonColor: '#2563eb'
+            }).then(() => location.reload());
+        })
+        .catch(error => {
+            Swal.fire({ icon: 'warning', title: 'Atención', text: error.message, confirmButtonText: 'Entendido' });
+        })
+        .finally(() => {
+            inputEl.value = ''; // permite volver a elegir el mismo archivo
         });
     }
 

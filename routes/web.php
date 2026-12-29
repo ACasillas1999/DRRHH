@@ -340,6 +340,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/incidencias/sincronizar-matriz', [IncidenciaController::class, 'sincronizarMatrizHikCentral'])->name('incidencias.sincronizarMatriz');
         Route::get('/incidencias/reporte-sin-checar', [IncidenciaController::class, 'reporteSinChecar'])->name('incidencias.reporteSinChecar');
         Route::get('/incidencias/reporte-puntualidad', [IncidenciaController::class, 'reportePuntualidad'])->name('incidencias.reportePuntualidad');
+        // 12-29: formato de permiso firmado de una solicitud (PCS / PSS). Quién puede se valida en el controlador:
+        // subir = quien envió la solicitud o RH, solo PENDIENTE; ver = quien ve a ese empleado
+        Route::post('/incidencias/solicitudes/{id}/formato', [IncidenciaController::class, 'subirFormatoSolicitud'])->whereNumber('id')->name('incidencias.solicitudes.subirFormato');
+        Route::get('/incidencias/solicitudes/{id}/formato', [IncidenciaController::class, 'verFormatoSolicitud'])->whereNumber('id')->name('incidencias.solicitudes.verFormato');
     });
 
     Route::middleware('can:actions.incidencias_solicitar')->group(function () {
