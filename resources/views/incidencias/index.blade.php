@@ -750,6 +750,20 @@
                         <option value="INC INT">Incapacidad interna (INC INT)</option>
                     </select>
                 </div>
+                {{-- 12-29: formatos de permiso; solo se muestra con PCS / PSS (lo controla actualizarFormatoPermiso()) --}}
+                <div id="me-formato-permiso" class="hidden" style="background-color: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25); padding: 0.6rem 0.75rem; border-radius: 8px;">
+                    <p id="me-formato-titulo" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main); margin: 0 0 0.45rem 0;">Formato de permiso</p>
+                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                        {{-- Formato vacío, para llenar a mano --}}
+                        <button type="button" class="btn-secondary" onclick="descargarFormatoPermiso(false)" style="padding: 0.4rem 0.8rem; font-size: 0.78rem; height: auto;">
+                            Formato en blanco
+                        </button>
+                        {{-- Formato con empresa, nombre, puesto, fechas y el motivo escrito abajo --}}
+                        <button type="button" class="btn-secondary" onclick="descargarFormatoPermiso(true)" style="padding: 0.4rem 0.8rem; font-size: 0.78rem; height: auto;">
+                            Formato autorrellenado
+                        </button>
+                    </div>
+                </div>
                 <div>
                     <label for="me-edit-justificacion-text" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Justificación / Motivo (obligatorio):</label>
                     <textarea id="me-edit-justificacion-text" class="form-control" rows="3" style="width: 100%; margin-top: 0.25rem; padding: 0.45rem; border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-card); color: var(--text-main); font-family: inherit;" placeholder="Ej. Presentó justificante médico o aviso de retraso..."></textarea>
@@ -2771,6 +2785,8 @@
             if (data.code === 'F') selectValue = 'Falta';
             else if (['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'].includes(data.code)) selectValue = data.code;
             editTipo.value = selectValue;
+            // 12-29: mostrar u ocultar los formatos de permiso según el estado preseleccionado
+            actualizarFormatoPermiso();
         }
 
         const editJust = document.getElementById('me-edit-justificacion-text');
@@ -2898,6 +2914,48 @@
         const editModal = document.getElementById('matrixEditModal');
         if (editModal) editModal.classList.add('hidden');
     }
+
+    // --- 12-29: FORMATOS DE PERMISO (PCS / PSS) EN "SOLICITAR CAMBIO / JUSTIFICACIÓN" ---
+    // Rutas con un marcador __TIPO__ que se cambia por PCS o PSS al descargar
+    const FORMATO_PERMISO_URL = @json(route('incidencias.formatoPermiso', ['tipo' => '__TIPO__']));
+    const FORMATO_PERMISO_LLENADO_URL = @json(route('incidencias.formatoPermisoLlenado', ['tipo' => '__TIPO__']));
+
+    // Muestra el recuadro de formatos solo cuando el estado solicitado es PCS o PSS
+    function actualizarFormatoPermiso() {
+        const tipo = document.getElementById('me-edit-tipo')?.value;
+        const caja = document.getElementById('me-formato-permiso');
+        const titulo = document.getElementById('me-formato-titulo');
+        if (!caja) return;
+
+        const esPermiso = tipo === 'PCS' || tipo === 'PSS';
+        caja.classList.toggle('hidden', !esPermiso);
+        if (titulo && esPermiso) {
+            titulo.textContent = tipo === 'PCS'
+                ? 'Formato de permiso con goce de sueldo'
+                : 'Formato de permiso sin goce de sueldo';
+        }
+    }
+
+    // Descarga el formato del tipo elegido: en blanco, o llenado con empleado + fecha + motivo escrito
+    function descargarFormatoPermiso(llenado) {
+        const tipo = document.getElementById('me-edit-tipo')?.value;
+        if (tipo !== 'PCS' && tipo !== 'PSS') return;
+
+        if (!llenado) {
+            window.location.href = FORMATO_PERMISO_URL.replace('__TIPO__', tipo);
+            return;
+        }
+
+        const params = new URLSearchParams({
+            emp: document.getElementById('me-edit-emp')?.value || '',
+            fecha: document.getElementById('me-edit-fecha')?.value || '',
+            motivo: (document.getElementById('me-edit-justificacion-text')?.value || '').trim(),
+        });
+        window.location.href = FORMATO_PERMISO_LLENADO_URL.replace('__TIPO__', tipo) + '?' + params.toString();
+    }
+
+    // Al cambiar el estado solicitado, se actualiza el recuadro
+    document.getElementById('me-edit-tipo')?.addEventListener('change', actualizarFormatoPermiso);
 
     function saveMatrixJustification(btnEl) {
         const nEmpleado = document.getElementById('me-edit-emp').value;

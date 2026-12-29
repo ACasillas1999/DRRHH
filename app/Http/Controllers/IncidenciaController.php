@@ -12,6 +12,7 @@ use App\Models\SolicitudIncidencia;
 use App\Models\HistorialCambio;
 use App\Models\Checador;
 use App\Services\HikCentralService;
+use App\Services\FormatoPermisoService; // 12-29: formatos de permiso PCS / PSS
 use App\Support\AsistenciaHelper;
 use App\Http\Controllers\Concerns\ValidaTipoPago;
 use Illuminate\Http\Request;
@@ -2362,5 +2363,57 @@ class IncidenciaController extends Controller
         }, $filename, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
+    }
+
+    /**
+     * 12-29: descarga el formato de permiso (PCS = con goce, PSS = sin goce) en blanco,
+     * desde el modal "Solicitar cambio / Justificación".
+     */
+    public function descargarFormatoPermiso(string $tipo): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        $tipo = strtoupper($tipo);
+        abort_unless(isset(FormatoPermisoService::PLANTILLAS[$tipo]), 404, 'Tipo de permiso sin formato.');
+
+        $ruta = FormatoPermisoService::rutaPlantilla($tipo);
+        abort_unless(file_exists($ruta), 404, 'No se encontró el formato de permiso.');
+
+        return response()->download($ruta, FormatoPermisoService::PLANTILLAS[$tipo]);
+    }
+
+    /**
+     * 12-29: formato de permiso llenado con los datos del empleado y el día de la celda de la matriz.
+     * Mismas validaciones de acceso que guardarIncidencia (tipo de pago + solo empleados a cargo).
+     */
+    public function descargarFormatoPermisoLlenado(Request $request, string $tipo, FormatoPermisoService $formato): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        $tipo = strtoupper($tipo);
+        abort_unless(isset(FormatoPermisoService::PLANTILLAS[$tipo]), 404, 'Tipo de permiso sin formato.');
+
+        $validated = $request->validate([
+            'emp'    => ['required', 'integer'],
+            'fecha'  => ['required', 'date'],
+            'motivo' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $nEmpleado = (int) $validated['emp'];
+
+        // Candado por tipo de pago (12-15). Es una descarga, así que se corta con 403 en lugar de JSON.
+        $aviso = auth()->user()?->avisoTipoPago($nEmpleado);
+        abort_if($aviso !== null, 403, (string) $aviso);
+
+        // Solo quien ve a ese empleado (jefe de su gente; RH/Admin ven a todos)
+        $permitidos = auth()->user()?->empleadosACargoIds();
+        abort_if($permitidos !== null && !in_array($nEmpleado, $permitidos, true), 403, 'No tienes acceso a este empleado.');
+
+        $laboral = LaboralEmpleado::with(['personal', 'razonSocial', 'puesto'])->where('N_Empleado', $nEmpleado)->first();
+        abort_unless($laboral, 404, 'Empleado no encontrado.');
+
+        $fecha = Carbon::parse($validated['fecha'])->startOfDay();
+        $diasLab = AsistenciaHelper::diasLaboralesDe($nEmpleado, AsistenciaHelper::cargarMapaDiasLaborales());
+
+        $ruta = $formato->generar($tipo, $formato->datosEmpleado($laboral, $fecha, $diasLab, (string) ($validated['motivo'] ?? '')));
+
+        $nombreDescarga = 'Permiso_' . $tipo . '_' . $nEmpleado . '_' . $fecha->format('Ymd') . '.xlsx';
+
+        return response()->download($ruta, $nombreDescarga)->deleteFileAfterSend(true);
     }
 }
