@@ -341,11 +341,20 @@ Route::middleware('auth')->group(function () {
         Route::post('/incidencias/sincronizar-matriz', [IncidenciaController::class, 'sincronizarMatrizHikCentral'])->name('incidencias.sincronizarMatriz');
         Route::get('/incidencias/reporte-sin-checar', [IncidenciaController::class, 'reporteSinChecar'])->name('incidencias.reporteSinChecar');
         Route::get('/incidencias/reporte-puntualidad', [IncidenciaController::class, 'reportePuntualidad'])->name('incidencias.reportePuntualidad');
+        // 12-29: formato de permiso firmado de una solicitud (PCS / PSS). Quién puede se valida en el controlador:
+        // subir = quien envió la solicitud o RH, solo PENDIENTE; ver = quien ve a ese empleado
+        Route::post('/incidencias/solicitudes/{id}/formato', [IncidenciaController::class, 'subirFormatoSolicitud'])->whereNumber('id')->name('incidencias.solicitudes.subirFormato');
+        Route::get('/incidencias/solicitudes/{id}/formato', [IncidenciaController::class, 'verFormatoSolicitud'])->whereNumber('id')->name('incidencias.solicitudes.verFormato');
     });
 
     Route::middleware('can:actions.incidencias_solicitar')->group(function () {
         // Enviar una solicitud de cambio/justificación de incidencia (siempre queda PENDIENTE hasta visto bueno de RH/Admin)
         Route::post('/incidencias/guardar', [IncidenciaController::class, 'guardarIncidencia'])->name('incidencias.guardar');
+        // 12-29: formatos de permiso con goce (PCS) / sin goce (PSS): en blanco y llenado con los datos del empleado
+        Route::get('/incidencias/formato-permiso/{tipo}', [IncidenciaController::class, 'descargarFormatoPermiso'])
+            ->whereIn('tipo', ['PCS', 'PSS'])->name('incidencias.formatoPermiso');
+        Route::get('/incidencias/formato-permiso/{tipo}/llenado', [IncidenciaController::class, 'descargarFormatoPermisoLlenado'])
+            ->whereIn('tipo', ['PCS', 'PSS'])->name('incidencias.formatoPermisoLlenado');
     });
 
     Route::middleware('can:actions.incidencias_aprobar')->group(function () {

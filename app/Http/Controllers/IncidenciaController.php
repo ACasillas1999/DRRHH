@@ -12,11 +12,13 @@ use App\Models\SolicitudIncidencia;
 use App\Models\HistorialCambio;
 use App\Models\Checador;
 use App\Services\HikCentralService;
+use App\Services\FormatoPermisoService; // 12-29: formatos de permiso PCS / PSS
 use App\Support\AsistenciaHelper;
 use App\Http\Controllers\Concerns\ValidaTipoPago;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage; // 12-29: formato de permiso firmado
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -1327,11 +1329,13 @@ class IncidenciaController extends Controller
             'fecha'           => ['required', 'date'],
             'tipo_incidencia' => ['required', 'string', 'in:Asistencia,Retardo,Falta,PCS,PSS,SUSP,FEST,INC INT'],
             'justificacion'   => ['required', 'string', 'min:4', 'max:1000'],
+            // 12-29: formato de permiso firmado (opcional; solo se guarda en PCS / PSS)
+            'archivo'         => self::REGLA_ARCHIVO_FORMATO,
         ], [
             'justificacion.required' => 'Debes ingresar un motivo o justificación para enviar la solicitud.',
             'justificacion.min'      => 'La justificación debe tener al menos 4 caracteres.',
             'tipo_incidencia.in'     => 'El tipo de incidencia seleccionado no es válido.',
-        ]);
+        ] + self::MENSAJES_ARCHIVO_FORMATO);
 
         $nEmpleado = (int) $validated['n_empleado'];
         $fecha     = $validated['fecha'];
@@ -1380,6 +1384,11 @@ class IncidenciaController extends Controller
             'Solicitado_Nombre' => $user?->Nombre ?: ($user?->Username ?: 'Usuario'),
             'Solicitado_Rol'    => $user?->Rol ?: null,
         ]);
+
+        // 12-29: si es permiso y viene el formato firmado, se guarda ya con el id de la solicitud
+        if ($request->hasFile('archivo') && in_array($solicitud->Tipo_Solicitado, self::TIPOS_CON_FORMATO, true)) {
+            $this->guardarArchivoFormato($solicitud, $request->file('archivo'));
+        }
 
         return response()->json([
             'success'   => true,
@@ -2362,5 +2371,146 @@ class IncidenciaController extends Controller
         }, $filename, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
+    }
+
+    /**
+     * 12-29: descarga el formato de permiso (PCS = con goce, PSS = sin goce) en blanco,
+     * desde el modal "Solicitar cambio / Justificación".
+     */
+    public function descargarFormatoPermiso(string $tipo): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        $tipo = strtoupper($tipo);
+        abort_unless(isset(FormatoPermisoService::PLANTILLAS[$tipo]), 404, 'Tipo de permiso sin formato.');
+
+        $ruta = FormatoPermisoService::rutaPlantilla($tipo);
+        abort_unless(file_exists($ruta), 404, 'No se encontró el formato de permiso.');
+
+        return response()->download($ruta, FormatoPermisoService::PLANTILLAS[$tipo]);
+    }
+
+    /**
+     * 12-29: formato de permiso llenado con los datos del empleado y el día de la celda de la matriz.
+     * Mismas validaciones de acceso que guardarIncidencia (tipo de pago + solo empleados a cargo).
+     */
+    public function descargarFormatoPermisoLlenado(Request $request, string $tipo, FormatoPermisoService $formato): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        $tipo = strtoupper($tipo);
+        abort_unless(isset(FormatoPermisoService::PLANTILLAS[$tipo]), 404, 'Tipo de permiso sin formato.');
+
+        $validated = $request->validate([
+            'emp'    => ['required', 'integer'],
+            'fecha'  => ['required', 'date'],
+            'motivo' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $nEmpleado = (int) $validated['emp'];
+
+        // Candado por tipo de pago (12-15). Es una descarga, así que se corta con 403 en lugar de JSON.
+        $aviso = auth()->user()?->avisoTipoPago($nEmpleado);
+        abort_if($aviso !== null, 403, (string) $aviso);
+
+        // Solo quien ve a ese empleado (jefe de su gente; RH/Admin ven a todos)
+        $permitidos = auth()->user()?->empleadosACargoIds();
+        abort_if($permitidos !== null && !in_array($nEmpleado, $permitidos, true), 403, 'No tienes acceso a este empleado.');
+
+        $laboral = LaboralEmpleado::with(['personal', 'razonSocial', 'puesto'])->where('N_Empleado', $nEmpleado)->first();
+        abort_unless($laboral, 404, 'Empleado no encontrado.');
+
+        $fecha = Carbon::parse($validated['fecha'])->startOfDay();
+        $diasLab = AsistenciaHelper::diasLaboralesDe($nEmpleado, AsistenciaHelper::cargarMapaDiasLaborales());
+
+        $ruta = $formato->generar($tipo, $formato->datosEmpleado($laboral, $fecha, $diasLab, (string) ($validated['motivo'] ?? '')));
+
+        $nombreDescarga = 'Permiso_' . $tipo . '_' . $nEmpleado . '_' . $fecha->format('Ymd') . '.xlsx';
+
+        return response()->download($ruta, $nombreDescarga)->deleteFileAfterSend(true);
+    }
+
+    /** 12-29: tipos de solicitud que llevan formato de permiso firmado */
+    private const TIPOS_CON_FORMATO = ['PCS', 'PSS'];
+
+    /** 12-29: archivo del formato firmado (mismos tipos y tamaño que la solicitud firmada de vacaciones) */
+    private const REGLA_ARCHIVO_FORMATO = ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,xlsx,xls', 'max:10240'];
+
+    private const MENSAJES_ARCHIVO_FORMATO = [
+        'archivo.mimes' => 'El formato firmado debe ser PDF, imagen (JPG/PNG) o Excel.',
+        'archivo.max'   => 'El formato firmado no debe pesar más de 10 MB.',
+    ];
+
+    /**
+     * 12-29: guarda (o reemplaza) el formato firmado de una solicitud en storage/app/private/incidencias/{id}.
+     */
+    private function guardarArchivoFormato(SolicitudIncidencia $solicitud, \Illuminate\Http\UploadedFile $archivo): void
+    {
+        // Nombre propio para no depender del nombre original (evita caracteres raros y choques)
+        $nombre = 'formato_' . $solicitud->id . '_' . now('America/Mexico_City')->format('Ymd_His') . '.' . strtolower($archivo->getClientOriginalExtension());
+        $ruta = $archivo->storeAs("incidencias/{$solicitud->id}", $nombre, 'local');
+
+        // Si ya había uno, se reemplaza: borrar el anterior del disco
+        $anterior = $solicitud->Archivo_Formato;
+        $solicitud->update(['Archivo_Formato' => $ruta]);
+        if ($anterior && $anterior !== $ruta) {
+            Storage::disk('local')->delete($anterior);
+        }
+    }
+
+    /**
+     * 12-29: quien puede subir el formato después de enviar: quien envió la solicitud o RH (aprobar).
+     */
+    private function puedeSubirFormato(SolicitudIncidencia $solicitud): bool
+    {
+        $user = auth()->user();
+
+        return $user && ((int) $solicitud->Solicitado_Por === (int) $user->ID || $user->can('actions.incidencias_aprobar'));
+    }
+
+    /**
+     * 12-29: sube o reemplaza el formato firmado de una solicitud PCS / PSS mientras siga PENDIENTE.
+     */
+    public function subirFormatoSolicitud(Request $request, int $id)
+    {
+        $request->validate([
+            'archivo' => array_merge(['required'], array_slice(self::REGLA_ARCHIVO_FORMATO, 1)),
+        ], ['archivo.required' => 'Selecciona el archivo del formato firmado.'] + self::MENSAJES_ARCHIVO_FORMATO);
+
+        $solicitud = SolicitudIncidencia::find($id);
+        if (!$solicitud) {
+            return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
+        }
+
+        if ($bloqueo = $this->bloqueoTipoPago($solicitud->N_Empleado)) {
+            return $bloqueo;
+        }
+
+        if (!in_array($solicitud->Tipo_Solicitado, self::TIPOS_CON_FORMATO, true)) {
+            return response()->json(['success' => false, 'error' => 'Solo los permisos PCS / PSS llevan formato firmado.'], 422);
+        }
+
+        if ($solicitud->Estatus !== SolicitudIncidencia::ESTATUS_PENDIENTE) {
+            return response()->json(['success' => false, 'error' => 'Solo se puede subir el formato mientras la solicitud está pendiente.'], 422);
+        }
+
+        if (!$this->puedeSubirFormato($solicitud)) {
+            return response()->json(['success' => false, 'error' => 'Solo quien envió la solicitud o RH pueden subir el formato firmado.'], 403);
+        }
+
+        $this->guardarArchivoFormato($solicitud, $request->file('archivo'));
+
+        return response()->json(['success' => true, 'message' => 'Formato firmado guardado.']);
+    }
+
+    /**
+     * 12-29: muestra el formato firmado (solo quien ve a ese empleado: jefe de su gente; RH/Admin ven a todos).
+     */
+    public function verFormatoSolicitud(int $id)
+    {
+        $solicitud = SolicitudIncidencia::find($id);
+        abort_unless($solicitud && $solicitud->Archivo_Formato, 404, 'Esta solicitud no tiene formato firmado.');
+
+        $permitidos = auth()->user()?->empleadosACargoIds();
+        abort_if($permitidos !== null && !in_array((int) $solicitud->N_Empleado, $permitidos, true), 403, 'No tienes acceso a este empleado.');
+
+        abort_unless(Storage::disk('local')->exists($solicitud->Archivo_Formato), 404, 'No se encontró el archivo en el servidor.');
+
+        return Storage::disk('local')->response($solicitud->Archivo_Formato, basename($solicitud->Archivo_Formato));
     }
 }

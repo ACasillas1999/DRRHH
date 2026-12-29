@@ -423,7 +423,27 @@
                                         {{ $sol->Tipo_Solicitado }}
                                     </span>
                                 </td>
-                                <td style="max-width: 280px; font-size: 0.82rem; line-height: 1.35;">{{ $sol->Justificacion }}</td>
+                                <td style="max-width: 280px; font-size: 0.82rem; line-height: 1.35;">
+                                    {{ $sol->Justificacion }}
+                                    {{-- 12-29: formato de permiso firmado (solo PCS / PSS) --}}
+                                    @if(in_array($sol->Tipo_Solicitado, ['PCS', 'PSS'], true))
+                                        <div style="margin-top: 0.35rem; font-size: 0.75rem;">
+                                            @if($sol->Archivo_Formato)
+                                                <a href="{{ route('incidencias.solicitudes.verFormato', $sol->id) }}" target="_blank" style="color: #2563eb; font-weight: 600;">Ver formato firmado</a>
+                                            @else
+                                                <span style="color: #b45309;">Sin formato firmado</span>
+                                            @endif
+
+                                            {{-- Subir / reemplazar: mientras esté pendiente, quien la envió o RH --}}
+                                            @if($sol->Estatus === 'PENDIENTE' && ((int) $sol->Solicitado_Por === (int) auth()->id() || auth()->user()?->can('actions.incidencias_aprobar')))
+                                                <input type="file" id="formato-sol-{{ $sol->id }}" class="hidden" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls" onchange="subirFormatoSolicitud({{ $sol->id }}, this)">
+                                                <button type="button" class="btn-secondary" onclick="document.getElementById('formato-sol-{{ $sol->id }}').click()" style="display: block; margin-top: 0.3rem; padding: 0.25rem 0.6rem; font-size: 0.72rem; height: auto;">
+                                                    {{ $sol->Archivo_Formato ? 'Reemplazar formato' : 'Subir formato firmado' }}
+                                                </button>
+                                            @endif
+                                        </div>
+                                    @endif
+                                </td>
                                 <td style="font-size: 0.8rem;">
                                     <div class="font-semibold">{{ $sol->Solicitado_Nombre ?: 'Usuario' }}</div>
                                     <div style="font-size: 0.72rem; color: var(--text-muted);">
@@ -754,6 +774,32 @@
                     <label for="me-edit-justificacion-text" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Justificación / Motivo (obligatorio):</label>
                     <textarea id="me-edit-justificacion-text" class="form-control" rows="3" style="width: 100%; margin-top: 0.25rem; padding: 0.45rem; border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-card); color: var(--text-main); font-family: inherit;" placeholder="Ej. Presentó justificante médico o aviso de retraso..."></textarea>
                     <span class="error-msg-modal hidden" id="me-justificacion-error">La justificación debe tener al menos 4 caracteres.</span>
+                </div>
+                {{-- 12-29: formatos de permiso, DEBAJO del motivo para que primero se escriba el motivo.
+                     Solo se muestra con PCS / PSS (lo controla actualizarFormatoPermiso()) --}}
+                <div id="me-formato-permiso" class="hidden" style="background-color: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25); padding: 0.6rem 0.75rem; border-radius: 8px;">
+                    <p id="me-formato-titulo" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main); margin: 0 0 0.45rem 0;">Formato de permiso</p>
+                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                        {{-- Formato vacío, para llenar a mano (siempre disponible) --}}
+                        <button type="button" class="btn-secondary" onclick="descargarFormatoPermiso(false)" style="padding: 0.4rem 0.8rem; font-size: 0.78rem; height: auto;">
+                            Formato en blanco
+                        </button>
+                        {{-- Formato con empresa, nombre, puesto, fechas y el motivo; se habilita cuando hay motivo (mín. 4 caracteres) --}}
+                        <button type="button" id="me-btn-formato-llenado" class="btn-secondary" onclick="descargarFormatoPermiso(true)" disabled style="padding: 0.4rem 0.8rem; font-size: 0.78rem; height: auto;">
+                            Formato autorrellenado
+                        </button>
+                    </div>
+                    {{-- Aviso mientras el botón de autorrellenado está deshabilitado --}}
+                    <p id="me-formato-aviso" style="font-size: 0.74rem; color: var(--text-muted); margin: 0.4rem 0 0 0;">
+                        Escribe el motivo para generar el formato autorrellenado.
+                    </p>
+                    {{-- 12-29: formato ya firmado (opcional). Viaja con "Enviar Solicitud"; también se puede subir
+                         después desde la tabla de solicitudes mientras siga pendiente --}}
+                    <div style="margin-top: 0.6rem; padding-top: 0.55rem; border-top: 1px dashed rgba(37, 99, 235, 0.3);">
+                        <label for="me-formato-archivo" style="font-size: 0.78rem; font-weight: 600; color: var(--text-main);">Subir formato firmado (opcional):</label>
+                        <input type="file" id="me-formato-archivo" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls" style="display: block; width: 100%; margin-top: 0.25rem; font-size: 0.78rem;">
+                        <p style="font-size: 0.72rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">PDF, imagen o Excel, máx. 10 MB. Si aún no está firmado, puedes subirlo después en la tabla de solicitudes.</p>
+                    </div>
                 </div>
             </div>
         </div>
@@ -2771,12 +2817,19 @@
             if (data.code === 'F') selectValue = 'Falta';
             else if (['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'].includes(data.code)) selectValue = data.code;
             editTipo.value = selectValue;
+            // 12-29: mostrar u ocultar los formatos de permiso según el estado preseleccionado
+            actualizarFormatoPermiso();
         }
 
         const editJust = document.getElementById('me-edit-justificacion-text');
         if (editJust) {
             editJust.value = data.justificacion;
         }
+        // 12-29: el motivo puede venir ya escrito (justificación anterior) → revisar el botón de autorrellenado
+        revisarMotivoFormato();
+        // 12-29: limpiar el archivo elegido en una apertura anterior del modal
+        const archivoInput = document.getElementById('me-formato-archivo');
+        if (archivoInput) archivoInput.value = '';
 
         // Mostrar modal de edición
         const editModal = document.getElementById('matrixEditModal');
@@ -2899,6 +2952,77 @@
         if (editModal) editModal.classList.add('hidden');
     }
 
+    // --- 12-29: FORMATOS DE PERMISO (PCS / PSS) EN "SOLICITAR CAMBIO / JUSTIFICACIÓN" ---
+    // Rutas con un marcador __TIPO__ que se cambia por PCS o PSS al descargar
+    const FORMATO_PERMISO_URL = @json(route('incidencias.formatoPermiso', ['tipo' => '__TIPO__']));
+    const FORMATO_PERMISO_LLENADO_URL = @json(route('incidencias.formatoPermisoLlenado', ['tipo' => '__TIPO__']));
+
+    // Muestra el recuadro de formatos solo cuando el estado solicitado es PCS o PSS
+    function actualizarFormatoPermiso() {
+        const tipo = document.getElementById('me-edit-tipo')?.value;
+        const caja = document.getElementById('me-formato-permiso');
+        const titulo = document.getElementById('me-formato-titulo');
+        if (!caja) return;
+
+        const esPermiso = tipo === 'PCS' || tipo === 'PSS';
+        caja.classList.toggle('hidden', !esPermiso);
+        if (titulo && esPermiso) {
+            titulo.textContent = tipo === 'PCS'
+                ? 'Formato de permiso con goce de sueldo'
+                : 'Formato de permiso sin goce de sueldo';
+        }
+        revisarMotivoFormato();
+    }
+
+    // Habilita "Formato autorrellenado" solo si el motivo tiene al menos 4 caracteres
+    // (misma regla que "Enviar Solicitud"); mientras no, se ve gris y aparece el aviso
+    function motivoFormatoValido() {
+        const motivo = (document.getElementById('me-edit-justificacion-text')?.value || '').trim();
+        return motivo.length >= 4;
+    }
+
+    function revisarMotivoFormato() {
+        const btn = document.getElementById('me-btn-formato-llenado');
+        const aviso = document.getElementById('me-formato-aviso');
+        const valido = motivoFormatoValido();
+
+        if (btn) {
+            btn.disabled = !valido;
+            btn.style.opacity = valido ? '1' : '0.5';
+            btn.style.cursor = valido ? 'pointer' : 'not-allowed';
+        }
+        if (aviso) aviso.classList.toggle('hidden', valido);
+    }
+
+    // Descarga el formato del tipo elegido: en blanco, o llenado con empleado + fecha + motivo escrito
+    function descargarFormatoPermiso(llenado) {
+        const tipo = document.getElementById('me-edit-tipo')?.value;
+        if (tipo !== 'PCS' && tipo !== 'PSS') return;
+
+        if (!llenado) {
+            window.location.href = FORMATO_PERMISO_URL.replace('__TIPO__', tipo);
+            return;
+        }
+
+        // Por si acaso: sin motivo válido no se genera el autorrellenado
+        if (!motivoFormatoValido()) {
+            revisarMotivoFormato();
+            return;
+        }
+
+        const params = new URLSearchParams({
+            emp: document.getElementById('me-edit-emp')?.value || '',
+            fecha: document.getElementById('me-edit-fecha')?.value || '',
+            motivo: (document.getElementById('me-edit-justificacion-text')?.value || '').trim(),
+        });
+        window.location.href = FORMATO_PERMISO_LLENADO_URL.replace('__TIPO__', tipo) + '?' + params.toString();
+    }
+
+    // Al cambiar el estado solicitado, se actualiza el recuadro
+    document.getElementById('me-edit-tipo')?.addEventListener('change', actualizarFormatoPermiso);
+    // Mientras se escribe el motivo, se revisa si ya se puede generar el autorrellenado
+    document.getElementById('me-edit-justificacion-text')?.addEventListener('input', revisarMotivoFormato);
+
     function saveMatrixJustification(btnEl) {
         const nEmpleado = document.getElementById('me-edit-emp').value;
         const fecha = document.getElementById('me-edit-fecha').value;
@@ -2916,19 +3040,25 @@
         const originalText = btnEl.textContent;
         btnEl.textContent = 'Enviando...';
 
+        // 12-29: FormData en lugar de JSON para poder mandar el formato firmado (archivo).
+        // Sin 'Content-Type': el navegador lo pone solo (multipart/form-data con su separador).
+        const formData = new FormData();
+        formData.append('n_empleado', nEmpleado);
+        formData.append('fecha', fecha);
+        formData.append('tipo_incidencia', tipoIncidencia);
+        formData.append('justificacion', justificacion);
+        const archivoFormato = document.getElementById('me-formato-archivo')?.files?.[0];
+        if (archivoFormato && (tipoIncidencia === 'PCS' || tipoIncidencia === 'PSS')) {
+            formData.append('archivo', archivoFormato);
+        }
+
         fetch(`{{ route('incidencias.guardar') }}`, {
             method: 'POST',
             headers: {
-                'Content-Type': 'application/json',
                 'Accept': 'application/json',
                 'X-CSRF-TOKEN': '{{ csrf_token() }}'
             },
-            body: JSON.stringify({
-                n_empleado: nEmpleado,
-                fecha: fecha,
-                tipo_incidencia: tipoIncidencia,
-                justificacion: justificacion
-            })
+            body: formData
         })
         .then(async response => {
             const payload = await response.json().catch(() => ({}));
@@ -2973,6 +3103,50 @@
             });
             btnEl.disabled = false;
             btnEl.textContent = originalText;
+        });
+    }
+
+    // --- 12-29: SUBIR / REEMPLAZAR FORMATO FIRMADO DESDE LA TABLA DE SOLICITUDES ---
+    function subirFormatoSolicitud(id, inputEl) {
+        const archivo = inputEl.files?.[0];
+        if (!archivo) return;
+
+        const formData = new FormData();
+        formData.append('archivo', archivo);
+
+        Swal.fire({ title: 'Subiendo formato...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+        fetch(`/incidencias/solicitudes/${id}/formato`, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: formData
+        })
+        .then(async response => {
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || !payload.success) {
+                const msg = payload.error
+                    || (payload.errors ? Object.values(payload.errors).flat()[0] : null)
+                    || 'No se pudo subir el formato.';
+                throw new Error(msg);
+            }
+            return payload;
+        })
+        .then(data => {
+            Swal.fire({
+                icon: 'success',
+                title: 'Formato guardado',
+                text: data.message || 'Formato firmado guardado.',
+                confirmButtonColor: '#2563eb'
+            }).then(() => location.reload());
+        })
+        .catch(error => {
+            Swal.fire({ icon: 'warning', title: 'Atención', text: error.message, confirmButtonText: 'Entendido' });
+        })
+        .finally(() => {
+            inputEl.value = ''; // permite volver a elegir el mismo archivo
         });
     }
 
