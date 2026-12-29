@@ -46,6 +46,30 @@
 
     <!-- CONTENIDO PESTAÑA 1: CALENDARIO -->
     <div id="calendar-tab" class="tab-content active">
+        {{-- 12-29: filtro por tipo de evento. Cada checkbox desmarcado agrega la clase "ocultar-<tipo>" a #calendar-tab
+             y el CSS esconde esos eventos en el calendario y sus tarjetas en "Eventos del Día". Se recuerda en el navegador. --}}
+        <div class="calendar-filter-bar">
+            <span class="filter-bar-title">Mostrar:</span>
+            @foreach([
+                'cumpleanos'  => ['🎂', 'Cumpleaños', '#22c55e'],
+                'aniversario' => ['🏆', 'Aniversarios', '#3b82f6'],
+                'vacaciones'  => ['🏖️', 'Vacaciones', '#eab308'],
+                'contrato'    => ['📄', 'Vencimiento de contrato', '#ef4444'],
+                'evaluacion'  => ['🎓', 'Evaluaciones', '#14b8a6'],
+                'incapacidad' => ['🏥', 'Incapacidades', '#a855f7'],
+                'festivo'     => ['🎉', 'Festivos', '#f97316'],
+            ] as $clave => [$icono, $texto, $color])
+                <label class="filter-check">
+                    <input type="checkbox" class="filtro-tipo" value="{{ $clave }}" checked onchange="aplicarFiltroTipos()">
+                    {{-- punto con el mismo color que el evento en el calendario --}}
+                    <span class="filter-dot" style="background-color: {{ $color }};"></span>
+                    {{ $icono }} {{ $texto }}
+                </label>
+            @endforeach
+            {{-- Marcar o desmarcar todos de un jalón --}}
+            <button type="button" class="filter-toggle-all" onclick="alternarTodosTipos()">Todos / Ninguno</button>
+        </div>
+
         <div class="calendar-layout">
             <!-- Columna Izquierda: Contenedor FullCalendar -->
             <div class="calendar-main-card">
@@ -933,6 +957,47 @@
         color: var(--primary);
         background-color: var(--primary-light);
     }
+
+    /* 12-29: barra de checkboxes para filtrar el calendario por tipo de evento */
+    .calendar-filter-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem 0.9rem;
+        background-color: var(--bg-card);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 0.65rem 0.9rem;
+        margin-bottom: 1rem;
+        font-size: 0.82rem;
+    }
+    .filter-bar-title { font-weight: 700; color: var(--text-main); }
+    .filter-check { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; color: var(--text-main); user-select: none; }
+    .filter-check input { cursor: pointer; }
+    .filter-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .filter-toggle-all {
+        margin-left: auto;
+        border: 1px solid var(--border-color);
+        background: transparent;
+        color: var(--text-muted);
+        border-radius: 6px;
+        padding: 0.25rem 0.6rem;
+        font-size: 0.75rem;
+        cursor: pointer;
+    }
+    .filter-toggle-all:hover { color: var(--primary); border-color: var(--primary); }
+
+    /* Ocultar por tipo: eventos del calendario (clase tipo-*) y tarjetas del panel "Eventos del Día" */
+    .ocultar-cumpleanos  .tipo-cumpleanos,  .ocultar-cumpleanos  .birthday-card    { display: none !important; }
+    .ocultar-aniversario .tipo-aniversario, .ocultar-aniversario .anniversary-card { display: none !important; }
+    .ocultar-vacaciones  .tipo-vacaciones,  .ocultar-vacaciones  .vacation-card    { display: none !important; }
+    .ocultar-contrato    .tipo-contrato,    .ocultar-contrato    .contract-card    { display: none !important; }
+    .ocultar-evaluacion  .tipo-evaluacion,  .ocultar-evaluacion  .evaluation-card  { display: none !important; }
+    .ocultar-incapacidad .tipo-incapacidad, .ocultar-incapacidad .incapacity-card  { display: none !important; }
+    .ocultar-festivo     .tipo-festivo,     .ocultar-festivo     .holiday-card     { display: none !important; }
+
+    /* Aviso en el panel cuando todo lo del día quedó oculto por el filtro */
+    .filtro-panel-aviso { font-size: 0.8rem; color: var(--text-muted); text-align: center; padding: 1rem 0.5rem; }
 </style>
 @endpush
 
@@ -942,6 +1007,68 @@
 <script>
     // Variable global del calendario
     let calendar = null;
+
+    // --- 12-29: FILTRO POR TIPO DE EVENTO (checkboxes arriba del calendario) ---
+    // Tipo que manda el servidor (extendedProps.tipo) => clave del checkbox / clase CSS
+    const TIPO_A_CLAVE = {
+        'Cumpleaños': 'cumpleanos',
+        'Aniversario Laboral': 'aniversario',
+        'Vacaciones': 'vacaciones',
+        'Vencimiento de contrato': 'contrato',
+        'Evaluación': 'evaluacion',
+        'Incapacidad': 'incapacidad',
+        'Festivo': 'festivo',
+    };
+    // Lo que se dejó desmarcado se guarda en este navegador
+    const FILTRO_STORAGE_KEY = 'diario.tiposOcultos';
+
+    // Pone o quita "ocultar-<tipo>" en la pestaña según cada checkbox, y lo guarda
+    function aplicarFiltroTipos() {
+        const tab = document.getElementById('calendar-tab');
+        const ocultos = [];
+        document.querySelectorAll('.filtro-tipo').forEach(chk => {
+            tab.classList.toggle('ocultar-' + chk.value, !chk.checked);
+            if (!chk.checked) ocultos.push(chk.value);
+        });
+        try { localStorage.setItem(FILTRO_STORAGE_KEY, JSON.stringify(ocultos)); } catch (e) { /* navegador sin almacenamiento */ }
+        actualizarAvisoPanel();
+    }
+
+    // Botón "Todos / Ninguno": si todos están marcados los desmarca; si no, marca todos
+    function alternarTodosTipos() {
+        const checks = document.querySelectorAll('.filtro-tipo');
+        const todosMarcados = Array.from(checks).every(chk => chk.checked);
+        checks.forEach(chk => { chk.checked = !todosMarcados; });
+        aplicarFiltroTipos();
+    }
+
+    // Al entrar: desmarcar lo que se había dejado oculto la vez anterior
+    function restaurarFiltroTipos() {
+        let ocultos = [];
+        try { ocultos = JSON.parse(localStorage.getItem(FILTRO_STORAGE_KEY) || '[]'); } catch (e) { ocultos = []; }
+        document.querySelectorAll('.filtro-tipo').forEach(chk => {
+            chk.checked = !ocultos.includes(chk.value);
+        });
+        aplicarFiltroTipos();
+    }
+
+    // Si el día tiene eventos pero TODOS quedaron ocultos por el filtro, avisarlo en el panel
+    function actualizarAvisoPanel() {
+        const contentBox = document.getElementById('day-details-content');
+        if (!contentBox) return;
+        contentBox.querySelector('.filtro-panel-aviso')?.remove();
+
+        const tarjetas = contentBox.querySelectorAll('.event-card');
+        if (tarjetas.length === 0) return; // día sin eventos: ya se muestra su propio mensaje
+
+        const visibles = Array.from(tarjetas).filter(t => getComputedStyle(t).display !== 'none');
+        if (visibles.length === 0) {
+            const aviso = document.createElement('p');
+            aviso.className = 'filtro-panel-aviso';
+            aviso.textContent = `Hay ${tarjetas.length} evento(s) este día, ocultos por el filtro de arriba.`;
+            contentBox.appendChild(aviso);
+        }
+    }
 
     // Switch de Pestañas (Tabs)
     function switchTab(tabId, buttonEl) {
@@ -1211,6 +1338,8 @@
         } else {
             contentBox.innerHTML = html;
         }
+        // 12-29: avisar si todo lo del día quedó oculto por el filtro de tipos
+        actualizarAvisoPanel();
     }
 
     // AJAX POST para marcar evaluación como completada
@@ -1331,6 +1460,9 @@
 
     // Inicializar FullCalendar y Tab Activa
     document.addEventListener('DOMContentLoaded', () => {
+        // 12-29: aplicar lo que se dejó marcado la vez anterior en los checkboxes de tipos
+        restaurarFiltroTipos();
+
         // 1. Inicialización de FullCalendar
         const calendarEl = document.getElementById('calendar');
         calendar = new FullCalendar.Calendar(calendarEl, {
@@ -1349,7 +1481,13 @@
                 week: 'Semana'
             },
             events: '{{ route("diario.eventos-feed") }}',
-            
+
+            // 12-29: cada evento lleva la clase de su tipo (tipo-vacaciones, tipo-festivo...) para el filtro.
+            // Tipos sin checkbox quedan como "tipo-otro" y siempre se ven.
+            eventClassNames: function(arg) {
+                return ['tipo-' + (TIPO_A_CLAVE[arg.event.extendedProps.tipo] || 'otro')];
+            },
+
             // Selección de día
             dateClick: function(info) {
                 const dateObj = new Date(info.dateStr + 'T00:00:00');
