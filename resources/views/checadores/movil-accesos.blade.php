@@ -275,16 +275,15 @@
             <div class="am-modal-title">Habilitar Acceso al Checador Móvil</div>
             <div class="am-modal-sub">Selecciona un empleado activo y asígnale su PIN de entrada.</div>
 
-            <form method="POST" action="{{ route('checadores.movil.accesos.store') }}">
+            <form method="POST" action="{{ route('checadores.movil.accesos.store') }}" onsubmit="return validarEmpleadoNuevo()">
                 @csrf
                 <div class="am-field">
-                    <label for="buscarEmpSelect">Filtrar empleado</label>
-                    <input type="text" id="buscarEmpSelect" class="am-input" placeholder="Escribe nombre o número para filtrar la lista...">
-                </div>
-
-                <div class="am-field">
-                    <label for="selectEmpleadoNuevo">Empleado Activo</label>
-                    <select id="selectEmpleadoNuevo" name="n_empleado" class="am-select" required size="6" style="padding: 0.4rem;">
+                    <label for="buscarEmpNuevo">Buscar y Seleccionar Empleado Activo</label>
+                    {{-- 12-30: UN solo campo (escribir + lista), el mismo buscador que Incapacidades/Vacaciones/Horas Extras.
+                         data-combo-empleado = lo arma el JS del layout; el select queda oculto y es el que se envía (n_empleado).
+                         Sin "required": un campo oculto obligatorio bloquea el envío sin avisar; se valida en validarEmpleadoNuevo() --}}
+                    <select id="selectEmpleadoNuevo" name="n_empleado" class="am-select" data-combo-empleado data-combo-input-id="buscarEmpNuevo">
+                        <option value="">-- Selecciona un empleado --</option>
                         @foreach ($empleadosDisponibles as $emp)
                             <option value="{{ $emp->N_Empleado }}">
                                 #{{ $emp->N_Empleado }} — {{ $emp->Nombre_Completo }}{{ $emp->Sucursal ? ' (' . $emp->Sucursal . ')' : '' }}
@@ -339,24 +338,20 @@
 <script>
     const urlBasePin = @json(url('/checadores-movil/accesos'));
     const selectEmp = document.getElementById('selectEmpleadoNuevo');
-    const opcionesOriginales = Array.from(selectEmp.options).map(o => ({ value: o.value, text: o.text }));
-
-    document.getElementById('buscarEmpSelect').addEventListener('input', function () {
-        const q = this.value.trim().toLowerCase();
-        selectEmp.innerHTML = '';
-        opcionesOriginales
-            .filter(o => !q || o.text.toLowerCase().includes(q))
-            .forEach(o => {
-                const opt = document.createElement('option');
-                opt.value = o.value;
-                opt.textContent = o.text;
-                selectEmp.appendChild(opt);
-            });
-    });
 
     function abrirModalCrear() {
+        selectEmp.value = '';
+        syncComboEmpleado('selectEmpleadoNuevo'); // deja vacío el buscador al abrir
         document.getElementById('inputPinCrear').value = '';
         document.getElementById('modalCrearAcceso').classList.add('open');
+    }
+
+    // 12-30: reemplaza el "required" del select (ahora oculto por el buscador)
+    function validarEmpleadoNuevo() {
+        if (selectEmp.value) return true;
+        alert('Selecciona un empleado de la lista.');
+        document.getElementById('buscarEmpNuevo')?.focus();
+        return false;
     }
 
     function abrirModalPin(id, nombre, nEmp) {

@@ -3,6 +3,9 @@
 Shared handoff notes for any AI tool editing this project. See `.claude/skills/ai-context/SKILL.md`
 for the read/write rules. Capped at 10 entries, most recent first.
 
+## 2026-12-30 — Claude Code (Opus 5.5) · 23skidoo23
+Buscador de empleado unificado: Horas Extras (`nhe-emp-select`) y Checador Móvil → Habilitar acceso (`selectEmpleadoNuevo`, módulo del compañero) ahora usan el combo del layout (`data-combo-empleado` + `syncComboEmpleado(id)` al abrir), igual que Incapacidades/Vacaciones; se quitaron los input-filtro viejos. Gotcha: el combo OCULTA el select → no usar `required` en él (el navegador bloquea el envío sin avisar); validar en JS (ver `validarEmpleadoNuevo`). Necesita una opción vacía `value=""` o queda preseleccionado el primero.
+
 ## 2026-12-29 (c) — Claude Code (Opus 5.5) · 23skidoo23
 AVISO 90 DÍAS vacaciones: ya NO depende del .env (se quitó `VAC_AVISO_ACTIVO`; decisión del usuario: igual que las demás notificaciones). Interruptor = permiso `actions.vacaciones_aviso_90` en /roles → Notificaciones, GENERAL (activo en ≥1 rol → avisa a todos los que les toque; ninguno → a nadie; el empleado no es usuario). Migración 2026_12_29_130000 lo crea APAGADO en todos los roles (corrida local). El comando lee la pivote `permission_role`. OJO: cada servidor tiene sus roles y .117 tiene WhatsApp activo → prenderlo SOLO en .142 o se duplican los WhatsApp. Aniversarios anteriores a la 1ª corrida real activa (fila ARRANQUE) no se avisan ese ciclo. Al 12-29 `Dias_Vacaciones_Disponibles` en 0 a propósito en .117/.142 (RH recaptura): no "arreglar". Falta: migrar .117/.142 + tarea programada `schedule:run` en .142.
 
@@ -29,6 +32,3 @@ COLUMNAS AJUSTABLES: nuevo `public/js/columnas-ajustables.js` (arrastrar borde d
 
 ## 2026-12-23 (e) — Claude Code (Opus 5.5) · 23skidoo23
 VACACIONES filtro Jefe directo (pestañas Personal y Bandeja; Globales NO, decisión usuario). `VacacionController::index`: leftJoin `usuarios as jefe_dir` → cada empleado lleva `jefe_id` ('sin' si no tiene o el ID no existe) y `jefe_nombre`; `jefesList` = jefes de activos + de las solicitudes. Vista: selects `vacEmpJefeFilter` (también en Limpiar filtros y Exportar Excel) y `vacJefeFilter`; filas con `data-jefe`. Filtrado en el navegador como los demás. Probado local: 438 = 435 sin + 3; bandeja 174.
-
-## 2026-12-23 (d) — Claude Code (Opus 5.5) · 23skidoo23
-INCIDENCIAS filtro Jefe directo: `IncidenciaController::index` recibe `matrix_jefe` ('' todos, 'sin' = sin jefe o ID inexistente en usuarios, o ID) y manda `jefesList` (jefes de activos, respeta empleadosACargoIds) + `sel_jefe`. Vista: select en la barra de la matriz y en el modal Prenómina (.xlsx) (`name=jefe`, ya soportado por exportarPrenomina), preseleccionado con el de la matriz. Probado local: todos 438, sin 435, jefe 33 = 1. OJO .117: el compañero tenía cambios sin commit en estos mismos 2 archivos; el pull falla hasta que suba lo suyo.

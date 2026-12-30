@@ -591,9 +591,11 @@
             </div>
 
             <div class="form-group-modal">
-                <label for="nhe-emp-filter">Buscar y Seleccionar Empleado:</label>
-                <input type="text" id="nhe-emp-filter" class="form-control-modal" placeholder="Escribe # EMP o nombre para filtrar..." oninput="filterHeEmpDropdown()">
-                <select id="nhe-emp-select" data-tipo-pago-check class="form-control-modal" style="margin-top: 0.35rem;" onchange="recalcHeImporte()">
+                <label for="nhe-emp-buscar">Buscar y Seleccionar Empleado:</label>
+                {{-- 12-30: UN solo campo (escribir + lista), el mismo buscador que Incapacidades y Vacaciones.
+                     data-combo-empleado = lo arma el JS del layout; este select queda oculto y sigue guardando
+                     el empleado elegido (y dispara onchange → recalcHeImporte) --}}
+                <select id="nhe-emp-select" data-tipo-pago-check data-combo-empleado data-combo-input-id="nhe-emp-buscar" class="form-control-modal" onchange="recalcHeImporte()">
                     <option value="">-- Selecciona un empleado --</option>
                     @foreach($empleadosActivos as $emp)
                         <option value="{{ $emp['n_empleado'] }}" data-tipo-pago="{{ $emp['tipo_pago'] }}">
@@ -1303,9 +1305,8 @@
 
     // --- NUEVA SOLICITUD ---
     function openNewHeModal(preselectEmp = null) {
-        document.getElementById('nhe-emp-filter').value = '';
-        filterHeEmpDropdown();
         document.getElementById('nhe-emp-select').value = preselectEmp ? String(preselectEmp) : '';
+        syncComboEmpleado('nhe-emp-select'); // muestra en el buscador al empleado (o lo deja vacío)
         document.getElementById('nhe-fecha').value = @json($hoyMx);
         document.getElementById('nhe-horas').value = '2';
         document.getElementById('nhe-motivo').value = '';
@@ -1315,26 +1316,6 @@
 
     function closeNewHeModal() {
         document.getElementById('newHeModal')?.classList.add('hidden');
-    }
-
-    function filterHeEmpDropdown() {
-        const q = (document.getElementById('nhe-emp-filter')?.value || '').toLowerCase().trim();
-        const select = document.getElementById('nhe-emp-select');
-        if (!select) return;
-        const cur = select.value;
-        select.innerHTML = '<option value="">-- Selecciona un empleado --</option>';
-        EMPLEADOS_HE.forEach(emp => {
-            const label = `#${emp.n_empleado} — ${emp.nombre} (${emp.sucursal})`;
-            if (q === '' || label.toLowerCase().includes(q)) {
-                const opt = document.createElement('option');
-                opt.value = emp.n_empleado;
-                opt.dataset.tipoPago = emp.tipo_pago || ''; // conservar tipo de pago para el aviso Quincenal/Semanal (el buscador recrea las opciones)
-                opt.textContent = label;
-                select.appendChild(opt);
-            }
-        });
-        if (cur && Array.from(select.options).some(o => o.value === cur)) select.value = cur;
-        recalcHeImporte();
     }
 
     function recalcHeImporte() {
