@@ -21,8 +21,11 @@ use Illuminate\Support\Facades\DB;
  * - 12-22 ARRANQUE: la primera corrida real en cada servidor guarda su fecha (fila Tipo = ARRANQUE) y
  *   solo se avisa a aniversarios de esa fecha en adelante. Así al activarlo en producción no sale nada
  *   de golpe: cada empleado empieza a recibirlo desde su SIGUIENTE aniversario. El modo prueba lo ignora.
- * - 12-22 INTERRUPTOR: apagado por defecto. Solo envía de verdad con VAC_AVISO_ACTIVO=true en el .env
- *   (config services.whatsapp.vac_aviso_activo). Apagado: --simular y el modo prueba siguen funcionando.
+ * - 12-29 INTERRUPTOR (reemplaza VAC_AVISO_ACTIVO del .env, decisión del usuario: ya nada en el .env):
+ *   envía de verdad solo si el permiso actions.vacaciones_aviso_90 está activo en AL MENOS UN rol
+ *   (/roles → Notificaciones), como las demás notificaciones. Es general: todos los empleados o ninguno.
+ *   Nace apagado. OJO: cada servidor tiene sus propios roles; prenderlo solo en producción (.142), en el
+ *   .117 duplicaría los WhatsApp a los mismos celulares. Apagado: --simular y --telefono siguen funcionando.
  *
  * Uso:  php artisan vacaciones:aviso-aniversario --simular        (solo enlista, no envía ni guarda)
  *       php artisan vacaciones:aviso-aniversario --fecha=2027-01-10 --simular   (como si hoy fuera esa fecha)
@@ -65,11 +68,16 @@ class AvisoVacacionesAniversario extends Command
             $this->warn("MODO PRUEBA: se envía solo a {$telPrueba} y no se guarda nada en vacaciones_avisos_aniversario.");
         }
 
-        // Interruptor (12-22): apagado no envía ni guarda nada (tampoco la fecha de arranque).
+        // Interruptor (12-29): apagado no envía ni guarda nada (tampoco la fecha de arranque).
         // --simular y el modo prueba (--telefono) sí se permiten para poder revisar y probar.
-        if (!$simular && !$telPrueba && !config('services.whatsapp.vac_aviso_activo')) {
-            $this->warn('Aviso de vacaciones DESACTIVADO (VAC_AVISO_ACTIVO no es true en el .env). No se envió nada.');
+        $activoEnRoles = $this->interruptorActivoEnRoles();
+        if (!$simular && !$telPrueba && !$activoEnRoles) {
+            $this->warn('Aviso de vacaciones APAGADO (el permiso "Notif. Vacaciones — Aviso 90 días" no está activo en ningún rol). No se envió nada.');
             return self::SUCCESS;
+        }
+        if ($simular) {
+            // En simulación solo se informa cómo está, para saber si una corrida real enviaría
+            $this->line('Interruptor en /roles (Aviso 90 días): ' . ($activoEnRoles ? 'ACTIVO' : 'APAGADO'));
         }
 
         // Sin WhatsApp configurado no se guarda nada: así los avisos salen el día que se configure
@@ -209,6 +217,19 @@ class AvisoVacacionesAniversario extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * 12-29: ¿el permiso actions.vacaciones_aviso_90 está activo en al menos un rol?
+     * Se lee de la pivote permission_role, que es el estado real que guarda /roles (igual que Role::hasPermission).
+     * Si la migración del permiso no se ha corrido, el permiso no existe → false (apagado).
+     */
+    private function interruptorActivoEnRoles(): bool
+    {
+        return DB::table('permission_role')
+            ->join('permissions', 'permissions.id', '=', 'permission_role.permission_id')
+            ->where('permissions.clave', 'actions.vacaciones_aviso_90')
+            ->exists();
     }
 
     /**

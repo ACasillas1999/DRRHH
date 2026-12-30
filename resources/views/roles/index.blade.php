@@ -132,6 +132,7 @@
                         $notifKeys = [
                             'vacaciones_notificar_rh',
                             'vacaciones_notificar_nomina',
+                            'vacaciones_aviso_90', // 12-29: interruptor general del aviso de 90 días
                             'incapacidades_notificar_rh',
                             'incapacidades_notificar_nomina',
                         ];

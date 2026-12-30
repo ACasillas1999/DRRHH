@@ -3,6 +3,9 @@
 Shared handoff notes for any AI tool editing this project. See `.claude/skills/ai-context/SKILL.md`
 for the read/write rules. Capped at 10 entries, most recent first.
 
+## 2026-12-29 (c) — Claude Code (Opus 5.5) · 23skidoo23
+AVISO 90 DÍAS vacaciones: ya NO depende del .env (se quitó `VAC_AVISO_ACTIVO`; decisión del usuario: igual que las demás notificaciones). Interruptor = permiso `actions.vacaciones_aviso_90` en /roles → Notificaciones, GENERAL (activo en ≥1 rol → avisa a todos los que les toque; ninguno → a nadie; el empleado no es usuario). Migración 2026_12_29_130000 lo crea APAGADO en todos los roles (corrida local). El comando lee la pivote `permission_role`. OJO: cada servidor tiene sus roles y .117 tiene WhatsApp activo → prenderlo SOLO en .142 o se duplican los WhatsApp. Aniversarios anteriores a la 1ª corrida real activa (fila ARRANQUE) no se avisan ese ciclo. Al 12-29 `Dias_Vacaciones_Disponibles` en 0 a propósito en .117/.142 (RH recaptura): no "arreglar". Falta: migrar .117/.142 + tarea programada `schedule:run` en .142.
+
 ## 2026-12-29 (b) — Claude Code (Opus 5.5) · 23skidoo23
 Incidencias PCS/PSS: formato firmado OPCIONAL (decisión del usuario). Columna `solicitudes_incidencias.Archivo_Formato` (ruta en disco 'local', `incidencias/{id}/`; tabla creada por el compañero). Se sube con "Enviar Solicitud" (fetch pasó de JSON a FormData) o después desde la tabla de solicitudes mientras PENDIENTE (quien la envió o `actions.incidencias_aprobar`); "Ver formato firmado" para quien ve al empleado. Aprobar NO exige el formato. Migración corrida en local con `--path` (hay 2 del checador móvil del compañero pendientes en local); FALTA correrla en .117 y .142.
 
@@ -29,6 +32,3 @@ VACACIONES filtro Jefe directo (pestañas Personal y Bandeja; Globales NO, decis
 
 ## 2026-12-23 (d) — Claude Code (Opus 5.5) · 23skidoo23
 INCIDENCIAS filtro Jefe directo: `IncidenciaController::index` recibe `matrix_jefe` ('' todos, 'sin' = sin jefe o ID inexistente en usuarios, o ID) y manda `jefesList` (jefes de activos, respeta empleadosACargoIds) + `sel_jefe`. Vista: select en la barra de la matriz y en el modal Prenómina (.xlsx) (`name=jefe`, ya soportado por exportarPrenomina), preseleccionado con el de la matriz. Probado local: todos 438, sin 435, jefe 33 = 1. OJO .117: el compañero tenía cambios sin commit en estos mismos 2 archivos; el pull falla hasta que suba lo suyo.
-
-## 2026-12-23 (c) — Claude Code (Opus 5.5) · 23skidoo23
-PRENÓMINA modal Editar del detalle (`prenomina/show`, `ed-*`): mismo diseño que Programar de la lista (entrada b): botones de tipo (hidden `ed-tipo-pago`), select `ed-semana`, periodo sugerido editable, resumen. Al abrir muestra lo guardado; solo recalcula al cambiar tipo/número (no por fecha). En ambos modales, al editar, un título con formato automático (`Prenómina X — Semana/Quincena N`) se sigue actualizando; uno personalizado se respeta. Funciones duplicadas con prefijo ed* (vistas separadas). Backend sin cambios.

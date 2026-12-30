@@ -48,6 +48,10 @@ return [
         'vacaciones_aprobar'            => ['label' => 'Aprobar vacaciones',      'desc' => 'Aprobar o rechazar solicitudes de vacaciones (RH / Admin)'],
         'vacaciones_notificar_rh'       => ['label' => 'Notif. Vacaciones — Aprobación RH', 'desc' => 'Recibir notificaciones (WhatsApp y campana) cuando una solicitud de vacaciones está lista para aprobación de RH'],
         'vacaciones_notificar_nomina'   => ['label' => 'Notif. Vacaciones — Nóminas', 'desc' => 'Recibir notificaciones (WhatsApp y campana) cuando unas vacaciones son aprobadas para Nóminas'],
+        // 12-29: interruptor GENERAL (no es por rol): si está activo en al menos un rol, el WhatsApp de
+        // "te quedan 90 días" se envía a TODOS los empleados que les toque; si no, a ninguno.
+        // Lo lee el comando vacaciones:aviso-aniversario. Nace apagado en todos los roles.
+        'vacaciones_aviso_90'           => ['label' => 'Notif. Vacaciones — Aviso 90 días al empleado', 'desc' => 'Interruptor general: activo en cualquier rol = se envía por WhatsApp el aviso "te quedan 90 días para tomar tus vacaciones" a todos los empleados que les toque. Apagado en todos = a ninguno'],
         'horas_extras_solicitar'        => ['label' => 'Solicitar horas extras',  'desc' => 'Registrar solicitudes de horas extras para empleados'],
         'horas_extras_aprobar'          => ['label' => 'Aprobar horas extras',    'desc' => 'Aprobar o rechazar solicitudes de horas extras (RH / Admin)'],
         'horas_extras_tarifa_empleado'  => ['label' => 'Definir tarifa de hora extra por empleado', 'desc' => 'Asignar un monto por hora extra específico a un empleado en lugar del definido por su puesto'],

@@ -44,9 +44,8 @@ return [
         'template_lang'        => env('WABA_TEMPLATE_LANG', 'es_MX'),
         // 12-21: plantilla propia del aviso de vacaciones por aniversario. Vacía = usa la genérica (template_name)
         'template_vac_aviso'   => env('WABA_TEMPLATE_VAC_AVISO'),
-        // 12-22: interruptor del aviso de vacaciones por aniversario. APAGADO por defecto;
-        // se activa poniendo VAC_AVISO_ACTIVO=true en el .env del servidor + php artisan config:clear
-        'vac_aviso_activo'     => (bool) env('VAC_AVISO_ACTIVO', false),
+        // 12-29: el aviso de vacaciones por aniversario ya NO depende del .env (antes VAC_AVISO_ACTIVO):
+        // se prende/apaga con el permiso actions.vacaciones_aviso_90 en /roles, como las demás notificaciones.
         'timeout'              => (int) env('WABA_TIMEOUT', 8),
     ],
 
