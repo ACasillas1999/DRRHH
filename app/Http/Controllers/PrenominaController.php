@@ -1290,8 +1290,9 @@ class PrenominaController extends Controller
     }
 
     /**
-     * Después de que la prenómina está CERRADA, Nóminas (o Admin/RH) puede cambiar el estatus
-     * a REVISADA_NOMINAS para dejar constancia de que ya fue revisada por su área.
+     * Después de que la prenómina está CERRADA, un usuario con el permiso
+     * `actions.prenomina_revisar_nominas` puede cambiar el estatus a REVISADA_NOMINAS
+     * para dejar constancia de que ya fue revisada por Nóminas.
      */
     public function marcarRevisadaNominas(Request $request, int $id): JsonResponse
     {
@@ -1301,9 +1302,8 @@ class PrenominaController extends Controller
         }
 
         $user = auth()->user();
-        $puedeRevisar = $user && in_array($user->Rol, ['Nominas', 'Admin', 'RH'], true);
-        if (!$puedeRevisar) {
-            return response()->json(['success' => false, 'error' => 'Solo Nóminas, RH o Admin pueden marcar la prenómina como Revisada por Nóminas.'], 403);
+        if (!$user || !$user->can('actions.prenomina_revisar_nominas')) {
+            return response()->json(['success' => false, 'error' => 'No tienes permiso para marcar la prenómina como Revisada por Nóminas.'], 403);
         }
 
         if ($prenomina->Estatus === Prenomina::ESTATUS_REVISADA_NOMINAS) {

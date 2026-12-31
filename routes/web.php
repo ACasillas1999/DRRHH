@@ -325,8 +325,11 @@ Route::middleware('auth')->group(function () {
         Route::post('/prenomina/{id}/correcciones/{mensajeId}/resolver', [PrenominaController::class, 'resolverCorreccion'])
             ->whereNumber('id')->whereNumber('mensajeId')->name('prenomina.correcciones.resolver');
         Route::post('/prenomina/{id}/vobo-nomina', [PrenominaController::class, 'voboNomina'])->whereNumber('id')->name('prenomina.voboNomina');
-        Route::post('/prenomina/{id}/revisada-nominas', [PrenominaController::class, 'marcarRevisadaNominas'])->whereNumber('id')->name('prenomina.revisadaNominas');
         Route::post('/prenomina/{id}/checklist', [PrenominaController::class, 'actualizarChecklist'])->whereNumber('id')->name('prenomina.checklist');
+    });
+
+    Route::middleware('can:actions.prenomina_revisar_nominas')->group(function () {
+        Route::post('/prenomina/{id}/revisada-nominas', [PrenominaController::class, 'marcarRevisadaNominas'])->whereNumber('id')->name('prenomina.revisadaNominas');
     });
 
     Route::middleware('can:actions.incidencias_editar')->group(function () {
